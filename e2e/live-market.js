@@ -92,6 +92,14 @@ const until = async (fn, ms = 15000) => { const end = Date.now() + ms; while (Da
     const shown = '$' + (priceNow / 100).toFixed(2);
     check('Discover shows the new price without reloading', await until(async () => (await discover.content()).includes(shown) && (await discover.content()) !== before), shown);
 
+    // the market-wide activity feed is anonymous too
+    const activity = await ctx.newPage();
+    await activity.goto(`${BASE}/next/activity`);
+    const feed = await activity.getByTestId('market-activity-feed').innerText();
+    check('the market-wide activity feed lists the trades as "A player"', /A player/.test(feed) && /Live Artist/.test(feed), '');
+    check('…and never names the other player (the watcher sees only their own name, in the header)', !(await activity.content()).includes('Tobias')
+      && !feed.includes('Wendy'));
+
     // public endpoints carry no player data
     const pulse = await (await fetch(`${BASE}/api/next/market/pulse?artist=${artistId}`)).json();
     check('the pulse endpoint is public and holds no player data', Object.keys(pulse).sort().join(',') === 'artist,fingerprint,latestSeq,serverTime' && !JSON.stringify(pulse).includes('Tobias'));

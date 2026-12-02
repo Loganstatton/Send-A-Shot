@@ -1325,47 +1325,25 @@ export async function getRecentBackerCount(artistId: number, hours: number): Pro
   return row.c;
 }
 
-export type RecentTrade = {
-  user_name: string;
+// One trade in the market-wide activity feed. Anonymous (Phase 2): no player is named or identified — the same
+// rule as the per-artist trade tape (lib/market-events.ts).
+export type MarketTrade = {
+  artist_id: number;
+  artist_name: string;
   type: NextTransactionType;
   shares: number;
   credits_delta_cents: number;
   created_at: string;
 };
 
-// The Trading panel's "recent activity" feed — every trader's activity on
-// this one artist, most recent first. Public by the same convention the
-// Leaderboard already uses (a trader's chosen display name and portfolio
-// figures are visible there too) — nothing here is more sensitive than
-// that.
-export async function getRecentTradesForArtist(artistId: number, limit = 8): Promise<RecentTrade[]> {
-  return await db
-    .prepare(`
-      SELECT users.name AS user_name, next_transactions.type, next_transactions.shares,
-             next_transactions.credits_delta_cents, next_transactions.created_at
-      FROM next_transactions
-      JOIN users ON users.id = next_transactions.user_id
-      WHERE next_transactions.artist_id = ?
-      ORDER BY next_transactions.created_at DESC, next_transactions.id DESC
-      LIMIT ?
-    `)
-    .all(artistId, limit) as RecentTrade[];
-}
-
-export type MarketTrade = RecentTrade & { artist_id: number; artist_name: string };
-
-// The market-wide version of getRecentTradesForArtist — every trader's
-// activity across every artist, most recent first. Powers the Market
-// Activity feed; same public-by-precedent convention as the per-artist
-// feed above.
+// Every artist's trades, most recent first, without who made them. Powers the Market Activity feed.
 export async function getRecentMarketTrades(limit = 30): Promise<MarketTrade[]> {
   return await db
     .prepare(`
-      SELECT users.name AS user_name, artists.id AS artist_id, artists.name AS artist_name,
+      SELECT artists.id AS artist_id, artists.name AS artist_name,
              next_transactions.type, next_transactions.shares, next_transactions.credits_delta_cents,
              next_transactions.created_at
       FROM next_transactions
-      JOIN users ON users.id = next_transactions.user_id
       JOIN artists ON artists.id = next_transactions.artist_id
       ORDER BY next_transactions.created_at DESC, next_transactions.id DESC
       LIMIT ?
