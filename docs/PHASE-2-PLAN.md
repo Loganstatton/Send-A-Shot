@@ -2,6 +2,13 @@
 
 Status: **planning only. Nothing is built.** Implementation starts only after you approve it.
 
+**Decisions (2 Dec 2026):**
+1. **Hosting:** stay on the free instance. Phase 2 uses **refreshing every 5–10 s** (option B) instead of
+   streaming; streaming (SSE) can be added later if the always-on instance is approved.
+2. **Charts:** TradingView Lightweight Charts, with its required attribution.
+3. **Candles:** 1m, 5m, 1h and 1d.
+4. **Trade tape:** anonymous ("a player bought 250 Credits at 10.12").
+
 NEXT stays virtual-credit trading: no deposits, withdrawals or redeemable contracts.
 
 ## 1. What players would see
@@ -128,11 +135,24 @@ Pusher) is not needed until thousands of people are watching at once.
   - the polling fallback works.
 - **Staging first,** with the same reconciliation and authenticated-trade checks as Phase 1.
 
+## 6a. What changes under option B (polling)
+
+- The market events table, sequence numbers, anonymous trade tape, candles and every accuracy rule stay as
+  above.
+- Instead of a stream, an open page asks a small JSON endpoint every 5–10 s:
+  `GET /api/next/market/updates?since=<last sequence>`. It returns only the events after that number.
+  - Nothing is ever missed or shown twice, exactly as with streaming.
+  - Polling slows to every 30 s while the tab is hidden.
+- The status badge reads **"Updated a few seconds ago"**, never "Live".
+- **Known limitation:** the free instance still sleeps when nobody is visiting. The first visitor after a
+  quiet spell waits for it to wake (and may briefly see an error). Once awake, updates arrive every few
+  seconds. Moving to streaming later is a small change, because the event table and client logic are shared.
+
 ## 7. Work and timeline
 
 | Step | Work | Estimate |
 |---|---|---|
-| 2a | Market events table, NOTIFY, SSE stream, live price/quotes/trade tape, status badge | ~1 week |
+| 2a | Market events table, updates endpoint with polling, price/quotes/anonymous trade tape, status badge | ~1 week |
 | 2b | Live balance, holdings and portfolio value for the signed-in player | 3–4 days |
 | 2c | Candlestick and volume charts | ~1 week |
 | 2d | Load and failure testing, polling fallback, staging checks, rollout | 3–4 days |
