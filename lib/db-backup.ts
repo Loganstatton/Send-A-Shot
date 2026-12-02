@@ -1,6 +1,6 @@
 import { db } from './pg';
 import { exportSnapshot, parseSnapshot, restoreSnapshot } from './snapshot-core';
-import { MARKET_ACCOUNTING_INIT_SQL } from './db-schema';
+import { MARKET_ACCOUNTING_INIT_SQL, MARKET_EVENTS_BACKFILL_SQL } from './db-schema';
 
 // Database backups. Two independent layers, covering different failures:
 //
@@ -86,6 +86,8 @@ export async function restoreBackup(fileName: string): Promise<RestoreResult> {
     // A snapshot from before the Phase 1 market maker has no curve state, reserves or ledger: set them up
     // from its balances and holdings exactly as migration 016 did (nothing anyone owned changes).
     if (!parseSnapshot(data).migrations?.includes('016_market_maker_ledger')) await raw.query(MARKET_ACCOUNTING_INIT_SQL);
+    // ...and log any trade the snapshot's event log doesn't have (Phase 2; a no-op for a complete snapshot).
+    await raw.query(MARKET_EVENTS_BACKFILL_SQL);
     return r;
   });
   return { ...result, safetySnapshot: safety.fileName };

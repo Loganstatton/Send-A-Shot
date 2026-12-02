@@ -10,11 +10,11 @@ const { createUser, executeTrade, getArtist, getUserById, getUserHoldings, creat
 const { reconcileMarket, verifyMarketMigration } = await import('./market-ledger');
 const { restoreBackup, runBackup } = await import('./db-backup');
 const nm = await import('./next-market');
-const { MARKET_ACCOUNTING_INIT_SQL, MIGRATIONS } = await import('./db-schema');
+const { MARKET_ACCOUNTING_INIT_SQL, MARKET_EVENTS_BACKFILL_SQL, MIGRATIONS } = await import('./db-schema');
 
 const SELL_ALL = nm.SELL_ALL_SENTINEL_CENTS;
 
-describe('migration 016 on real pre-Phase-1 data (001 → 015, then 016)', () => {
+describe('migrations 016 and 017 on real pre-Phase-1 data (001 → 015, then 016, then 017)', () => {
   it('runs on a database at migration 015 and changes no balance, holding, price, transaction or history row', async () => {
     const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
     await client.connect();
@@ -63,6 +63,15 @@ describe('migration 016 on real pre-Phase-1 data (001 → 015, then 016)', () =>
       expect(ledger).toEqual([]);
       const opening = (await client.query("SELECT user_id, amount_cents FROM next_ledger WHERE kind = 'opening_balance' AND account LIKE 'user:%' ORDER BY user_id")).rows;
       expect(opening.map((r) => String(r.amount_cents))).toEqual(before.users.map((u) => u.c));
+
+      // Migration 017 (Phase 2 event log) on the same data: nothing changes, every existing trade is logged once,
+      // and running its backfill again adds nothing.
+      await client.query(MIGRATIONS.find((m) => m.id === '017_market_events')!.sql);
+      expect(await snap()).toEqual(before);
+      const logged = (await client.query("SELECT transaction_id::text AS t FROM next_market_events WHERE kind = 'trade' ORDER BY id")).rows.map((r) => r.t);
+      expect(logged).toEqual(before.tx.map((t) => String(t.id)));
+      await client.query(MARKET_EVENTS_BACKFILL_SQL);
+      expect(Number((await client.query('SELECT COUNT(*) AS n FROM next_market_events')).rows[0].n)).toBe(before.tx.length);
     } finally {
       await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       await client.end();
@@ -104,6 +113,7 @@ describe('market accounting set-up on legacy balances and holdings (the data ste
     const pricesBefore = [Number((await getArtist(a1.id))!.next_current_price_cents), Number((await getArtist(a2.id))!.next_current_price_cents)];
 
     await db.exec(MARKET_ACCOUNTING_INIT_SQL);
+    await db.exec(MARKET_EVENTS_BACKFILL_SQL);                      // what migration 017 does on existing trades
 
     const v = await verifyMarketMigration();
     expect(v.ok).toBe(true);
@@ -153,8 +163,8 @@ describe('market accounting set-up on legacy balances and holdings (the data ste
     const data = (await db.prepare('SELECT data FROM db_snapshots WHERE file_name = ?').get(backup.fileName)) as { data: Buffer };
     const snapshot = JSON.parse(zlib.gunzipSync(data.data).toString('utf8'));
     // Make it look like a pre-Phase-1 snapshot: no 016, no ledger or market-maker tables, no curve columns.
-    snapshot.migrations = snapshot.migrations.filter((m: string) => m < '016');
-    for (const t of ['next_ledger', 'next_market_migration_snapshot', 'next_depth_changes', 'next_reconciliation_runs']) delete snapshot.tables[t];
+    snapshot.migrations = snapshot.migrations.filter((m: string) => m < '016');                       // before Phase 1 and 2
+    for (const t of ['next_ledger', 'next_market_migration_snapshot', 'next_depth_changes', 'next_reconciliation_runs', 'next_market_events']) delete snapshot.tables[t];
     for (const a of snapshot.tables.artists) for (const k of Object.keys(a)) if (/^next_(depth|anchor|shares_outstanding|retired|reserve|listing|trading_halt)/.test(k)) delete a[k];
     for (const t of snapshot.tables.next_transactions) delete t.fee_cents;
     const old = zlib.gzipSync(Buffer.from(JSON.stringify(snapshot)));

@@ -7,6 +7,8 @@ import {
 import { getSessionUser } from '@/lib/auth';
 import { marketSentiment, NEXT_STARTING_CREDITS_CENTS } from '@/lib/next-market';
 import { formatCents } from '@/lib/format';
+import LiveMarket from '@/components/next/LiveMarket';
+import { getMarketPulse } from '@/lib/market-events';
 import { NextMarketRow } from '@/lib/types';
 import DiscoverGrid from '@/components/next/DiscoverGrid';
 import NextStatTile from '@/components/next/NextStatTile';
@@ -121,6 +123,7 @@ export default async function NextMarketPage(props: { searchParams: Promise<{ so
           credits, and get a permanent, dated record that you were early.{' '}
           <Link href="/next/how-it-works" className="underline underline-offset-2" style={{ color: 'var(--text)' }}>How scoring works</Link>
         </p>
+        <LiveMarket initialFingerprint={(await getMarketPulse()).fingerprint} intervalMs={Number(process.env.NEXT_MARKET_POLL_MS) || 7000} />
         {!user && (
           <div className="flex items-center gap-3 flex-wrap">
             <Link href="/signup" className="next-btn-primary px-5 py-3 rounded-[10px] text-[14.5px] font-bold">Start scouting — it&apos;s free</Link>

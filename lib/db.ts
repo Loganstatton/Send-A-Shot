@@ -10,6 +10,7 @@ import {
 import {
   FEES as LEDGER_FEES, ISSUANCE, RETIRED, checkCurveState, haltArtistTrading, postLedgerEntry, reserveAccount, userAccount,
 } from './market-ledger';
+import { recordMarketEvent } from './market-events';
 import { EARLY_DISCOVERY_RANK_THRESHOLD, scoutScore } from './scout-score';
 import { getScoutBadges } from './scout-badges';
 import {
@@ -958,8 +959,10 @@ async function ensureNextPrice(artist: Artist): Promise<number> {
     .prepare('UPDATE artists SET next_current_price_cents = ?, next_anchor_price_cents = ? WHERE id = ? AND next_current_price_cents IS NULL')
     .run(price, price, artist.id);
   if (info.changes > 0) {
+    const at = new Date().toISOString();
     await db.prepare('INSERT INTO next_price_history (artist_id, recorded_at, price_cents) VALUES (?, ?, ?)')
-      .run(artist.id, new Date().toISOString(), price);
+      .run(artist.id, at, price);
+    await recordMarketEvent({ artistId: artist.id, kind: 'listed', createdAt: at, priceAfterCents: price, depthCents: Number(artist.next_depth_cents ?? DEFAULT_DEPTH_CENTS) });
     return price;
   }
   const row = (await db.prepare('SELECT next_current_price_cents FROM artists WHERE id = ?').get(artist.id)) as
@@ -1611,6 +1614,8 @@ export async function executeTrade(
           { account: reserveAccount(artistId), amountCents: netCents, userId, artistId },
           { account: LEDGER_FEES, amountCents: feeCents, userId, artistId },
         ], { transactionId: tx.lastInsertRowid as number, createdAt: now });
+        await recordMarketEvent({ artistId, kind: 'trade', createdAt: now, side: 'buy', creditsCents: amountCents, feeCents, shares: String(shares),
+          fillPriceCents: executionCents, priceAfterCents: postPriceCents, depthCents, transactionId: tx.lastInsertRowid as number });
 
         await recordFoundingBelieverIfFirstBuy(userId, artistId, artist, breakoutScore(artist), Math.round(executionCents), now);
 
@@ -1666,6 +1671,8 @@ export async function executeTrade(
         { account: reserveAccount(artistId), amountCents: -proceedsCents, userId, artistId },
         { account: userAccount(userId), amountCents: proceedsCents, userId, artistId },
       ], { transactionId: tx.lastInsertRowid as number, createdAt: now });
+      await recordMarketEvent({ artistId, kind: 'trade', createdAt: now, side: 'sell', creditsCents: proceedsCents, feeCents: 0, shares: String(sharesSold),
+        fillPriceCents: executionCents, priceAfterCents: postPriceCents, depthCents, transactionId: tx.lastInsertRowid as number });
 
       return {
         ok: true,

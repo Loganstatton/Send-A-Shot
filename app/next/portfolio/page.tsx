@@ -3,6 +3,8 @@ import type { Metadata } from 'next';
 import { getPortfolioValue, getPortfolioValueHistory, getUserHoldings, getUserTransactions } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
 import { formatCents } from '@/lib/format';
+import LiveMarket from '@/components/next/LiveMarket';
+import { getMarketPulse } from '@/lib/market-events';
 import ArtistAvatar from '@/components/ArtistAvatar';
 import NextStatTile from '@/components/next/NextStatTile';
 import PriceChart from '@/components/PriceChart';
@@ -102,6 +104,7 @@ export default async function NextPortfolioPage() {
         <div>
           <h1 className="font-display font-bold text-[34px] m-0 tracking-[-0.01em]">Your Portfolio</h1>
           <p className="mt-1 mb-0 text-sm" style={{ color: 'var(--text-faint)' }}>Paper trading — NEXT Credits have no real monetary value.</p>
+          <div className="mt-1.5"><LiveMarket initialFingerprint={(await getMarketPulse()).fingerprint} intervalMs={Number(process.env.NEXT_MARKET_POLL_MS) || 7000} /></div>
         </div>
         <Link href={`/next/profile/${user.id}`} className="next-btn-ghost text-sm px-4 py-2 rounded-[10px]">View your Scout Profile</Link>
       </div>

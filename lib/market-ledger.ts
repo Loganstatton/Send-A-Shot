@@ -15,6 +15,7 @@ import {
   DEPTH_MAX_STEP, DEPTH_STEP_WINDOW_DAYS, DEFAULT_DEPTH_CENTS, anchorFor, curvePriceCents, exitValueCents, owedCents,
   phase0ExitValueCents, planDepthIncrease, recommendedDepthCents, type DepthPlan,
 } from './next-market';
+import { recordMarketEvent } from './market-events';
 
 export const FEES = 'fees';
 export const ISSUANCE = 'issuance';
@@ -68,13 +69,20 @@ export function checkCurveState(s: CurveState): { ok: boolean; owedCents: number
 }
 
 // --- halts (circuit breaker) ----------------------------------------------------------------------------
+// Each records a market event in the same transaction, so open pages show "Paused" / resume promptly.
 export async function haltArtistTrading(artistId: number, reason: string): Promise<void> {
-  await db.prepare('UPDATE artists SET next_trading_halted_at = COALESCE(next_trading_halted_at, ?), next_trading_halt_reason = ? WHERE id = ?')
-    .run(new Date().toISOString(), reason.slice(0, 500), artistId);
+  await db.transaction(async () => {
+    const info = await db.prepare('UPDATE artists SET next_trading_halted_at = COALESCE(next_trading_halted_at, ?), next_trading_halt_reason = ? WHERE id = ?')
+      .run(new Date().toISOString(), reason.slice(0, 500), artistId);
+    if (info.changes > 0) await recordMarketEvent({ artistId, kind: 'halt' });
+  });
 }
 export async function resumeArtistTrading(artistId: number): Promise<boolean> {
-  const info = await db.prepare('UPDATE artists SET next_trading_halted_at = NULL, next_trading_halt_reason = NULL WHERE id = ?').run(artistId);
-  return info.changes > 0;
+  return await db.transaction(async () => {
+    const info = await db.prepare('UPDATE artists SET next_trading_halted_at = NULL, next_trading_halt_reason = NULL WHERE id = ?').run(artistId);
+    if (info.changes > 0) await recordMarketEvent({ artistId, kind: 'resume' });
+    return info.changes > 0;
+  });
 }
 
 // --- reconciliation -------------------------------------------------------------------------------------
@@ -148,6 +156,12 @@ export async function reconcileMarket(opts: { haltOnFailure?: boolean; record?: 
     owedTotal += c.owedCents;
     if (!c.ok) flag('reserve_covers_holders', c.problem!);
   }
+  // Phase 2: every trade appears in the market event log (the tape and charts read from it).
+  const unlogged = (await db.prepare(`
+    SELECT t.id FROM next_transactions t WHERE NOT EXISTS (SELECT 1 FROM next_market_events e WHERE e.transaction_id = t.id) LIMIT 20
+  `).all()) as { id: number }[];
+  for (const t of unlogged) issues.push({ check: 'trade_events_recorded', detail: `trade ${t.id} has no market event` });
+
   const missingReserves = (await db.prepare(`
     SELECT account, SUM(amount_cents) AS s FROM next_ledger WHERE account LIKE 'reserve:%'
       AND NOT EXISTS (SELECT 1 FROM artists a WHERE 'reserve:' || a.id = next_ledger.account)
@@ -329,6 +343,7 @@ export async function applyDepthChange(artistId: number, newDepthCents: number, 
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(artistId, now, approvedByUserId, note?.slice(0, 500) ?? null, p.priceCents, p.sharesOutstanding, p.oldDepthCents, newDepthCents,
       p.oldAnchorCents, p.newAnchorCents, p.reserveCents, p.owedAfterCents, p.topUpCents, p.fromFeePoolCents, p.fromLiquidityCents);
+    await recordMarketEvent({ artistId, kind: 'depth', createdAt: now, priceAfterCents: p.listed ? p.priceCents : null, depthCents: newDepthCents });
     if (p.listed) {
       const after = await readArtistCurve(artistId, false);
       const c = checkCurveState({ priceCents: after!.price!, anchorCents: after!.anchor!, depthCents: after!.depth, sharesOutstanding: after!.q, reserveCents: after!.reserve });
