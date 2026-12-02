@@ -25,6 +25,15 @@
   --down-dim: oklch(64% 0.20 19 / 0.13);
   --on-ember: oklch(15% 0.02 40);
   --on-ember-soft: oklch(88% 0.05 40);
+  /* Scout's shared form classes (.btn-primary, .input, .label, links) take NEXT's colours inside the NEXT shell —
+     log in, sign up and Settings use them. No /next page uses these variables directly. */
+  --accent: var(--ember);
+  --accent-dim: var(--ember-dim);
+  --accent-line: var(--ember-line);
+  --on-accent: var(--on-ember);
+  --fire: var(--ember);
+  --fire-dim: var(--ember-dim);
+  --fire-line: var(--ember-line);
 
   background: var(--bg);
   color: var(--text);
@@ -285,3 +294,7 @@
 .next-theme .skip-link:focus {
   left: 12px;
 }
+
+/* Scout's .card forms shown in the NEXT shell (log in, sign up, password reset, Settings): links inside them
+   ("Terms of Service", "Log in", "Back to log in") must still look like links — NEXT's own cards use .next-card. */
+.next-theme .card :where(a) { color: var(--ember); text-decoration: underline; text-underline-offset: 2px; }

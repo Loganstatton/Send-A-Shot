@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { requireUser } from '@/lib/auth';
-import { formatCents } from '@/lib/format';
+import { formatCents, formatPct, pctTone, toneColor } from '@/lib/format';
 import { getLeagueActivity, getLeagueById, getLeagueStandings, isLeagueMember } from '@/lib/leagues';
 import ArtistAvatar from '@/components/ArtistAvatar';
 import { LeagueInvitePanel, LeaveLeagueButton, RemoveMemberButton } from '@/components/next/LeagueControls';
@@ -53,7 +53,6 @@ export default async function LeaguePage(props: { params: Promise<{ id: string }
         )}
         <ol className="flex flex-col gap-2.5 list-none p-0 m-0">
           {standings.map((s) => {
-            const up = s.returnSincePct >= 0;
             const isMe = s.user.id === user.id;
             return (
               <li key={s.user.id} className="next-card flex items-center gap-3 px-5 py-4" style={isMe ? { borderColor: 'var(--ember)' } : undefined}>
@@ -68,8 +67,8 @@ export default async function LeaguePage(props: { params: Promise<{ id: string }
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="num font-semibold" style={{ color: s.returnSincePct === 0 ? 'var(--text)' : up ? 'var(--up)' : 'var(--down)' }}>
-                    {up ? '+' : ''}{s.returnSincePct}%
+                  <div className="num font-semibold" style={{ color: toneColor(pctTone(s.returnSincePct)) }}>
+                    {formatPct(s.returnSincePct)}
                   </div>
                   <div className="num text-xs" style={{ color: 'var(--text-faint)' }}>{formatCents(s.portfolioValueCents)}</div>
                 </div>

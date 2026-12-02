@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getUserByEmail } from '@/lib/db';
 import { createActionToken } from '@/lib/auth';
-import { sendEmail } from '@/lib/email';
+import { emailConfigured, sendEmail } from '@/lib/email';
 import { resetPasswordMessage } from '@/lib/email-templates';
 import { clientIp, recordAttempt, resetEmailBlocked } from '@/lib/login-guard';
 
@@ -32,5 +32,10 @@ export async function POST(req: Request) {
     sendEmail({ to: user.email, ...resetPasswordMessage(appUrl, token), kind: 'reset', userId: user.id }).catch((err) => console.error('[forgot-password] email failed to send', err?.message));
   }
 
+  // Until email is switched on (docs/EMAIL-SETUP.md) nothing can be sent, so don't promise a link. The answer is
+  // the same for every address either way.
+  if (!emailConfigured()) {
+    return NextResponse.json({ ok: true, message: "Password reset by email isn't switched on during the beta yet. Ask the person who invited you: they can send you a reset link." });
+  }
   return NextResponse.json({ ok: true, message: 'If an account exists for that email, a reset link is on its way.' });
 }

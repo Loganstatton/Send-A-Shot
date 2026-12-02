@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getAvailableGenres, getDiscoveryLeaderboard, getGenreLeaderboard, getScoutLeaderboard } from '@/lib/db';
-import { formatCents } from '@/lib/format';
+import { formatCents, formatPct, pctTone, toneColor } from '@/lib/format';
 import LiveMarket from '@/components/next/LiveMarket';
 import { getMarketPulse } from '@/lib/market-events';
 import { LeaderboardWindow } from '@/lib/types';
@@ -96,7 +96,6 @@ export default async function LeaderboardPage(
         <div className="flex flex-col gap-2.5">
           {topScouts.length === 0 && <p className="text-center py-10 m-0" style={{ color: 'var(--text-muted)' }}>No Scouts yet — back an artist to claim the top spot.</p>}
           {topScouts.map((entry) => {
-            const up = entry.totalReturnPct >= 0;
             return (
               <Link key={entry.user.id} href={`/next/profile/${entry.user.id}`} className="next-card next-card-hover flex items-center gap-3 px-5 py-4">
                 <span className="num w-8 text-center text-sm font-semibold shrink-0" style={{ color: 'var(--text-faint)' }}>#{entry.rank}</span>
@@ -109,8 +108,8 @@ export default async function LeaderboardPage(
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="num font-semibold" style={{ color: up ? 'var(--up)' : 'var(--down)' }}>
-                    {up ? '+' : ''}{entry.totalReturnPct}%
+                  <div className="num font-semibold" style={{ color: toneColor(pctTone(entry.totalReturnPct)) }}>
+                    {formatPct(entry.totalReturnPct)}
                   </div>
                   <div className="num text-xs" style={{ color: 'var(--text-faint)' }}>{formatCents(entry.portfolioValueCents)}</div>
                 </div>

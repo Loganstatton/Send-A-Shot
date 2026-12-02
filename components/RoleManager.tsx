@@ -13,6 +13,21 @@ function UserRow({ user, currentAdminId }: { user: User; currentAdminId: number 
   const [role, setRole] = useState<Role>(user.role);
   const [saving, setSaving] = useState(false);
   const isSelf = user.id === currentAdminId;
+  const [resetLink, setResetLink] = useState<string | null>(null);
+  const [resetState, setResetState] = useState<'idle' | 'working' | 'copied' | 'error'>('idle');
+
+  // A one-time reset link to hand to the player yourself (text, DM) — for when email isn't set up or didn't arrive.
+  async function createResetLink() {
+    if (!window.confirm(`Create a password-reset link for ${user.name}? Anyone with the link can set a new password for this account for the next 24 hours, so send it only to them.`)) return;
+    setResetState('working');
+    const res = await fetch(`/api/admin/users/${user.id}/reset-link`, { method: 'POST' });
+    if (!res.ok) { setResetState('error'); return; }
+    setResetLink((await res.json()).link); setResetState('idle');
+  }
+  async function copyLink() {
+    if (!resetLink) return;
+    try { await navigator.clipboard.writeText(resetLink); setResetState('copied'); } catch { setResetState('error'); }
+  }
 
   async function handleChange(newRole: Role) {
     const previous = role;
@@ -31,7 +46,7 @@ function UserRow({ user, currentAdminId }: { user: User; currentAdminId: number 
   }
 
   return (
-    <tr style={{ borderTop: '1px solid var(--border-soft)' }}>
+    <tr data-user-id={user.id} style={{ borderTop: '1px solid var(--border-soft)' }}>
       <td className="py-2 pr-3">
         <div className="font-medium">{user.name}{isSelf && <span style={{ color: 'var(--text-faint)' }}> (you)</span>}</div>
         <div className="text-xs" style={{ color: 'var(--text-faint)' }}>{user.email}</div>
@@ -52,6 +67,21 @@ function UserRow({ user, currentAdminId }: { user: User; currentAdminId: number 
           {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
         </select>
       </td>
+      <td className="py-2 pl-3 text-sm">
+        {resetLink ? (
+          <div className="flex flex-col gap-1 max-w-[260px]">
+            <input className="input text-xs" readOnly value={resetLink} aria-label={`Password-reset link for ${user.name}`} onFocus={(e) => e.currentTarget.select()} />
+            <span className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-faint)' }}>
+              <button type="button" className="btn text-xs" onClick={copyLink}>{resetState === 'copied' ? 'Copied' : 'Copy'}</button>
+              Works once, for 24 hours.
+            </span>
+          </div>
+        ) : (
+          <button type="button" className="btn text-xs" onClick={createResetLink} disabled={resetState === 'working'}>
+            {resetState === 'working' ? 'Creating…' : resetState === 'error' ? 'Failed — try again' : 'Reset link'}
+          </button>
+        )}
+      </td>
     </tr>
   );
 }
@@ -59,13 +89,14 @@ function UserRow({ user, currentAdminId }: { user: User; currentAdminId: number 
 export default function RoleManager({ users, currentAdminId }: { users: User[]; currentAdminId: number }) {
   return (
     <div className="card overflow-x-auto">
-      <table className="w-full text-sm min-w-[600px]">
+      <table className="w-full text-sm min-w-[760px]">
         <thead className="text-left">
           <tr>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>User</th>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>Joined</th>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>Role</th>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>Change</th>
+            <th className="font-normal pb-2 pl-3" style={{ color: 'var(--text-faint)' }}>Password</th>
           </tr>
         </thead>
         <tbody>

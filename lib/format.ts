@@ -23,3 +23,24 @@ export function timeAgo(iso: string): string {
   if (diffMonth < 12) return `${Math.floor(diffMonth)} month${Math.floor(diffMonth) === 1 ? '' : 's'} ago`;
   return `${Math.floor(diffMonth / 12)} year${Math.floor(diffMonth / 12) === 1 ? '' : 's'} ago`;
 }
+
+// A signed percentage for players: "+1.2%", "-0.4%", "0.0%". A small but real change never shows as "0%": it gets
+// more decimals ("-0.01%"), down to "<0.01%". Exactly no change has no sign.
+export function formatPct(pct: number, digits = 1): string {
+  if (!Number.isFinite(pct) || pct === 0) return (0).toFixed(digits) + '%';
+  const sign = pct > 0 ? '+' : '-';
+  const abs = Math.abs(pct);
+  for (let d = digits; d <= 2; d++) {
+    const t = abs.toFixed(d);
+    if (Number(t) !== 0) return `${sign}${t}%`;
+  }
+  return `${sign}<0.01%`;
+}
+
+// The colour a change gets: up, down, or flat (neither green nor red) when nothing moved.
+export function pctTone(pct: number): 'up' | 'down' | 'flat' {
+  return pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat';
+}
+export const toneColor = (t: 'up' | 'down' | 'flat') => (t === 'up' ? 'var(--up)' : t === 'down' ? 'var(--down)' : 'var(--text-muted)');
+// For stat tiles and ranked lists: no tone at all (plain text) when nothing moved.
+export const signTone = (n: number): 'up' | 'down' | undefined => (n > 0 ? 'up' : n < 0 ? 'down' : undefined);

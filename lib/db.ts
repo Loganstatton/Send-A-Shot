@@ -1810,7 +1810,7 @@ export async function getPortfolioValue(userId: number): Promise<PortfolioValue>
   const holdingsValueCents = holdings.reduce((sum, h) => sum + h.exitValueCents, 0);
   const totalValueCents = user.next_credits_cents + holdingsValueCents;
   const totalReturnCents = totalValueCents - NEXT_STARTING_CREDITS_CENTS;
-  const totalReturnPct = Math.round((totalReturnCents / NEXT_STARTING_CREDITS_CENTS) * 1000) / 10;
+  const totalReturnPct = Math.round((totalReturnCents / NEXT_STARTING_CREDITS_CENTS) * 10000) / 100;
   return { cashCents: user.next_credits_cents, holdingsValueCents, totalValueCents, totalReturnCents, totalReturnPct };
 }
 
@@ -2133,7 +2133,7 @@ async function getScoutStandings(): Promise<ScoutStanding[]> {
     const holdingsValueCents = holdingsValueByUser.get(user.id) ?? 0;
     const totalValueCents = user.next_credits_cents + holdingsValueCents;
     const totalReturnCents = totalValueCents - NEXT_STARTING_CREDITS_CENTS;
-    const totalReturnPct = Math.round((totalReturnCents / NEXT_STARTING_CREDITS_CENTS) * 1000) / 10;
+    const totalReturnPct = Math.round((totalReturnCents / NEXT_STARTING_CREDITS_CENTS) * 10000) / 100;
 
     const transactions = txByUser.get(user.id) ?? [];
     const tradedArtistIds = [...new Set(transactions.map((t) => t.artist_id))];
@@ -2254,7 +2254,7 @@ export async function getStandingsSince(sinceByUser: Map<number, string>): Promi
     const valueCents = s.portfolio.totalValueCents;
     return {
       user: { id: s.user.id, name: s.user.name, avatar_url: s.user.avatar_url },
-      returnSincePct: baselineCents !== 0 ? Math.round(((valueCents - baselineCents) / baselineCents) * 1000) / 10 : 0,
+      returnSincePct: baselineCents !== 0 ? Math.round(((valueCents - baselineCents) / baselineCents) * 10000) / 100 : 0,
       totalReturnPct: s.portfolio.totalReturnPct,
       portfolioValueCents: valueCents,
       artistsBackedCount: s.artistsBackedCount,
@@ -2278,7 +2278,7 @@ export async function getScoutLeaderboard(window: LeaderboardWindow = 'all'): Pr
   const entries = standings.map((s) => {
     const portfolioValueCents = s.portfolio.totalValueCents;
     const baselineCents = cutoffIso != null ? pastPortfolioValueCents(s, cutoffIso) ?? NEXT_STARTING_CREDITS_CENTS : NEXT_STARTING_CREDITS_CENTS;
-    const totalReturnPct = baselineCents !== 0 ? Math.round(((portfolioValueCents - baselineCents) / baselineCents) * 1000) / 10 : 0;
+    const totalReturnPct = baselineCents !== 0 ? Math.round(((portfolioValueCents - baselineCents) / baselineCents) * 10000) / 100 : 0;
     return {
       user: { id: s.user.id, name: s.user.name, avatar_url: s.user.avatar_url },
       rank: 0,

@@ -11,7 +11,7 @@ import { getSessionUser } from '@/lib/auth';
 import { hubForGenre } from '@/lib/genre-hubs';
 import { getArtistAvatarUrl } from '@/lib/artist-image';
 import { marketSentiment } from '@/lib/next-market';
-import { formatCents } from '@/lib/format';
+import { formatCents, formatPct, pctTone, toneColor } from '@/lib/format';
 import SpotifyPreview from '@/components/SpotifyPreview';
 import PriceChart from '@/components/PriceChart';
 import TradePanel from '@/components/TradePanel';
@@ -192,12 +192,14 @@ export default async function NextArtistPage(
           )}
           <div
             className="flex items-center gap-1 px-3 py-[5px] rounded-lg text-[12.5px] font-semibold num"
-            style={{ color: todayChangePct >= 0 ? 'var(--up)' : 'var(--down)' }}
+            style={{ color: toneColor(pctTone(todayChangePct)) }}
           >
-            <svg width="9" height="9" viewBox="0 0 24 24" fill={todayChangePct >= 0 ? 'var(--up)' : 'var(--down)'}>
-              {todayChangePct >= 0 ? <path d="M12 4 20 16H4Z" /> : <path d="M12 20 4 8h16Z" />}
-            </svg>
-            {todayChangePct >= 0 ? '+' : ''}{todayChangePct.toFixed(1)}% today
+            {pctTone(todayChangePct) !== 'flat' && (
+              <svg width="9" height="9" viewBox="0 0 24 24" fill={toneColor(pctTone(todayChangePct))}>
+                {todayChangePct > 0 ? <path d="M12 4 20 16H4Z" /> : <path d="M12 20 4 8h16Z" />}
+              </svg>
+            )}
+            {formatPct(todayChangePct)} today
           </div>
           <WatchButton artistId={artist.id} initialWatching={watching} variant="labeled" />
         </div>

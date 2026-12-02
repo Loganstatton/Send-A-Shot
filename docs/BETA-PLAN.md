@@ -7,9 +7,9 @@ Don't invite anyone until all of these are true:
 | # | Gate | How to check | Status |
 |---|---|---|---|
 | 1 | Site always on (no 1-minute wake-up) | Render → Send-A-Shot → Instance type = Starter | **Needs your approval ($7/mo)** |
-| 2 | Health check on | Render → Settings → Health Check Path = `/api/health` | Your step (free) |
+| 2 | Health check on | Render → Settings → Health Check Path = `/api/health` | Your step (free); **not set yet** (checked 2 Dec 2026) |
 | 3 | Email delivers | Admin → Email → "Send me a test email" arrives | Needs a domain + Resend key (docs/EMAIL-SETUP.md) |
-| 4 | Password reset works end to end | Forgot password on a test account → link arrives → new password works | After gate 3 |
+| 4 | Password reset works end to end | Forgot password on a test account → link arrives → new password works | After gate 3. Until then: **Admin → Users → Reset link** makes a one-time link (24 h) to send a locked-out player yourself, and "Forgot password" says email isn't on yet instead of promising a link |
 | 5 | Daily backups + encrypted off-site copy | GitHub → Actions → "Daily discovery scan" has a `database-backup-…` artifact | **Done**: verified 2026-11-12 |
 | 6 | Backup key saved | `BACKUP_ENCRYPTION_KEY` (Render → Environment) copied into your password manager | Your step |
 | 7 | Uptime alerts | UptimeRobot monitor on `/api/health` emails you | Your step (free), after gate 1 |
