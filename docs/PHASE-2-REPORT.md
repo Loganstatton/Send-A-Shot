@@ -55,7 +55,7 @@ Your decisions (2 Dec 2026) are applied as follows:
 |---|---|
 | Unit and integration (vitest, real Postgres) | **581 / 581 pass**. New: `candles.test.ts` and `market-events.test.ts` (11 tests). `market-migration.test.ts` now runs 001→015→016→017 on pre-Phase-1 data: nothing changes, every trade is logged once, and the backfill is safe to repeat. |
 | New browser suite `live-market` | **21 / 21**. A second player's trade appears on the watcher's page with no reload: tape, price, candles and the TradingView link. The tape never names the trader. An open confirm screen reacts to a price move. A pause shows, and resume clears it. The watcher's own portfolio value updates. Discover updates. Public endpoints carry no player data. Bad intervals are refused. The books balance. |
-| All other browser suites | (see §4) |
+| All other browser suites | **All pass**: main 55/55, guest 24/24, leagues 23/23, onboarding 20/20, challenges 18/18, discovery 14/14, artist-requests 12/12, analytics 6/6, security 14/14, social 9/9, keyboard 3/3, dead-ends sweep (no dead ends), trade-exploit 15/15, market-maker 28/28. |
 | Load check (`scripts/pulse-load-check.mjs`) | 1,000 simulated open pages polling every 7 s on this machine: ~142 requests/s, 0 errors, response time 4 ms median, 19 ms for 95% of requests, 44 ms for 99%. Render's free instance has far less CPU, so it would hold fewer; that only matters well beyond the beta's size. |
 
 ## 4. Staging
