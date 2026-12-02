@@ -60,7 +60,26 @@ Your decisions (2 Dec 2026) are applied as follows:
 
 ## 4. Staging
 
-(filled in below)
+Staging (`send-a-shot-staging.onrender.com`, its own database schema) deployed the Phase 2 branch, and
+migration 017 ran on the first request. Checked on 2 Dec 2026:
+
+- **Backfill.** The pulse showed 5 events, one for each of staging's 5 existing trades.
+- **Phase 1 trade check** (`scripts/staging-trade-check.mjs`): **28 / 28 pass.** The labelled staging test
+  account bought 100 Credits and sold them again. The fee, shares, reserve, ledger and balances were exact, and
+  the books balanced before and after.
+- **Events from the new trades.** Both trades appeared in the event log (pulse went from 5 to 7). The 1-minute
+  candle endpoint returned one candle with 2 trades and 199.49 Credits of volume. An unknown interval returned
+  400.
+- **Reconciliation** after the trades: **ok, no issues**. That includes the new check that every trade is in
+  the event log.
+- **Artist page, logged out.** In a real browser:
+  - the status read "Updated just now";
+  - the candlestick chart drew, with the TradingView link;
+  - the "Trades" list showed "A player bought $100.00 at $28.85" / "A player sold $99.49 at $28.84" without
+    naming anyone;
+  - there were no page errors.
+
+Production was not touched.
 
 ## 5. Known limitations and notes
 
