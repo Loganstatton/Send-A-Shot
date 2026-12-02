@@ -1,7 +1,7 @@
 # Phase 2: live market updates — implementation report
 
-Status: **built on the development branch and deployed to staging. Not on production.** Production gets it
-only after you approve.
+Status: **live on production since 14:35 UTC, 2 Dec 2026** (merge commit 02b6743, PR #103), after your approval
+the same day. See §4a.
 
 Your decisions (2 Dec 2026) are applied as follows:
 
@@ -80,6 +80,30 @@ migration 017 ran on the first request. Checked on 2 Dec 2026:
   - there were no page errors.
 
 Production was not touched.
+
+## 4a. Production rollout (2 Dec 2026)
+
+1. **Backup first.** A fresh production snapshot and its encrypted off-site copy were taken by the daily backup
+   workflow, run on demand at 14:31 UTC. The workflow's reconciliation also passed.
+2. **Snapshot of the public pages** (`scripts/prod-public-snapshot.mjs`) recorded every price, leaderboard
+   amount and public holding: 49 artists.
+3. **Merge.** PR #103 merged to `main`, and Render deployed it. The pulse endpoint answered at 14:35 UTC.
+4. **Migration 017.** It ran on the first request. The event log holds exactly the 8 existing production
+   trades.
+5. **Production reconciliation** (market audit workflow): **ok, no issues, no artists paused.** The migration
+   check was ok, and 8 trades were checked, covering 49 artists, 1 account and 3 ledger entries.
+6. **Public pages compared before and after.** **Identical**: every price, leaderboard amount and public
+   holding is unchanged.
+7. **In a real browser, logged out:**
+   - Artists #23 and #48 (the two with trades) show "Updated just now", the candlestick chart with the
+     TradingView link, and the anonymous "Trades" list.
+   - An artist with no trades keeps its price line and says "No trades yet".
+   - Discover and the leaderboard show the live status.
+   - There were no page errors.
+
+As you instructed, no production test account was made and no test trade was placed. The Market Activity page
+needs a signed-in account, so it was checked in the browser tests and on staging, not on production. Trading
+was never paused for this deploy, because Phase 2 doesn't change the trading engine.
 
 ## 5. Known limitations and notes
 
