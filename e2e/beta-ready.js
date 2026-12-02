@@ -94,10 +94,14 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
 
     // a small loss never reads "0%"
     const player = await request.newContext({ baseURL: BASE });
-    await player.post('/api/auth/login', { data: { email: 'pat@example.com', password: 'second-pass-456' } });
-    const artistId = (await (await founder.post('/api/artists', { data: { name: 'Pct Artist', genre: 'Pop', music_talent: 7, growth_velocity: 7, engagement_quality: 7,
-      original_song_response: 7, brand_personality: 7, content_consistency: 7, commercial_potential: 7, professionalism: 7 } })).json()).id;
-    await player.post(`/api/next/artists/${artistId}/trade`, { data: { type: 'buy', credits_amount_cents: 25_000, idempotencyKey: 'pct-1' } });
+    r = await player.post('/api/auth/login', { data: { email: 'pat@example.com', password: 'second-pass-456' } });
+    check('the player logs in with the new password', r.ok(), `HTTP ${r.status()}`);
+    r = await founder.post('/api/artists', { data: { name: 'Pct Artist', genre: 'Pop', music_talent: 7, growth_velocity: 7, engagement_quality: 7,
+      original_song_response: 7, brand_personality: 7, content_consistency: 7, commercial_potential: 7, professionalism: 7 } });
+    const artistId = (await r.json()).id;
+    check('an artist is listed', r.ok() && artistId, `HTTP ${r.status()}`);
+    r = await player.post(`/api/next/artists/${artistId}/trade`, { data: { type: 'buy', credits_amount_cents: 25_000, idempotencyKey: 'pct-1' } });
+    check('the player buys 250 Credits', r.ok(), `HTTP ${r.status()} ${(await r.text()).slice(0, 200)}`);
     const pctx = await browser.newContext({ storageState: await player.storageState(), viewport: { width: 390, height: 844 } });
     const pp = await pctx.newPage(); await pp.goto(`${BASE}/next/portfolio`);
     const text = await pp.locator('#main-content').innerText();
