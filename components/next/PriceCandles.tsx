@@ -60,9 +60,10 @@ export default function PriceCandles({ artistId, version }: { artistId: number; 
         upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down,
         priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
       });
+      series.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.28 } });   // keep candles clear of the volume band
       series.setData(candles.map((c) => ({ time: c.time as never, open: c.open / 100, high: c.high / 100, low: c.low / 100, close: c.close / 100 })));
       const volume = chart.addSeries(HistogramSeries, { priceScaleId: '', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
-      volume.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+      volume.priceScale().applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
       volume.setData(candles.map((c) => ({ time: c.time as never, value: c.volumeCents / 100, color: c.close >= c.open ? up : down })));
       chart.timeScale().fitContent();
       cleanup = () => chart.remove();
