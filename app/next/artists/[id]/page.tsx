@@ -4,8 +4,9 @@ import type { Metadata } from 'next';
 import {
   getArtist, getArtistTradeVolumeCents, getBackerCountsByArtist, getFoundingBelieverCountForArtist,
   getFoundingBelieverRecord, getHolding, getNextArtist, getPendingClaimForUserAndArtist, getRecentBackerCount,
-  getNextMarket, getPublicScoreChanges, getRecentTradesForArtist, getScoreHistory, getWatchCountsByArtist, isWatchlisted, logEvent,
+  getNextMarket, getPublicScoreChanges, getScoreHistory, getWatchCountsByArtist, isWatchlisted, logEvent,
 } from '@/lib/db';
+import { getMarketPulse, getTradeTape } from '@/lib/market-events';
 import { getSessionUser } from '@/lib/auth';
 import { hubForGenre } from '@/lib/genre-hubs';
 import { getArtistAvatarUrl } from '@/lib/artist-image';
@@ -20,7 +21,9 @@ import InfoTip from '@/components/next/InfoTip';
 import ScoreExplainer from '@/components/next/ScoreExplainer';
 import ArtistRequestForm from '@/components/next/ArtistRequestForm';
 import { PUBLIC_KINDS, REQUEST_KIND_LABELS } from '@/lib/artist-requests';
-import RecentActivity from '@/components/next/RecentActivity';
+import TradeTape from '@/components/next/TradeTape';
+import LiveMarket from '@/components/next/LiveMarket';
+import PriceCandles from '@/components/next/PriceCandles';
 import ClaimArtistPanel from '@/components/next/ClaimArtistPanel';
 import MobileTradeBar from '@/components/next/MobileTradeBar';
 import GuestBackPanel from '@/components/next/GuestBackPanel';
@@ -95,7 +98,10 @@ export default async function NextArtistPage(
   const genreHub = await hubForGenre(row.artist.genre);
   const volumeCents24h = await getArtistTradeVolumeCents(id, 24);
   const recentBackerCount24h = await getRecentBackerCount(id, 24);
-  const recentTrades = await getRecentTradesForArtist(id);
+  // Phase 2: the anonymous trade tape, and the market fingerprint open pages poll (components/next/LiveMarket).
+  const tape = await getTradeTape(id, 12);
+  const pulse = await getMarketPulse(id);
+  const pollMs = Number(process.env.NEXT_MARKET_POLL_MS) || 7000;
   const claimState =
     !user
       ? null
@@ -267,11 +273,18 @@ export default async function NextArtistPage(
       <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-6 items-start">
         <div className="flex flex-col gap-5">
           <div className="next-card p-6">
-            <div className="text-xs uppercase tracking-[0.06em] font-mono mb-1.5 flex items-center gap-1.5" style={{ color: 'var(--text-faint)' }}>
-              NEXT Price
-              <InfoTip label="NEXT Price" text="What the market currently pays for this artist — everyone else's trades, not our own model. When it disagrees with NEXT Score, that's the signal." />
+            <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
+              <div className="text-xs uppercase tracking-[0.06em] font-mono flex items-center gap-1.5" style={{ color: 'var(--text-faint)' }}>
+                NEXT Price
+                <InfoTip label="NEXT Price" text="What the market currently pays for this artist — everyone else's trades, not our own model. When it disagrees with NEXT Score, that's the signal." />
+              </div>
+              <LiveMarket artistId={id} initialFingerprint={pulse.fingerprint} intervalMs={pollMs} initiallyHalted={pulse.artist?.halted ?? false} />
             </div>
-            <PriceChart points={priceHistory.map((p) => ({ recorded_at: p.recorded_at, value: p.price_cents }))} format="cents" />
+            {tape.length === 0 ? (
+              <PriceChart points={priceHistory.map((p) => ({ recorded_at: p.recorded_at, value: p.price_cents }))} format="cents" />
+            ) : (
+              <PriceCandles artistId={id} version={pulse.fingerprint} />
+            )}
           </div>
 
           <div className="next-card p-6">
@@ -347,7 +360,7 @@ export default async function NextArtistPage(
             </p>
           </section>
 
-          <RecentActivity trades={recentTrades} />
+          <TradeTape trades={tape} />
         </div>
 
         {!user ? (

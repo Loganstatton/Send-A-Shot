@@ -2,6 +2,8 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getAvailableGenres, getDiscoveryLeaderboard, getGenreLeaderboard, getScoutLeaderboard } from '@/lib/db';
 import { formatCents } from '@/lib/format';
+import LiveMarket from '@/components/next/LiveMarket';
+import { getMarketPulse } from '@/lib/market-events';
 import { LeaderboardWindow } from '@/lib/types';
 import ArtistAvatar from '@/components/ArtistAvatar';
 import { getReputationLeaderboard, QUALIFYING_MIN_BACKINGS, REPUTATION_MIN_PICKS } from '@/lib/reputation';
@@ -52,10 +54,14 @@ export default async function LeaderboardPage(
 
   const pillClass = (active: boolean) => `next-pill ${active ? 'next-pill-active' : ''}`;
 
+  const pulse = await getMarketPulse();
   return (
     <div className="flex flex-col gap-8">
       <div>
-        <h1 className="font-display font-bold text-[34px] m-0 tracking-[-0.01em]">Leaderboard</h1>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <h1 className="font-display font-bold text-[34px] m-0 tracking-[-0.01em]">Leaderboard</h1>
+          <LiveMarket initialFingerprint={pulse.fingerprint} intervalMs={Number(process.env.NEXT_MARKET_POLL_MS) || 7000} />
+        </div>
         <p className="mt-1 mb-0 text-sm" style={{ color: 'var(--text-faint)' }}>
           Several ways to rank: trading, spotting artists early, finding new ones, weekly challenges and genres. Virtual credits
           only — no real money changes hands.{' '}

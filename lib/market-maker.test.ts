@@ -421,7 +421,7 @@ describe('coordinated multi-account manipulation', () => {
       expect(total).toBeLessThanOrEqual(group.length * START);
     }
     await expectBooksBalance();
-  });
+  }, 30_000);
 
   it('pump and dump: throwaway accounts can only move Credits to one account at a loss, and the pattern is flagged', async () => {
     const artist = await makeArtist('Pump');

@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatCents } from '@/lib/format';
 import {
   BUY_FEE_BPS, DEFAULT_DEPTH_CENTS, MIN_BUY_CENTS, SELL_ALL_SENTINEL_CENTS, askPriceCents, bidPriceCents, priceImpactPct,
@@ -63,6 +63,16 @@ export default function TradePanel({
   // Cleared the moment the user types a different amount or picks a
   // preset, so it never silently outlives the action that set it.
   const [sellAllIntent, setSellAllIntent] = useState(false);
+  // Phase 2: the page re-renders when the market moves. If that happens while the confirm screen is open,
+  // go back to the review with a note, so nobody confirms numbers that are no longer current.
+  const [priceMoved, setPriceMoved] = useState(false);
+  const confirmPrice = useRef<number | null>(null);
+  useEffect(() => {
+    if (confirming && confirmPrice.current != null && priceCents !== confirmPrice.current) {
+      setConfirming(false);
+      setPriceMoved(true);
+    }
+  }, [priceCents, confirming]);
 
   // What selling the whole position right now would actually net, not the
   // raw quote — priceCents can still be inflated by this same trader's own
@@ -113,6 +123,8 @@ export default function TradePanel({
     e.preventDefault();
     if (!canSubmit) return;
     setSuccess(null);
+    setPriceMoved(false);
+    confirmPrice.current = priceCents;
     setConfirming(true);
     setIdempotencyKey(crypto.randomUUID());
     if (mode === 'buy') track('buy_started', { artistId, amountCents });
@@ -286,6 +298,11 @@ export default function TradePanel({
           {overBalance && (
             <p className="text-[12.5px] m-0" style={{ color: 'var(--down)' }}>
               That&apos;s more than your {formatCents(creditsCents)} balance — lower the amount or hit MAX.
+            </p>
+          )}
+          {priceMoved && (
+            <p role="status" className="text-[12.5px] m-0" style={{ color: 'var(--gold)' }}>
+              The price just changed. The numbers below are updated — review them again before confirming.
             </p>
           )}
           {belowMinimum && (

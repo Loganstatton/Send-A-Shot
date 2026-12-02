@@ -21,6 +21,16 @@
 //     as 0/1 throughout.
 export type Migration = { id: string; sql: string };
 
+// Logs every trade that isn't in the market event log yet (Phase 2). Safe to run any number of times. Run by
+// migration 017 and after every backup restore (a snapshot from before 017 has no event log).
+export const MARKET_EVENTS_BACKFILL_SQL = `
+INSERT INTO next_market_events (created_at, artist_id, kind, side, credits_cents, fee_cents, shares, fill_price_cents, transaction_id)
+  SELECT t.created_at, t.artist_id, 'trade', t.type, ABS(t.credits_delta_cents), t.fee_cents, t.shares, t.price_cents_per_share, t.id
+  FROM next_transactions t
+  WHERE NOT EXISTS (SELECT 1 FROM next_market_events e WHERE e.transaction_id = t.id)
+  ORDER BY t.created_at, t.id;
+`;
+
 // Sets up market-maker accounting from whatever balances and holdings exist, without changing any of them.
 // Run by migration 016, and again after restoring a snapshot taken before 016 (lib/db-backup.ts).
 //  • every artist listed so far keeps its Score-based listing rule (only new artists list at 10 Credits)
@@ -897,5 +907,31 @@ CREATE TABLE IF NOT EXISTS next_market_migration_snapshot (
   count_value BIGINT
 );
 ` + MARKET_ACCOUNTING_INIT_SQL,
+  },
+  {
+    // Phase 2 (docs/PHASE-2-PLAN.md): one row per committed market change — a trade, a listing, a depth
+    // change, a pause or resume — written in the SAME transaction as the change while the artist row is
+    // locked, so per artist the sequence order is the commit order. Pages poll a fingerprint of this table
+    // and re-render when it moves; the public trade tape and candles read from it. No user id is stored:
+    // the tape is anonymous. Existing trades are backfilled so history shows from day one.
+    id: '017_market_events',
+    sql: `
+CREATE TABLE IF NOT EXISTS next_market_events (
+  id BIGSERIAL PRIMARY KEY,                    -- the event sequence number ("seq" in lib/market-events.ts)
+  created_at TEXT COLLATE "C" NOT NULL,
+  artist_id BIGINT NOT NULL,
+  kind TEXT COLLATE "C" NOT NULL,              -- 'trade' | 'listed' | 'depth' | 'halt' | 'resume'
+  side TEXT COLLATE "C",                       -- trades: 'buy' | 'sell'
+  credits_cents BIGINT,                        -- trades: Credits paid (buy, fee included) or received (sell)
+  fee_cents BIGINT,
+  shares NUMERIC(38,18),
+  fill_price_cents NUMERIC(30,12),             -- trades: average price per share along the curve
+  price_after_cents NUMERIC(30,12),            -- the market price after the change
+  depth_cents NUMERIC(30,6),
+  transaction_id BIGINT
+);
+CREATE INDEX IF NOT EXISTS idx_next_market_events_artist ON next_market_events(artist_id, id);
+CREATE INDEX IF NOT EXISTS idx_next_market_events_tx ON next_market_events(transaction_id);
+` + MARKET_EVENTS_BACKFILL_SQL,
   },
 ];

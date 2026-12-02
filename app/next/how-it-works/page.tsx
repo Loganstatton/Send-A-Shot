@@ -125,6 +125,12 @@ export default function HowItWorksPage() {
           order, the order is refused rather than filled at a price you didn&apos;t see.
         </p>
         <p className="m-0">
+          Pages refresh by themselves every few seconds while they&apos;re open, so prices, quotes, the trade list, charts and
+          your own portfolio stay current; the small status dot says when they last updated, or that an artist is paused.
+          Each artist page lists every trade without naming who made it, and its candlestick chart is built only from real
+          trades. A period with no trades has no candle.
+        </p>
+        <p className="m-0">
           As more people play, an admin may make an artist&apos;s market deeper (each trade then moves the price less). Depth only
           ever increases, by at most ×{DEPTH_MAX_STEP} a week; the price and everyone&apos;s shares stay exactly the same, and holdings
           can only become worth more, because selling them moves the price less.

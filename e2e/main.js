@@ -145,7 +145,7 @@ async function stopServer() {
   await visit('/next/leaderboard', 'First Fan', 'leaderboard');
   await visit('/next/feed', null, 'feed');
   await visit('/next/watchlist');
-  await visit('/next/activity', 'First Fan');
+  await visit('/next/activity', 'A player');   // the market-wide feed is anonymous (Phase 2)
   await visit('/next/notifications');
   await visit(`/next/profile/${fanUser.id}`, 'First Fan');
   await visit('/settings');

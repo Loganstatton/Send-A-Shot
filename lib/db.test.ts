@@ -37,7 +37,7 @@ const {
   getPortfolioValueHistory, getRankMovements, getUserHoldings,
   getReadNotificationKeys, getRecentBackerCount, getRecentBackerCountsByArtist, getRecentDiscoveryReviewDecisions,
   getRecentDiscoveryRunsWithCandidateCounts, getRecentEventsForUser,
-  getRecentMarketTrades, getRecentSubmissionCount, getRecentSyncFailures, getRecentTradesForArtist,
+  getRecentMarketTrades, getRecentSubmissionCount, getRecentSyncFailures,
   getRecentTradeCount, getRecentWatchCountsByArtist,
   getScoreChanges, getScoutLeaderboard, getScoutProfile, getStoredTradeResponse, getSuspiciousTradingFlags,
   getTrackedSoundchartsUuids, getUnverifiedVideoMatchCount,
@@ -847,21 +847,6 @@ describe('Trading panel — volume, recent backers, activity feed', () => {
 
     expect(await getRecentBackerCount(artist.id, 24)).toBe(2);
   });
-
-  it('getRecentTradesForArtist returns most-recent-first with the buyer/seller name attached', async () => {
-    const artist = await makeArtist('Feed Artist');
-    const alice = await createUser({ name: 'Alice Feed', email: 'alice-feed@example.com', password_hash: 'hash' });
-    const bob = await createUser({ name: 'Bob Feed', email: 'bob-feed@example.com', password_hash: 'hash' });
-
-    await executeTrade(alice.id, artist.id, 'buy', 10_000);
-    await executeTrade(bob.id, artist.id, 'buy', 20_000);
-
-    const trades = await getRecentTradesForArtist(artist.id);
-    expect(trades).toHaveLength(2);
-    expect(trades[0].user_name).toBe('Bob Feed'); // most recent first
-    expect(trades[1].user_name).toBe('Alice Feed');
-    expect(trades[0].type).toBe('buy');
-  });
 });
 
 describe('Watchlist — since-you-added deltas, momentum sort, alert preferences', () => {
@@ -1168,6 +1153,9 @@ describe('Market Activity — market-wide feed, volume, active/backed/watched, n
     expect(names).toContain('Market Feed Artist A');
     expect(names).toContain('Market Feed Artist B');
     expect(trades[0].artist_name).toBe('Market Feed Artist B'); // most recent first
+    // anonymous: no player name or id leaves the query
+    for (const t of trades) expect(Object.keys(t).sort()).toEqual(['artist_id', 'artist_name', 'created_at', 'credits_delta_cents', 'shares', 'type']);
+    expect(JSON.stringify(trades)).not.toContain('Market Feed Trader');
   });
 
   it('getMarketVolumeCents and getMarketTradeCounts only count trades inside the window, across every artist', async () => {
