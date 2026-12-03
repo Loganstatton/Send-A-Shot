@@ -37,6 +37,7 @@ export type DiscoveryRejectionBreakdown = {
   // lyrics/"hits"/media channel, festival or AI music, and a channel already too big to be "emerging".
   notAnArtistChannel?: number;
   establishedChannel?: number;
+  outsideUs?: number;
 };
 
 export type DiscoveryScanOutcome = {

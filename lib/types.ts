@@ -149,6 +149,7 @@ export type Artist = ScoreInputs & {
   // 'data_draft': approved onto NEXT with the public-data draft before a Scout listened (the artist page says
   // so). Cleared when a Scout saves the ratings. null: a Scout's own rating.
   score_source?: 'data_draft' | null;
+  country_code?: string | null;         // from the artist's YouTube channel; '' = not listed, null = not checked
   // The verified user account behind this artist, once an artist_claims
   // request has been approved (see reviewArtistClaim in lib/db.ts) — never
   // Scout-editable via ArtistForm/PATCH, only set through that review flow.
@@ -855,6 +856,7 @@ export type DiscoveryCandidate = {
   yt_published_at?: string;
   yt_channel_subscriber_count?: number;
   yt_channel_view_count?: number;
+  yt_channel_country?: string | null;   // '' = the channel doesn't say; see lib/us-only.ts
   yt_views_per_day?: number;
   yt_like_rate?: number;
   yt_comment_rate?: number;

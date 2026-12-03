@@ -17,6 +17,7 @@ import {
   computeYoutubeMetrics, detectHypeComments, HypeCommentAnalysis, looksLikeNonArtistChannel, MAX_CHANNEL_LIFETIME_VIEWS, passesCheapGates,
   youtubeFlaggedReason, YoutubeThresholds,
 } from './youtube-momentum';
+import { isUsOrUnknown } from './us-only';
 import { getChannelsStats, getTopComments, getVideosStats, searchRecentMusicVideos, youtubeConfigured } from './youtube';
 import { getArtistData, searchArtists, soundchartsConfigured } from './soundcharts';
 
@@ -210,7 +211,7 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets): Promise<Discov
     if (result.ok) for (const s of result.data) videoStatsById.set(s.videoId, s);
   }
 
-  const channelStatsById = new Map<string, { subscriberCount?: number; viewCount?: number }>();
+  const channelStatsById = new Map<string, { subscriberCount?: number; viewCount?: number; country?: string }>();
   for (let i = 0; i < channelIds.length; i += 50) {
     const batch = channelIds.slice(i, i + 50);
     const result = await getChannelsStats(batch);
@@ -244,12 +245,12 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets): Promise<Discov
   // for a Scout to judge directly.
   type Scored = {
     hit: typeof allHits[number]; viewCount: number; likeCount?: number; commentCount?: number;
-    subscriberCount?: number; channelViewCount?: number; hype: HypeCommentAnalysis;
+    subscriberCount?: number; channelViewCount?: number; hype: HypeCommentAnalysis; country: string;
   };
   const scored: Scored[] = [];
   const rejectionBreakdown: DiscoveryRejectionBreakdown = {
     notOfficialRelease: 0, belowMinViews: 0, noSubscriberCount: 0, subscriberOutOfBand: 0,
-    duplicateSoundchartsMatch: 0, notAnArtistChannel: 0, establishedChannel: 0,
+    duplicateSoundchartsMatch: 0, notAnArtistChannel: 0, establishedChannel: 0, outsideUs: 0,
   };
   for (const hit of byChannel.values()) {
     const videoStats = videoStatsById.get(hit.videoId);
@@ -258,6 +259,9 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets): Promise<Discov
     // Not an artist's own channel (label, compilation, lyrics, AI…), or already an established act.
     if (looksLikeNonArtistChannel(hit.channelTitle)) { rejectionBreakdown.notAnArtistChannel!++; continue; }
     if ((channelStats?.viewCount ?? 0) > MAX_CHANNEL_LIFETIME_VIEWS) { rejectionBreakdown.establishedChannel!++; continue; }
+    // US-only for now: a channel that says it's from another country is skipped. One that doesn't say is kept,
+    // marked "country not listed" in the queue for the reviewer to judge.
+    if (!isUsOrUnknown(channelStats?.country)) { rejectionBreakdown.outsideUs!++; continue; }
 
     const cheapGate = passesCheapGates(
       { title: hit.title, viewCount: videoStats.viewCount, channelSubscriberCount: channelStats?.subscriberCount },
@@ -281,6 +285,7 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets): Promise<Discov
     scored.push({
       hit, viewCount: videoStats.viewCount, likeCount: videoStats.likeCount, commentCount: videoStats.commentCount,
       subscriberCount: channelStats?.subscriberCount, channelViewCount: channelStats?.viewCount, hype,
+      country: channelStats?.country ?? '',
     });
   }
   scored.sort((a, b) => new Date(b.hit.publishedAt).getTime() - new Date(a.hit.publishedAt).getTime());
@@ -328,6 +333,7 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets): Promise<Discov
       yt_published_at: s.hit.publishedAt,
       yt_channel_subscriber_count: s.subscriberCount,
       yt_channel_view_count: s.channelViewCount,
+      yt_channel_country: s.country,
       yt_views_per_day: metrics.viewsPerDay,
       yt_like_rate: metrics.likeRate,
       yt_comment_rate: metrics.commentRate,

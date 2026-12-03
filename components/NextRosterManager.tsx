@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RosterRow } from '@/lib/next-roster';
+import { countryLabel, isUsOrUnknown } from '@/lib/us-only';
 
 export default function NextRosterManager({ roster }: { roster: RosterRow[] }) {
   const router = useRouter();
@@ -13,6 +14,18 @@ export default function NextRosterManager({ roster }: { roster: RosterRow[] }) {
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const selectedListed = listed.filter((r) => selected.has(r.id));
   const selectedHidden = hidden.filter((r) => selected.has(r.id));
+
+  // NEXT is US-only for now (lib/us-only.ts): look up each listed artist's YouTube channel country.
+  async function checkCountries() {
+    setBusy(true); setMessage(null);
+    const res = await fetch('/api/admin/next-roster/countries', { method: 'POST' });
+    const body = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) { setMessage(body.error ?? 'Couldn’t reach YouTube. Try again later.'); return; }
+    setMessage(`Checked ${body.checked} artist${body.checked === 1 ? '' : 's'}${body.noChannel?.length ? `; no YouTube channel found for ${body.noChannel.join(', ')}` : ''}.`);
+    router.refresh();
+  }
+  const outsideUs = listed.filter((r) => r.country != null && !isUsOrUnknown(r.country));
 
   async function apply(rows: RosterRow[], makeListed: boolean) {
     if (rows.length === 0) return;
@@ -42,6 +55,9 @@ export default function NextRosterManager({ roster }: { roster: RosterRow[] }) {
                 <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} />
                 <span className="truncate">{r.name}</span>
                 <span className="text-xs shrink-0" style={{ color: 'var(--text-faint)' }}>{r.genre ?? ''}{r.holders > 0 ? ` · ${r.holders} holder${r.holders === 1 ? '' : 's'}` : ''}</span>
+                {r.country != null && (
+                  <span data-testid={`country-${r.id}`} className="text-xs shrink-0 ml-auto" style={{ color: isUsOrUnknown(r.country) ? 'var(--text-faint)' : 'var(--down)' }}>{countryLabel(r.country)}</span>
+                )}
               </label>
             </li>
           ))}
@@ -60,6 +76,10 @@ export default function NextRosterManager({ roster }: { roster: RosterRow[] }) {
           Relist {selectedHidden.length || ''}
         </button>
         {selected.size > 0 && <button type="button" className="btn text-sm" onClick={() => setSelected(new Set())}>Clear selection</button>}
+        <button type="button" className="btn text-sm" disabled={busy} onClick={checkCountries}>Check countries on YouTube</button>
+        {outsideUs.length > 0 && (
+          <button type="button" className="btn text-sm" onClick={() => setSelected(new Set(outsideUs.map((r) => r.id)))}>Select {outsideUs.length} outside the US</button>
+        )}
         {message && <span role="status" className="text-sm" style={{ color: 'var(--text-muted)' }}>{message}</span>}
       </div>
       {list(listed, 'On NEXT', () => setSelected((s) => new Set([...s, ...listed.map((r) => r.id)])))}
