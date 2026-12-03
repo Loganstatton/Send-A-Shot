@@ -1009,4 +1009,10 @@ SELECT NULL, 'artist_hidden_from_next', 'artist', id::text, 'established artist 
 FROM hidden;
 `,
   },
+  {
+    // Whether an artist's NEXT Score is still the public-data draft it was approved with (shown as "Score from
+    // public data — Scout review pending") or a Scout's own rating (null). See approveDiscoveryCandidate.
+    id: '019_artist_score_source',
+    sql: `ALTER TABLE artists ADD COLUMN IF NOT EXISTS score_source TEXT COLLATE "C";`,
+  },
 ];

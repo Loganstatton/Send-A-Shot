@@ -15,7 +15,7 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
   const id = Number(params.id);
   if (!Number.isInteger(id)) return NextResponse.json({ error: 'invalid id' }, { status: 400 });
 
-  const body = (await req.json()) as { action?: 'watch' | 'pass' | 'approve'; ratings?: unknown; listened?: boolean };
+  const body = (await req.json()) as { action?: 'watch' | 'pass' | 'approve'; ratings?: unknown; listened?: boolean; dataOnly?: boolean };
   if (body.action === 'watch' || body.action === 'pass') {
     const updated = await setDiscoveryCandidateStatus(id, body.action === 'watch' ? 'watching' : 'passed', user);
     if (!updated) return NextResponse.json({ error: 'candidate not found' }, { status: 404 });
@@ -26,8 +26,9 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
     // (pre-filled from the data draft) and their confirmation that they listened.
     const ratings = parseRatings(body.ratings);
     if (!ratings) return NextResponse.json({ error: 'Set all eight ratings (0–10) before approving.' }, { status: 400 });
-    if (body.listened !== true) return NextResponse.json({ error: 'Listen to the artist and confirm before approving.' }, { status: 400 });
-    let artist = await approveDiscoveryCandidate(id, user, ratings);
+    // Either a person listened and set the ratings, or the artist goes on with the data draft, labelled for players.
+    if (body.listened !== true && body.dataOnly !== true) return NextResponse.json({ error: 'Listen to the artist and confirm, or approve from data only.' }, { status: 400 });
+    let artist = await approveDiscoveryCandidate(id, user, ratings, { dataOnly: body.listened !== true });
     if (!artist) return NextResponse.json({ error: 'candidate not found or already approved' }, { status: 404 });
 
     // Same best-effort, one-time Deezer top-song lookup as the manual Add

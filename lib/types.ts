@@ -146,6 +146,9 @@ export type Artist = ScoreInputs & {
   score_rationale?: string;
   scored_at?: string;
   scored_by?: number;
+  // 'data_draft': approved onto NEXT with the public-data draft before a Scout listened (the artist page says
+  // so). Cleared when a Scout saves the ratings. null: a Scout's own rating.
+  score_source?: 'data_draft' | null;
   // The verified user account behind this artist, once an artist_claims
   // request has been approved (see reviewArtistClaim in lib/db.ts) — never
   // Scout-editable via ArtistForm/PATCH, only set through that review flow.

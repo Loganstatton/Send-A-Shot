@@ -46,3 +46,22 @@ describe('draft NEXT Score for a discovery candidate', () => {
     expect(log.some((e: any) => /Rated by Draft Scout on approval/.test(e.message))).toBe(true);
   });
 });
+
+describe('approving from data only', () => {
+  it('marks the score as a data draft until a Scout saves the ratings', async () => {
+    const { updateArtist } = await import('./db') as any;
+    const scout = await createUser({ name: 'Data Scout', email: 'data-scout@example.com', password_hash: 'x' });
+    await insertDiscoveryCandidate({ source: 'youtube', name: 'Data Only Artist', yt_channel_id: 'chan-data-1', flagged_reason: 'test' });
+    const cand = (await getDiscoveryCandidates('new')).find((c: any) => c.yt_channel_id === 'chan-data-1');
+    const ratings = { music_talent: 5, growth_velocity: 7, engagement_quality: 6, original_song_response: 7, brand_personality: 5, content_consistency: 5, commercial_potential: 4, professionalism: 5 };
+    const artist = await approveDiscoveryCandidate(cand.id, { id: scout.id, name: scout.name }, ratings, { dataOnly: true });
+    expect((await getArtist(artist.id)).score_source).toBe('data_draft');
+    expect((await getArtistLog(artist.id)).some((e: any) => /before a Scout listened/.test(e.message))).toBe(true);
+    await updateArtist(artist.id, { bio: 'just a bio edit' }, { id: scout.id, name: scout.name });
+    expect((await getArtist(artist.id)).score_source).toBe('data_draft');               // not a rating save
+    await updateArtist(artist.id, { ...ratings, music_talent: 8 }, null);               // an automated sync, no person
+    expect((await getArtist(artist.id)).score_source).toBe('data_draft');
+    await updateArtist(artist.id, { ...ratings, music_talent: 8 }, { id: scout.id, name: scout.name });
+    expect((await getArtist(artist.id)).score_source).toBeNull();                       // a Scout rated them
+  });
+});

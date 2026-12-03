@@ -71,7 +71,8 @@ export default function HowItWorksPage() {
           For a newly found artist, NEXT suggests a starting point from their public YouTube numbers (how far their
           latest release travelled, likes and comments, views a day, audience size). A Scout listens to the artist,
           sets all eight ratings, and only then puts them on NEXT. The music itself, their brand, consistency and
-          professionalism are always a Scout&apos;s own call.
+          professionalism are always a Scout&apos;s own call. Sometimes an artist goes on NEXT before a Scout has
+          listened: their page then says &ldquo;Score from public data · Scout review pending&rdquo; until a Scout rates them.
         </p>
         <div className="overflow-x-auto">
           <table className="w-full text-sm" style={{ borderCollapse: 'collapse' }}>
