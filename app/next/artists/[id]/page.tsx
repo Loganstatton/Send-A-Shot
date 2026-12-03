@@ -181,6 +181,11 @@ export default async function NextArtistPage(
               text="Our Scouts' own read on this artist's momentum — growth, engagement, and buzz, boiled into one number. Compare it to NEXT Price below to see if the market agrees."
             />
           </div>
+          {rawArtist.score_source === 'data_draft' && (
+            <div className="px-3 py-[5px] rounded-lg border text-[12px]" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }} data-testid="score-pending">
+              Score from public data · Scout review pending
+            </div>
+          )}
           {sentiment.tone !== 'fair' && (
             <div
               className="flex items-center gap-1.5 px-3 py-[5px] rounded-lg border text-[12.5px] font-semibold"
@@ -295,6 +300,12 @@ export default async function NextArtistPage(
 
           <div className="next-card p-6">
             <div className="text-xs uppercase tracking-[0.06em] font-mono mb-1.5" style={{ color: 'var(--text-faint)' }}>NEXT Score</div>
+            {rawArtist.score_source === 'data_draft' && (
+              <p className="m-0 mb-3 text-[13px]" style={{ color: 'var(--text-muted)' }}>
+                For now this Score is a starting point read from the artist&apos;s public YouTube numbers (growth, likes and comments, views,
+                audience size). A Scout hasn&apos;t listened and rated them yet; when they do, this note goes away.
+              </p>
+            )}
             <PriceChart
               points={scoreHistory.map((s) => ({ recorded_at: s.recorded_at, value: s.breakout_score }))}
               format="number"

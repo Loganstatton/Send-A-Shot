@@ -72,6 +72,18 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
     check('…or without confirming a listen', r.status() === 400);
     r = await founder.patch(`/api/discovery/candidates/${id2}`, { data: { action: 'approve', ratings, listened: true } });
     check('…and accepts both', r.ok());
+    // approving from data only: on NEXT now, labelled for players until a Scout rates them
+    sql(`INSERT INTO discovery_candidates (source, name, yt_channel_id, yt_views_per_day, yt_like_rate, yt_views_per_subscriber, yt_channel_subscriber_count, flagged_reason, status, discovered_at)
+      VALUES ('youtube', 'Data Draft Artist', 'chan-review-3', 2000, 0.04, 0.9, 8000, 'x', 'new', '${new Date().toISOString()}')`);
+    await page.goto(`${BASE}/discovery`);
+    const card = page.locator('div.card', { hasText: 'Data Draft Artist' }).first();
+    await card.getByRole('button', { name: 'Review & rate' }).click();
+    await card.getByRole('button', { name: 'Approve from data only' }).click();
+    await page.waitForURL(/\/artists\/\d+/, { timeout: 15000 });
+    const draftId = Number(page.url().match(/\/artists\/(\d+)/)[1]);
+    const draftPage = await (await fetch(`${BASE}/next/artists/${draftId}`)).text();
+    check('"Approve from data only" puts the artist on NEXT, labelled "Scout review pending"', draftPage.includes('Data Draft Artist') && /Scout review pending/.test(draftPage));
+    check('…and a Scout-rated artist has no such label', !(await (await fetch(`${BASE}/next/artists/${artistId}`)).text()).includes('Scout review pending'));
     check('no page errors', errors.length === 0, errors.join(' | '));
   } catch (e) {
     check('suite ran without errors', false, String((e && e.stack) || e) + '\n' + log.slice(-2000));

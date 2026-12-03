@@ -168,6 +168,10 @@ export async function updateArtist(id: number, input: ArtistInput, actor?: Actor
   // not on a bio, photo or link edit, and not on an automated sync.
   const rated = ratingsChanged(existing, input);
   if (rated) await db.prepare('UPDATE artists SET scored_at = ?, scored_by = ? WHERE id = ?').run(now, actor?.id ?? null, id);
+  // A person saving the ratings is the Scout review a data-draft score was waiting for.
+  if (existing.score_source === 'data_draft' && actor?.id != null && (Object.keys(SCORE_WEIGHTS) as string[]).some((k) => k in input)) {
+    await db.prepare('UPDATE artists SET score_source = NULL WHERE id = ?').run(id);
+  }
   const updated = (await getArtist(id))!;
   if (input.stage && input.stage !== existing.stage) {
     await addLogEntry(id, {
@@ -3486,7 +3490,9 @@ export async function searchNextArtists(query: string, limit = 8): Promise<{ id:
 
 // `ratings`: the reviewer's eight ratings from the approval form (they start from lib/draft-score.ts's data draft).
 // Without them every factor starts at a neutral 5, pending a Scout's rating.
-export async function approveDiscoveryCandidate(id: number, actor: Actor, ratings?: ScoreInputs): Promise<Artist | undefined> {
+// `dataOnly`: approved from the public-data draft before anyone listened — the artist page shows "Score from
+// public data — Scout review pending" until a Scout saves the ratings.
+export async function approveDiscoveryCandidate(id: number, actor: Actor, ratings?: ScoreInputs, opts: { dataOnly?: boolean } = {}): Promise<Artist | undefined> {
   const candidate = await getDiscoveryCandidate(id);
   if (!candidate || candidate.status === 'approved') return undefined;
 
@@ -3524,7 +3530,12 @@ export async function approveDiscoveryCandidate(id: number, actor: Actor, rating
     },
     actor
   );
-  if (ratings) await addLogEntry(artist.id, { type: 'note', message: `Rated by ${actor.name} on approval, starting from the data draft (NEXT Score ${breakoutScore(ratings)}).` }, actor);
+  if (ratings && opts.dataOnly) {
+    await db.prepare("UPDATE artists SET score_source = 'data_draft' WHERE id = ?").run(artist.id);
+    await addLogEntry(artist.id, { type: 'note', message: `Approved by ${actor.name} from the public-data draft (NEXT Score ${breakoutScore(ratings)}) before a Scout listened. Shown as "Scout review pending" until a Scout saves the ratings.` }, actor);
+  } else if (ratings) {
+    await addLogEntry(artist.id, { type: 'note', message: `Rated by ${actor.name} on approval, starting from the data draft (NEXT Score ${breakoutScore(ratings)}).` }, actor);
+  }
 
   await db.prepare('UPDATE discovery_candidates SET status = ?, reviewed_at = ?, reviewed_by = ?, artist_id = ? WHERE id = ?')
     .run('approved', new Date().toISOString(), actor.id, artist.id, id);

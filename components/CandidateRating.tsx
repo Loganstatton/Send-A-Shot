@@ -10,7 +10,7 @@ const KEYS = Object.keys(SCORE_WEIGHTS) as (keyof ScoreInputs)[];
 // the reason beside each one, and the four that need a person marked. The reviewer adjusts, confirms they
 // listened, and approves with the NEXT Score shown — what players will see.
 export default function CandidateRating({ candidate, busy, onApprove, onCancel }: {
-  candidate: DiscoveryCandidate; busy: boolean; onApprove: (ratings: ScoreInputs) => void; onCancel: () => void;
+  candidate: DiscoveryCandidate; busy: boolean; onApprove: (ratings: ScoreInputs, dataOnly?: boolean) => void; onCancel: () => void;
 }) {
   const draft = useMemo(() => draftScore(candidate), [candidate]);
   const [ratings, setRatings] = useState<ScoreInputs>(draft.ratings);
@@ -56,8 +56,15 @@ export default function CandidateRating({ candidate, busy, onApprove, onCancel }
         <button type="button" className="btn btn-primary text-sm" disabled={busy || !listened} onClick={() => onApprove(ratings)}>
           {busy ? 'Working…' : `Approve onto NEXT with Score ${score}`}
         </button>
+        <button type="button" className="btn text-sm" disabled={busy} onClick={() => onApprove(ratings, true)}>
+          Approve from data only
+        </button>
         <button type="button" className="btn text-sm" onClick={onCancel} disabled={busy}>Cancel</button>
       </div>
+      <p className="text-[11px] m-0" style={{ color: 'var(--text-faint)' }}>
+        &ldquo;From data only&rdquo; puts them on NEXT now, with players told the Score comes from public data and a Scout review is
+        pending. Saving their ratings later (after listening) removes that note.
+      </p>
     </div>
   );
 }

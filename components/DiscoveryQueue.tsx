@@ -14,13 +14,13 @@ export default function DiscoveryQueue({ initial }: { initial: DiscoveryCandidat
   const [busyId, setBusyId] = useState<number | null>(null);
   const [ratingId, setRatingId] = useState<number | null>(null);   // the candidate whose approval form is open
 
-  async function act(candidate: DiscoveryCandidate, action: 'watch' | 'pass' | 'approve', ratings?: ScoreInputs) {
+  async function act(candidate: DiscoveryCandidate, action: 'watch' | 'pass' | 'approve', ratings?: ScoreInputs, dataOnly = false) {
     setBusyId(candidate.id);
     try {
       const res = await fetch(`/api/discovery/candidates/${candidate.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(action === 'approve' ? { action, ratings, listened: true } : { action }),
+        body: JSON.stringify(action === 'approve' ? (dataOnly ? { action, ratings, dataOnly: true } : { action, ratings, listened: true }) : { action }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Action failed');
@@ -90,7 +90,7 @@ export default function DiscoveryQueue({ initial }: { initial: DiscoveryCandidat
               <p className="text-xs mt-1 m-0" data-testid="draft-score">Draft NEXT Score <span className="num font-semibold">{draftScore(c).score}</span>
                 <span style={{ color: 'var(--text-faint)' }}> · from YouTube data, for you to review before approving</span></p>
               {ratingId === c.id && (
-                <CandidateRating candidate={c} busy={busy} onApprove={(ratings) => act(c, 'approve', ratings)} onCancel={() => setRatingId(null)} />
+                <CandidateRating candidate={c} busy={busy} onApprove={(ratings, dataOnly) => act(c, 'approve', ratings, dataOnly)} onCancel={() => setRatingId(null)} />
               )}
             </div>
             <div className="flex gap-2 shrink-0">
