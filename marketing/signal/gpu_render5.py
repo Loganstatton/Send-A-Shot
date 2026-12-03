@@ -42,6 +42,34 @@ def api(method, path, body=None):
     except urllib.error.HTTPError as e:
         raise SystemExit(f'RunPod {method} {path} -> {e.code}: {e.read().decode()[:400]}')
 
+GQL = 'https://api.runpod.io/graphql'
+
+def gql(query, variables=None):
+    # RunPod's GraphQL API (rest.runpod.io is unreachable from the cloud session's proxy; api.runpod.io works).
+    req = urllib.request.Request(GQL, method='POST', data=json.dumps({'query': query, 'variables': variables or {}}).encode(),
+                                 headers={'Authorization': f'Bearer {KEY}', 'Content-Type': 'application/json', 'User-Agent': UA})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            d = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f'RunPod GraphQL -> {e.code}: {e.read().decode()[:400]}')
+    if d.get('errors'): raise SystemExit('RunPod GraphQL: ' + json.dumps(d['errors'])[:400])
+    return d['data']
+
+def create_pod(gpu, cloud):
+    import base64
+    boot = base64.b64encode(start_cmd().encode()).decode()
+    d = gql('mutation($i: PodFindAndDeployOnDemandInput) { podFindAndDeployOnDemand(input: $i) { id } }', {'i': {
+        'name': 'next-commercial-render', 'imageName': IMAGE, 'gpuTypeId': gpu, 'gpuCount': 1, 'cloudType': cloud,
+        'containerDiskInGb': 30, 'volumeInGb': 0, 'ports': '8000/http', 'env': [{'key': 'WORKER_TOKEN', 'value': TOKEN}],
+        'dockerArgs': f"bash -c 'echo {boot} | base64 -d > /boot.sh && exec bash /boot.sh'"}})
+    pod = d.get('podFindAndDeployOnDemand')
+    if not pod or not pod.get('id'): raise SystemExit('no capacity')
+    return pod
+
+def delete_pod(pid):
+    gql('mutation($i: PodTerminateInput!) { podTerminate(input: $i) }', {'i': {'podId': pid}})
+
 SERVER = r'''
 import http.server, json, os, subprocess, sys, tarfile, io, threading
 TOKEN = os.environ["WORKER_TOKEN"]; ROOT = "/work"; os.makedirs(ROOT, exist_ok=True)
@@ -102,11 +130,7 @@ try:
     for cloud, gpu in [(c, g) for c in ('SECURE', 'COMMUNITY') for g in GPU_TYPES]:
         if pod and pod.get('id'): break
         try:
-            pod = api('POST', '/pods', {
-                'name': 'next-commercial-render', 'imageName': IMAGE, 'gpuTypeIds': [gpu], 'gpuCount': 1,
-                'cloudType': cloud, 'containerDiskInGb': 30, 'ports': ['8000/http'],
-                'env': {'WORKER_TOKEN': TOKEN}, 'dockerEntrypoint': ['bash', '-c'], 'dockerStartCmd': [start_cmd()],
-            })
+            pod = create_pod(gpu, cloud)
             print('pod', pod.get('id'), 'on', gpu, cloud, flush=True)
         except SystemExit as e:
             print('no', gpu, cloud, '-', str(e)[:100], flush=True)
@@ -162,5 +186,5 @@ try:
     print(f'frames saved to {OUT} ({len(data) / 1e6:.0f} MB) in {(time.time() - t0) / 60:.1f} min', flush=True)
 finally:
     if pod_id:
-        api('DELETE', f'/pods/{pod_id}')
+        delete_pod(pod_id)
         print('pod deleted', pod_id, flush=True)

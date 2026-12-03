@@ -1,3 +1,5 @@
+import ContactSection from '@/components/ContactSection';
+
 export const metadata = { title: 'Terms of Service' };
 
 // A fixed revision date — change it whenever the text changes. (It used
@@ -50,6 +52,8 @@ export default function TermsPage() {
         <h2 className="font-semibold text-neutral-100">8. Changes</h2>
         <p>We may update these terms as the product evolves. Continued use of NEXT after a change means you accept the updated terms.</p>
       </section>
+
+      <ContactSection heading="9. Contact" />
 
       <p className="text-xs text-neutral-400">See also our <a href="/privacy" className="underline">Privacy Policy</a>.</p>
     </div>

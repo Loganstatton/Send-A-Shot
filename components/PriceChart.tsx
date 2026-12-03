@@ -30,10 +30,14 @@ export default function PriceChart({
   points,
   format = 'cents',
   color = 'auto',
+  minSpanPct = 0,
 }: {
   points: Point[];
   format?: 'cents' | 'number';
   color?: 'auto' | string;
+  // The plot's vertical range is never narrower than this % of the value, so a tiny change (a $1 fee on a
+  // $10,000 portfolio) draws as the small move it is, not as a cliff. 0 = fit the data exactly.
+  minSpanPct?: number;
 }) {
   const [range, setRange] = useState<RangeKey>('ALL');
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
@@ -68,8 +72,10 @@ export default function PriceChart({
   const h = 160;
   const hasLine = points.length > 1;
   const vals = filtered.length > 1 ? filtered.map((p) => p.value) : [start, current];
-  const min = Math.min(...vals);
-  const max = Math.max(...vals);
+  let min = Math.min(...vals);
+  let max = Math.max(...vals);
+  const minSpan = (minSpanPct / 100) * Math.max(Math.abs(max), Math.abs(min));
+  if (max - min < minSpan) { const mid = (max + min) / 2; min = mid - minSpan / 2; max = mid + minSpan / 2; }
   const range_ = max - min || 1;
   const step = vals.length > 1 ? w / (vals.length - 1) : w;
   // Center a flat single-value line vertically instead of letting it settle

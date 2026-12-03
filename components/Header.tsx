@@ -23,6 +23,10 @@ export default function Header({ user, newCandidateCount = 0, pendingArtistClaim
   // NEXT has its own header (components/next/NextHeader.tsx) with its own
   // visual identity — never render this Scout/Admin nav on top of it.
   if (pathname?.startsWith('/next')) return null;
+  // The pages players reach from NEXT (components/next/NextShell.tsx) carry NEXT's header instead.
+  const NEXT_SHELL = ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/privacy'];
+  if (NEXT_SHELL.some((p) => pathname === p || pathname?.startsWith(p + '/'))) return null;
+  if ((pathname === '/settings' || pathname?.startsWith('/settings/')) && !isInternal) return null;
 
   return (
     <header style={{ borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-2)' }}>

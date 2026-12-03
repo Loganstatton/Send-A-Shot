@@ -253,7 +253,7 @@ export async function buildFeedItems(events: FeedEvent[], ctx: FeedAssemblyConte
 export async function buildFeedAssemblyContext(userId: number, events: FeedEvent[]): Promise<FeedAssemblyContext> {
   const followedArtistIds = new Set([...await getWatchlistArtistIds(userId), ...await getBackedArtistIds(userId)]);
   const eventArtistIds = events.map((e) => e.artist_id).filter((id): id is number => id != null);
-  const marketByArtistId = await getNextArtistsByIds([...new Set([...eventArtistIds, ...followedArtistIds])]);
+  const marketByArtistId = await getNextArtistsByIds([...new Set([...eventArtistIds, ...followedArtistIds])], { listedOnly: true });   // events about an artist taken off NEXT drop out (see the filter above)
 
   const favoriteGenres = new Set<string>();
   for (const id of followedArtistIds) {

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getPortfolioValue, getPortfolioValueHistory, getUserHoldings, getUserTransactions } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
-import { formatCents } from '@/lib/format';
+import { formatCents, formatPct, signTone } from '@/lib/format';
 import LiveMarket from '@/components/next/LiveMarket';
 import { getMarketPulse } from '@/lib/market-events';
 import ArtistAvatar from '@/components/ArtistAvatar';
@@ -44,7 +44,7 @@ export default async function NextPortfolioPage() {
   const dayAgoCutoff = Date.now() - 24 * 60 * 60 * 1000;
   const dayAgoPoint = [...valueHistory].reverse().find((p) => new Date(p.recorded_at).getTime() <= dayAgoCutoff) ?? valueHistory[0];
   const dailyReturnCents = nowPoint.value_cents - dayAgoPoint.value_cents;
-  const dailyReturnPct = dayAgoPoint.value_cents !== 0 ? Math.round((dailyReturnCents / dayAgoPoint.value_cents) * 1000) / 10 : 0;
+  const dailyReturnPct = dayAgoPoint.value_cents !== 0 ? (dailyReturnCents / dayAgoPoint.value_cents) * 100 : 0;
 
   let bestPosition: (typeof holdingsWithValue)[number] | null = null;
   let worstPosition: (typeof holdingsWithValue)[number] | null = null;
@@ -60,40 +60,40 @@ export default async function NextPortfolioPage() {
     { label: 'Invested value', value: formatCents(investedValueCents) },
     {
       label: 'Total return',
-      value: `${portfolio.totalReturnPct > 0 ? '+' : ''}${portfolio.totalReturnPct}%`,
+      value: formatPct(portfolio.totalReturnPct),
       delta: formatCents(portfolio.totalReturnCents),
-      deltaTone: portfolio.totalReturnCents >= 0 ? 'up' : 'down',
+      deltaTone: signTone(portfolio.totalReturnCents),
     },
     {
       label: 'Daily return',
-      value: `${dailyReturnPct > 0 ? '+' : ''}${dailyReturnPct}%`,
+      value: formatPct(dailyReturnPct),
       delta: formatCents(dailyReturnCents),
-      deltaTone: dailyReturnCents >= 0 ? 'up' : 'down',
+      deltaTone: signTone(dailyReturnCents),
     },
     {
       label: 'Unrealized P&L',
       value: formatCents(totalUnrealizedPnlCents),
-      valueTone: totalUnrealizedPnlCents >= 0 ? 'up' : 'down',
+      valueTone: signTone(totalUnrealizedPnlCents),
     },
     {
       label: 'Realized P&L',
       value: formatCents(totalRealizedPnlCents),
-      valueTone: totalRealizedPnlCents >= 0 ? 'up' : 'down',
+      valueTone: signTone(totalRealizedPnlCents),
     },
     ...(bestPosition
       ? [{
-          label: 'Best performer',
+          label: holdingsWithValue.length > 1 ? 'Best performer' : 'Your position',
           value: bestPosition.artist_name,
-          delta: `${bestPosition.unrealizedPct >= 0 ? '+' : ''}${bestPosition.unrealizedPct.toFixed(1)}%`,
-          deltaTone: 'up' as const,
+          delta: formatPct(bestPosition.unrealizedPct),
+          deltaTone: signTone(bestPosition.unrealizedPct),
         }]
       : []),
-    ...(worstPosition
+    ...(worstPosition && holdingsWithValue.length > 1      // with one holding, "best" and "worst" are the same
       ? [{
           label: 'Worst performer',
           value: worstPosition.artist_name,
-          delta: `${worstPosition.unrealizedPct >= 0 ? '+' : ''}${worstPosition.unrealizedPct.toFixed(1)}%`,
-          deltaTone: 'down' as const,
+          delta: formatPct(worstPosition.unrealizedPct),
+          deltaTone: signTone(worstPosition.unrealizedPct),
         }]
       : []),
   ];
@@ -118,7 +118,7 @@ export default async function NextPortfolioPage() {
 
       {transactions.length > 0 && (
         <div className="next-card p-6">
-          <PriceChart points={chartPoints} format="cents" />
+          <PriceChart points={chartPoints} format="cents" minSpanPct={4} />
         </div>
       )}
 

@@ -32,7 +32,7 @@ export default async function CollectionPage(props: { params: Promise<{ slug: st
   const data = await load(slug);
   if (!data) notFound();
   const { collection, viewer } = data;
-  const rows = await getNextArtistsByIds(collection.items.map((i) => i.artist_id));
+  const rows = await getNextArtistsByIds(collection.items.map((i) => i.artist_id), { listedOnly: true });
   await logEvent(viewer?.id ?? null, 'discover_viewed', { collection: collection.slug, ...(viewer ? {} : { guest: true }) });
 
   return (

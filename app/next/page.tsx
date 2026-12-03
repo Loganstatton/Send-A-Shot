@@ -6,7 +6,7 @@ import {
 } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { marketSentiment, NEXT_STARTING_CREDITS_CENTS } from '@/lib/next-market';
-import { formatCents } from '@/lib/format';
+import { formatCents, formatPct, signTone } from '@/lib/format';
 import LiveMarket from '@/components/next/LiveMarket';
 import { getMarketPulse } from '@/lib/market-events';
 import { NextMarketRow } from '@/lib/types';
@@ -103,8 +103,8 @@ export default async function NextMarketPage(props: { searchParams: Promise<{ so
       stats.push({
         label: 'Biggest price move',
         value: biggestMover.name,
-        delta: `${biggestMover.changePct >= 0 ? '+' : ''}${biggestMover.changePct.toFixed(1)}%`,
-        deltaTone: biggestMover.changePct >= 0 ? 'up' : 'down',
+        delta: formatPct(biggestMover.changePct),
+        deltaTone: signTone(biggestMover.changePct),
       });
     }
     if (biggestGap) {

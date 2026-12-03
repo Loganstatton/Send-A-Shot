@@ -50,6 +50,17 @@ if '--skip-post' not in args:
         for h in 'bc':
             src, a, b, off = sc_[h][0]
             post(fmt, h, src, a, b, off, os.path.join(OUT, f'frames_{fmt}_{h}')); print('graded', fmt, 'hook', h, flush=True)
+    # a short light dissolve across the scout5 -> next5 join (frames 661-665 take a fading share of frame 660); once only
+    import numpy as np
+    from PIL import Image
+    for fmt in FMTS:
+        D = os.path.join(OUT, f'frames_{fmt}'); flag = os.path.join(D, '.join661-dissolved')
+        if os.path.exists(flag): continue
+        ref = np.asarray(Image.open(os.path.join(D, 'p0660.png'))).astype(np.float32)
+        for k, w in enumerate((0.75, 0.55, 0.38, 0.22, 0.1)):
+            p = os.path.join(D, f'p{661 + k:04d}.png'); a = np.asarray(Image.open(p)).astype(np.float32)
+            Image.fromarray(np.clip(a * (1 - w) + ref * w, 0, 255).astype(np.uint8)).save(p, compress_level=1)
+        open(flag, 'w').close(); print('dissolved join 660/661', fmt, flush=True)
 
 # ---------------------------------------------------------------- 2. audio: score, mixes, masters
 A = os.path.join(OUT, 'audio'); os.makedirs(A, exist_ok=True)

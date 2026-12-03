@@ -3,7 +3,7 @@ import { TimeAgo } from '@/components/LocalTime';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { NextMarketRow } from '@/lib/types';
-import { formatCents } from '@/lib/format';
+import { formatCents, formatPct, pctTone, toneColor } from '@/lib/format';
 import { ALERT_PRICE_PCT_THRESHOLD, ALERT_SCORE_THRESHOLD, marketSentiment } from '@/lib/next-market';
 import YouTubePreviewButton from '@/components/next/YouTubePreviewButton';
 import ScoreGapBar from '@/components/next/ScoreGapBar';
@@ -36,7 +36,7 @@ export default function ArtistCard({
   const sentiment = marketSentiment(score, priceCents, artist.next_listing_rule);
   const first = priceHistory[0]?.price_cents ?? priceCents;
   const changePct = first !== 0 ? ((priceCents - first) / first) * 100 : 0;
-  const up = changePct >= 0;
+  const tone = pctTone(changePct);
   const undervalued = sentiment.tone === 'undervalued';
 
   const scoreChangeSinceWatch = sinceWatched?.scoreAtWatch != null ? Math.round((score - sinceWatched.scoreAtWatch) * 10) / 10 : null;
@@ -109,11 +109,13 @@ export default function ArtistCard({
             </div>
             <div className="text-right shrink-0">
               <div className="num text-[17px] font-bold">{formatCents(priceCents)}</div>
-              <div className="num text-xs font-semibold flex items-center gap-0.5 justify-end" style={{ color: up ? 'var(--up)' : 'var(--down)' }}>
-                <svg width="9" height="9" viewBox="0 0 24 24" fill={up ? 'var(--up)' : 'var(--down)'}>
-                  {up ? <path d="M12 4 20 16H4Z" /> : <path d="M12 20 4 8h16Z" />}
-                </svg>
-                {up ? '+' : ''}{changePct.toFixed(1)}%
+              <div className="num text-xs font-semibold flex items-center gap-0.5 justify-end" style={{ color: toneColor(tone) }}>
+                {tone !== 'flat' && (
+                  <svg width="9" height="9" viewBox="0 0 24 24" fill={toneColor(tone)}>
+                    {tone === 'up' ? <path d="M12 4 20 16H4Z" /> : <path d="M12 20 4 8h16Z" />}
+                  </svg>
+                )}
+                {formatPct(changePct)}
               </div>
             </div>
           </div>

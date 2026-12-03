@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { getFoundingBelieverRecordsForUser, getScoutProfile, getUserTakePostsForUser } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { EARLY_DISCOVERY_RANK_THRESHOLD } from '@/lib/scout-score';
-import { formatCents } from '@/lib/format';
+import { formatCents, formatPct, signTone } from '@/lib/format';
 import { DiscoveryCandidateStatus } from '@/lib/types';
 import ArtistAvatar from '@/components/ArtistAvatar';
 import NextStatTile from '@/components/next/NextStatTile';
@@ -103,8 +103,8 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
         <NextStatTile label="Scout Score" value={profile.scoutScoreValue.toFixed(0)} />
         <NextStatTile
           label="Portfolio return"
-          value={`${profile.portfolio.totalReturnPct > 0 ? '+' : ''}${profile.portfolio.totalReturnPct}%`}
-          valueTone={profile.portfolio.totalReturnPct >= 0 ? 'up' : 'down'}
+          value={formatPct(profile.portfolio.totalReturnPct)}
+          valueTone={signTone(profile.portfolio.totalReturnPct)}
         />
         <NextStatTile label="Artists backed" value={String(profile.artistsBackedCount)} />
         <NextStatTile label="Early discoveries" value={String(profile.earlyDiscoveriesCount)} />

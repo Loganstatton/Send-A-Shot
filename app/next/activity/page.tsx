@@ -5,7 +5,7 @@ import {
 } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
 import { changePctForWindow } from '@/lib/next-market';
-import { formatCents } from '@/lib/format';
+import { formatCents, formatPct, signTone } from '@/lib/format';
 import { NextMarketRow } from '@/lib/types';
 import NextStatTile from '@/components/next/NextStatTile';
 import RankedArtistList, { RankedArtistItem } from '@/components/next/RankedArtistList';
@@ -43,8 +43,8 @@ export default async function MarketActivityPage() {
     artist_id: m.row.artist.id,
     artist_name: m.row.artist.name,
     photo_url: m.row.artist.photo_url,
-    value: `${m.changePct >= 0 ? '+' : ''}${m.changePct.toFixed(1)}%`,
-    valueTone: m.changePct >= 0 ? 'up' : 'down',
+    value: formatPct(m.changePct),
+    valueTone: signTone(m.changePct),
   }));
 
   const activeItems: RankedArtistItem[] = activeArtists.map((a) => ({
@@ -91,8 +91,8 @@ export default async function MarketActivityPage() {
     {
       label: "Today's biggest mover",
       value: biggestMover?.row.artist.name ?? '—',
-      delta: biggestMover ? `${biggestMover.changePct >= 0 ? '+' : ''}${biggestMover.changePct.toFixed(1)}%` : undefined,
-      deltaTone: biggestMover && biggestMover.changePct >= 0 ? 'up' : 'down',
+      delta: biggestMover ? formatPct(biggestMover.changePct) : undefined,
+      deltaTone: biggestMover ? signTone(biggestMover.changePct) : undefined,
     },
     { label: 'New artists this week', value: String(newArtists.length), valueTone: newArtists.length > 0 ? 'ember' : undefined },
   ];

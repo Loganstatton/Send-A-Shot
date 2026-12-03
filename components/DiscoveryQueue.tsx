@@ -4,19 +4,23 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { DiscoveryCandidate } from '@/lib/types';
 import ArtistAvatar from './ArtistAvatar';
+import CandidateRating from './CandidateRating';
+import { draftScore } from '@/lib/draft-score';
+import type { ScoreInputs } from '@/lib/types';
 
 export default function DiscoveryQueue({ initial }: { initial: DiscoveryCandidate[] }) {
   const router = useRouter();
   const [items, setItems] = useState(initial);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [ratingId, setRatingId] = useState<number | null>(null);   // the candidate whose approval form is open
 
-  async function act(candidate: DiscoveryCandidate, action: 'watch' | 'pass' | 'approve') {
+  async function act(candidate: DiscoveryCandidate, action: 'watch' | 'pass' | 'approve', ratings?: ScoreInputs) {
     setBusyId(candidate.id);
     try {
       const res = await fetch(`/api/discovery/candidates/${candidate.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify(action === 'approve' ? { action, ratings, listened: true } : { action }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Action failed');
@@ -83,12 +87,17 @@ export default function DiscoveryQueue({ initial }: { initial: DiscoveryCandidat
                 )}
                 <span>Detected <LocalDateTime iso={c.discovered_at} dateOnly /></span>
               </div>
+              <p className="text-xs mt-1 m-0" data-testid="draft-score">Draft NEXT Score <span className="num font-semibold">{draftScore(c).score}</span>
+                <span style={{ color: 'var(--text-faint)' }}> · from YouTube data, for you to review before approving</span></p>
+              {ratingId === c.id && (
+                <CandidateRating candidate={c} busy={busy} onApprove={(ratings) => act(c, 'approve', ratings)} onCancel={() => setRatingId(null)} />
+              )}
             </div>
             <div className="flex gap-2 shrink-0">
               <button type="button" className="btn text-sm" disabled={busy} onClick={() => act(c, 'pass')}>Pass</button>
               <button type="button" className="btn text-sm" disabled={busy} onClick={() => act(c, 'watch')}>Watch</button>
-              <button type="button" className="btn btn-primary text-sm" disabled={busy} onClick={() => act(c, 'approve')}>
-                {busy ? 'Working…' : 'Approve'}
+              <button type="button" className="btn btn-primary text-sm" disabled={busy || ratingId === c.id} onClick={() => setRatingId(c.id)}>
+                Review &amp; rate
               </button>
             </div>
           </div>

@@ -1,3 +1,5 @@
+import ContactSection from '@/components/ContactSection';
+
 export const metadata = { title: 'Privacy Policy' };
 
 // A fixed revision date — change it whenever the text changes. (It used
@@ -48,6 +50,8 @@ export default function PrivacyPage() {
         <h2 className="font-semibold text-neutral-100">Beta status</h2>
         <p>NEXT is in active development, and this policy may be updated as the product changes. We'll keep this page current — check the "last updated" date above.</p>
       </section>
+
+      <ContactSection />
 
       <p className="text-xs text-neutral-400">See also our <a href="/terms" className="underline">Terms of Service</a>.</p>
     </div>

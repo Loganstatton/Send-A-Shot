@@ -27,7 +27,7 @@ function SessionsCard() {
   );
 }
 
-export default function SettingsForm({ user, genreOptions, genrePrefs, mutedArtists = [] }: { user: User; genreOptions: string[]; genrePrefs: string[]; mutedArtists?: { id: number; name: string }[] }) {
+export default function SettingsForm({ user, genreOptions, genrePrefs, mutedArtists = [], emailEnabled = true }: { user: User; genreOptions: string[]; genrePrefs: string[]; mutedArtists?: { id: number; name: string }[]; emailEnabled?: boolean }) {
   const router = useRouter();
 
   // Profile
@@ -196,7 +196,7 @@ export default function SettingsForm({ user, genreOptions, genrePrefs, mutedArti
           Email: {user.email}{' '}
           {user.email_verified_at ? (
             <span className="text-green-400">— verified</span>
-          ) : (
+          ) : !emailEnabled ? null /* email isn't switched on yet: nothing to verify with, so no dead "resend" button */ : (
             <>
               <span className="text-amber-400">— not verified</span>{' '}
               <button type="button" onClick={resendVerification} disabled={resending} className="underline text-neutral-400">

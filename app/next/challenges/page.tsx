@@ -62,7 +62,8 @@ export default async function ChallengesPage() {
             >
               {c.done ? '✓' : ''}
             </span>
-            <div className="min-w-0 flex-1">
+            {/* basis-48: on a phone the button wraps under the text instead of squeezing it into a narrow column */}
+            <div className="min-w-0 flex-1 basis-48">
               <p className="m-0 font-display font-semibold">
                 {c.title}
                 <span className="sr-only">{c.done ? ' — done' : ' — not done yet'}</span>
@@ -86,7 +87,7 @@ export default async function ChallengesPage() {
               )}
             </div>
             {!c.done && (
-              <Link href={ACTIONS[c.key].href} className="next-btn-ghost text-xs px-3 py-2 rounded-[9px] shrink-0 inline-block">{ACTIONS[c.key].label}</Link>
+              <Link href={ACTIONS[c.key].href} className="next-btn-ghost text-xs px-3 py-2 rounded-[9px] shrink-0 inline-block max-sm:ml-12">{ACTIONS[c.key].label}</Link>
             )}
           </li>
         ))}

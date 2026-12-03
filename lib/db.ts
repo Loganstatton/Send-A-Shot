@@ -26,7 +26,7 @@ import {
   LogEntryInput, NextHolding, NextMarketRow, NextPricePoint, NextTransaction, NextTransactionType, PortfolioValue,
   PublicScoreChange, ReactionType, RevenueEntry, RevenueEntryInput, RevenueSource, Role, SCORE_WEIGHTS, ScoreChange, ScoreSnapshot, ScoutDiscoveryEntry,
   ScoutProfile, SuspiciousTradingFlag,
-  Stage, SyncFailure, SyncRun, SyncSourceKey, User, WatchlistEntry,
+  ScoreInputs, Stage, SyncFailure, SyncRun, SyncSourceKey, User, WatchlistEntry,
 } from './types';
 
 export type Actor = { id: number; name: string };
@@ -1022,11 +1022,13 @@ export const getNextMarket = perRequest(async (): Promise<NextMarketRow[]> => {
 // artists than the full roster getNextMarket() would load. One IN query
 // for the artists themselves rather than N calls to getArtist. Same public
 // projection as getNextMarket() above — see its comment.
-export async function getNextArtistsByIds(ids: number[]): Promise<Map<number, NextMarketRow>> {
+// listedOnly drops artists taken off NEXT (stage 'passed') — for the Feed and collections, which list artists to
+// discover; a player's own Watchlist still shows an artist they followed before it was taken off.
+export async function getNextArtistsByIds(ids: number[], opts: { listedOnly?: boolean } = {}): Promise<Map<number, NextMarketRow>> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
   const placeholders = unique.map(() => '?').join(',');
-  const artists = (await db.prepare(`${ARTIST_SELECT} WHERE artists.id IN (${placeholders})`).all(...unique)) as Artist[];
+  const artists = (await db.prepare(`${ARTIST_SELECT} WHERE artists.id IN (${placeholders})${opts.listedOnly ? " AND artists.stage != 'passed'" : ''}`).all(...unique)) as Artist[];
   return new Map((await toMarketRows(artists)).map((row) => [row.artist.id, row]));
 }
 
@@ -1810,7 +1812,7 @@ export async function getPortfolioValue(userId: number): Promise<PortfolioValue>
   const holdingsValueCents = holdings.reduce((sum, h) => sum + h.exitValueCents, 0);
   const totalValueCents = user.next_credits_cents + holdingsValueCents;
   const totalReturnCents = totalValueCents - NEXT_STARTING_CREDITS_CENTS;
-  const totalReturnPct = Math.round((totalReturnCents / NEXT_STARTING_CREDITS_CENTS) * 1000) / 10;
+  const totalReturnPct = Math.round((totalReturnCents / NEXT_STARTING_CREDITS_CENTS) * 10000) / 100;
   return { cashCents: user.next_credits_cents, holdingsValueCents, totalValueCents, totalReturnCents, totalReturnPct };
 }
 
@@ -2133,7 +2135,7 @@ async function getScoutStandings(): Promise<ScoutStanding[]> {
     const holdingsValueCents = holdingsValueByUser.get(user.id) ?? 0;
     const totalValueCents = user.next_credits_cents + holdingsValueCents;
     const totalReturnCents = totalValueCents - NEXT_STARTING_CREDITS_CENTS;
-    const totalReturnPct = Math.round((totalReturnCents / NEXT_STARTING_CREDITS_CENTS) * 1000) / 10;
+    const totalReturnPct = Math.round((totalReturnCents / NEXT_STARTING_CREDITS_CENTS) * 10000) / 100;
 
     const transactions = txByUser.get(user.id) ?? [];
     const tradedArtistIds = [...new Set(transactions.map((t) => t.artist_id))];
@@ -2254,7 +2256,7 @@ export async function getStandingsSince(sinceByUser: Map<number, string>): Promi
     const valueCents = s.portfolio.totalValueCents;
     return {
       user: { id: s.user.id, name: s.user.name, avatar_url: s.user.avatar_url },
-      returnSincePct: baselineCents !== 0 ? Math.round(((valueCents - baselineCents) / baselineCents) * 1000) / 10 : 0,
+      returnSincePct: baselineCents !== 0 ? Math.round(((valueCents - baselineCents) / baselineCents) * 10000) / 100 : 0,
       totalReturnPct: s.portfolio.totalReturnPct,
       portfolioValueCents: valueCents,
       artistsBackedCount: s.artistsBackedCount,
@@ -2278,7 +2280,7 @@ export async function getScoutLeaderboard(window: LeaderboardWindow = 'all'): Pr
   const entries = standings.map((s) => {
     const portfolioValueCents = s.portfolio.totalValueCents;
     const baselineCents = cutoffIso != null ? pastPortfolioValueCents(s, cutoffIso) ?? NEXT_STARTING_CREDITS_CENTS : NEXT_STARTING_CREDITS_CENTS;
-    const totalReturnPct = baselineCents !== 0 ? Math.round(((portfolioValueCents - baselineCents) / baselineCents) * 1000) / 10 : 0;
+    const totalReturnPct = baselineCents !== 0 ? Math.round(((portfolioValueCents - baselineCents) / baselineCents) * 10000) / 100 : 0;
     return {
       user: { id: s.user.id, name: s.user.name, avatar_url: s.user.avatar_url },
       rank: 0,
@@ -3482,7 +3484,9 @@ export async function searchNextArtists(query: string, limit = 8): Promise<{ id:
     .all(`%${term.replace(/[%_\\]/g, '\\$&')}%`, `${term}%`, limit) as { id: number; name: string; photo_url?: string; genre?: string }[];
 }
 
-export async function approveDiscoveryCandidate(id: number, actor: Actor): Promise<Artist | undefined> {
+// `ratings`: the reviewer's eight ratings from the approval form (they start from lib/draft-score.ts's data draft).
+// Without them every factor starts at a neutral 5, pending a Scout's rating.
+export async function approveDiscoveryCandidate(id: number, actor: Actor, ratings?: ScoreInputs): Promise<Artist | undefined> {
   const candidate = await getDiscoveryCandidate(id);
   if (!candidate || candidate.status === 'approved') return undefined;
 
@@ -3516,9 +3520,11 @@ export async function approveDiscoveryCandidate(id: number, actor: Actor): Promi
       content_consistency: 5,
       commercial_potential: 5,
       professionalism: 5,
+      ...(ratings ?? {}),
     },
     actor
   );
+  if (ratings) await addLogEntry(artist.id, { type: 'note', message: `Rated by ${actor.name} on approval, starting from the data draft (NEXT Score ${breakoutScore(ratings)}).` }, actor);
 
   await db.prepare('UPDATE discovery_candidates SET status = ?, reviewed_at = ?, reviewed_by = ?, artist_id = ? WHERE id = ?')
     .run('approved', new Date().toISOString(), actor.id, artist.id, id);

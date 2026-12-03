@@ -11,7 +11,7 @@ import { getSessionUser } from '@/lib/auth';
 import { hubForGenre } from '@/lib/genre-hubs';
 import { getArtistAvatarUrl } from '@/lib/artist-image';
 import { marketSentiment } from '@/lib/next-market';
-import { formatCents } from '@/lib/format';
+import { formatCents, formatPct, pctTone, toneColor } from '@/lib/format';
 import SpotifyPreview from '@/components/SpotifyPreview';
 import PriceChart from '@/components/PriceChart';
 import TradePanel from '@/components/TradePanel';
@@ -82,6 +82,10 @@ export default async function NextArtistPage(
   const rawArtist = (await getArtist(id))!;
   const sentiment = marketSentiment(score, priceCents, rawArtist.next_listing_rule);
   const holding = user ? await getHolding(user.id, id) : undefined;
+  // Taken off NEXT (stage 'passed': an opt-out, or hidden from the roster by an admin): the page is gone, except
+  // for a player who still holds shares, who keeps it to sell out. Buying is refused either way (executeTrade).
+  const delisted = rawArtist.stage === 'passed';
+  if (delisted && !(holding && Number(holding.shares) > 0)) notFound();
   const scoreHistory = await getScoreHistory(id);
   const foundingRecord = user ? await getFoundingBelieverRecord(user.id, id) : undefined;
   const earlyBackerCount = await getFoundingBelieverCountForArtist(id); // ever-first-bought — see the Founding Believer module below
@@ -192,12 +196,14 @@ export default async function NextArtistPage(
           )}
           <div
             className="flex items-center gap-1 px-3 py-[5px] rounded-lg text-[12.5px] font-semibold num"
-            style={{ color: todayChangePct >= 0 ? 'var(--up)' : 'var(--down)' }}
+            style={{ color: toneColor(pctTone(todayChangePct)) }}
           >
-            <svg width="9" height="9" viewBox="0 0 24 24" fill={todayChangePct >= 0 ? 'var(--up)' : 'var(--down)'}>
-              {todayChangePct >= 0 ? <path d="M12 4 20 16H4Z" /> : <path d="M12 20 4 8h16Z" />}
-            </svg>
-            {todayChangePct >= 0 ? '+' : ''}{todayChangePct.toFixed(1)}% today
+            {pctTone(todayChangePct) !== 'flat' && (
+              <svg width="9" height="9" viewBox="0 0 24 24" fill={toneColor(pctTone(todayChangePct))}>
+                {todayChangePct > 0 ? <path d="M12 4 20 16H4Z" /> : <path d="M12 20 4 8h16Z" />}
+              </svg>
+            )}
+            {formatPct(todayChangePct)} today
           </div>
           <WatchButton artistId={artist.id} initialWatching={watching} variant="labeled" />
         </div>
@@ -379,6 +385,7 @@ export default async function NextArtistPage(
           depthCents={rawArtist.next_depth_cents}
           reserveCents={rawArtist.next_reserve_cents}
           halted={Boolean(rawArtist.next_trading_halted_at)}
+          delisted={delisted}
         />
         )}
       </div>

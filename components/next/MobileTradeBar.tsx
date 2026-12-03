@@ -1,5 +1,5 @@
 'use client';
-import { formatCents } from '@/lib/format';
+import { formatCents, formatPct, pctTone, toneColor } from '@/lib/format';
 
 // The full TradePanel already lives at the bottom of the page's single
 // mobile column — on a real phone that's 3-4 screens of scrolling past the
@@ -24,8 +24,8 @@ export default function MobileTradeBar({ artistName, priceCents, changePct }: { 
         <div className="text-[11px] truncate" style={{ color: 'var(--text-faint)' }}>{artistName}</div>
         <div className="flex items-center gap-1.5">
           <span className="num text-[15px] font-bold">{formatCents(priceCents)}</span>
-          <span className="num text-[11px] font-semibold" style={{ color: changePct >= 0 ? 'var(--up)' : 'var(--down)' }}>
-            {changePct >= 0 ? '+' : ''}{changePct.toFixed(1)}%
+          <span className="num text-[11px] font-semibold" style={{ color: toneColor(pctTone(changePct)) }}>
+            {formatPct(changePct)}
           </span>
         </div>
       </div>
