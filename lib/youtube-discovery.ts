@@ -139,7 +139,21 @@ async function matchAndEnrichWithSoundcharts(channelTitle: string): Promise<Soun
   };
 }
 
-async function runYoutubeDiscoveryScan(known: KnownIdentitySets): Promise<DiscoveryScanOutcome> {
+// Roughly what a scan of these genres costs: 100 units per search, plus about 2 per candidate for statistics and
+// comments (capped by maxCandidatesPerRun). Used to refuse a scan that would run out of quota half-way and lose
+// everything it found.
+export function estimatedScanQuota(genres: [string, string][] = scanGenres()): number {
+  return scanSearchQueries(genres).length * 100 + 2 * envInt('YOUTUBE_MAX_CANDIDATES_PER_RUN', 25) + 20;
+}
+// The configured genres, or just the requested ones (unknown keys ignored).
+export function pickScanGenres(keys?: string[]): [string, string][] {
+  const all = scanGenres();
+  if (!keys || keys.length === 0) return all;
+  const picked = all.filter(([k]) => keys.includes(k));
+  return picked.length > 0 ? picked : all;
+}
+
+async function runYoutubeDiscoveryScan(known: KnownIdentitySets, opts: { genres?: string[] } = {}): Promise<DiscoveryScanOutcome> {
   if (!youtubeConfigured()) throw new Error('YouTube is not configured on this server.');
 
   // 50 is YouTube's own hard cap on results per search.list call, and
@@ -161,7 +175,7 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets): Promise<Discov
   // (YouTube's fixed cost, unrelated to result count) — the expensive part
   // of this scan, which is why genre count and results-per-genre are both
   // env-configurable (see README).
-  const genres = scanGenres();
+  const genres = pickScanGenres(opts.genres);
   const hitsByVideoId = new Map<string, { videoId: string; channelId: string; channelTitle: string; title: string; publishedAt: string; genre: string }>();
   const genreErrors: string[] = [];
   const searches = scanSearchQueries(genres);

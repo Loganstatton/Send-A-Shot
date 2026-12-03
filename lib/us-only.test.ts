@@ -97,3 +97,20 @@ describe('US only', () => {
     void db;
   });
 });
+
+describe('Smaller scans and the quota guard', () => {
+  it('a scan can be limited to some genres, and estimates its quota so it never starts what it can\'t finish', async () => {
+    const { estimatedScanQuota, pickScanGenres } = await import('./youtube-discovery');
+    expect(pickScanGenres(['rnb', 'country', 'nope']).map(([k]) => k)).toEqual(['rnb', 'country']);
+    expect(pickScanGenres(['nope']).length).toBe(6);   // nothing valid: every genre
+    expect(estimatedScanQuota(pickScanGenres(['rnb', 'country']))).toBe(2 * 3 * 100 + 70);
+    expect(estimatedScanQuota()).toBe(6 * 3 * 100 + 70);
+    const seen: URL[] = [];
+    process.env.YOUTUBE_API_KEY = 'test-key';
+    vi.stubGlobal('fetch', fakeYoutube(seen));
+    await youtubeDiscoverySource.scan({ soundchartsUuids: new Set(), youtubeChannelIds: new Set(), names: new Set() } as never, { genres: ['country'] });
+    const searches = seen.filter((u) => u.pathname.endsWith('/search')).map((u) => u.searchParams.get('q'));
+    expect(searches).toHaveLength(3);
+    expect(searches.every((q) => q?.startsWith('country music'))).toBe(true);
+  });
+});

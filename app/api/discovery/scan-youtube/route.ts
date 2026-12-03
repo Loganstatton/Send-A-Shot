@@ -5,8 +5,8 @@ import {
   getTrackedSoundchartsUuids, insertDiscoveryCandidate,
 } from '@/lib/db';
 import { notifyAdminsOfRunFailure } from '@/lib/ops-alerts';
-import { youtubeDiscoverySource } from '@/lib/youtube-discovery';
-import { youtubeConfigured } from '@/lib/youtube';
+import { estimatedScanQuota, pickScanGenres, youtubeDiscoverySource } from '@/lib/youtube-discovery';
+import { getYoutubeQuotaStatus, youtubeConfigured } from '@/lib/youtube';
 import { purgeExpiredYouTubeStats } from '@/lib/youtube-retention';
 
 export const dynamic = 'force-dynamic';
@@ -34,6 +34,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'YouTube is not configured on this server (set YOUTUBE_API_KEY).' }, { status: 503 });
   }
 
+  // Optional { genres: [...] } (staff only, e.g. a smaller scan late in the day); the daily cron scans every genre.
+  const body = (await req.json().catch(() => null)) as { genres?: unknown } | null;
+  const genreKeys = Array.isArray(body?.genres) ? body.genres.filter((g): g is string => typeof g === 'string').slice(0, 20) : undefined;
+  // Never start a scan the remaining quota can't finish: searches that fail half-way lose every candidate found.
+  const needed = estimatedScanQuota(pickScanGenres(genreKeys));
+  const quota = await getYoutubeQuotaStatus();
+  if (quota.remaining < needed) {
+    return NextResponse.json({
+      error: `Not enough YouTube quota left today for this scan (needs about ${needed.toLocaleString('en-US')} units, ${quota.remaining.toLocaleString('en-US')} left). Scan fewer genres, or wait until midnight Pacific.`,
+    }, { status: 429 });
+  }
+
   const run = await createDiscoveryRun('youtube');
 
   try {
@@ -41,7 +53,7 @@ export async function POST(req: Request) {
       soundchartsUuids: new Set([...await getTrackedSoundchartsUuids(), ...await getKnownDiscoveryUuids()]),
       youtubeChannelIds: await getKnownDiscoveryYoutubeChannelIds(),
     };
-    const { candidates, searchedCount, quotaUsed, rejectionBreakdown } = await youtubeDiscoverySource.scan(known);
+    const { candidates, searchedCount, quotaUsed, rejectionBreakdown } = await youtubeDiscoverySource.scan(known, { genres: genreKeys });
 
     // candidatesFound must reflect what actually made it into the queue,
     // not how many the scan scored — a scan can score 25 real candidates

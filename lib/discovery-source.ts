@@ -57,5 +57,5 @@ export type KnownIdentitySets = {
 
 export interface DiscoverySource {
   key: DiscoverySourceKey;
-  scan(known: KnownIdentitySets): Promise<DiscoveryScanOutcome>;
+  scan(known: KnownIdentitySets, opts?: { genres?: string[] }): Promise<DiscoveryScanOutcome>;
 }
