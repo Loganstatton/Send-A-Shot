@@ -3,6 +3,8 @@ import { requireAdmin } from '@/lib/auth';
 import { getReportedUserTakePosts } from '@/lib/db';
 import AdminTabs from '@/components/AdminTabs';
 import FeedReportsList from '@/components/FeedReportsList';
+import ProfileReportsList from '@/components/ProfileReportsList';
+import { getReportedProfileItems } from '@/lib/profile-social';
 
 export const metadata: Metadata = { title: { absolute: 'Feed reports — Scout' } };
 export const dynamic = 'force-dynamic';
@@ -16,6 +18,7 @@ export const dynamic = 'force-dynamic';
 export default async function FeedReportsPage() {
   await requireAdmin();
   const reported = await getReportedUserTakePosts();
+  const profileReported = await getReportedProfileItems();
 
   return (
     <div className="space-y-6">
@@ -48,6 +51,12 @@ export default async function FeedReportsPage() {
             }))}
           />
         )}
+      </div>
+
+      <div className="card space-y-3">
+        <h2 className="font-bold text-lg">Artist &amp; Scout profiles ({profileReported.length})</h2>
+        <p className="text-sm" style={{ color: 'var(--text-faint)' }}>Posts and comments on Artist and Scout profiles. Three reports from different people hide one automatically until you decide.</p>
+        <ProfileReportsList initial={profileReported} />
       </div>
     </div>
   );

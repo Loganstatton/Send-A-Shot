@@ -4,6 +4,8 @@ import type { Metadata } from 'next';
 import { getArtistsClaimedByUser, getFoundingBelieverRecordsForUser, getScoutProfile, getUserTakePostsForUser } from '@/lib/db';
 import { getApprovedProfileAnswers } from '@/lib/account-types';
 import RoleProfile from '@/components/next/RoleProfile';
+import ProfileFeed, { FollowButton } from '@/components/next/ProfileFeed';
+import { getFollowCounts, getProfilePosts, isFollowing } from '@/lib/profile-social';
 import { ACCOUNT_TYPE_LABELS } from '@/lib/types';
 import { getSessionUser } from '@/lib/auth';
 import { EARLY_DISCOVERY_RANK_THRESHOLD } from '@/lib/scout-score';
@@ -54,6 +56,11 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
   const nonTrader = profile.accountType === 'artist' || profile.accountType === 'scout';
   const roleProfile = nonTrader && profile.accountStatus === 'approved' ? await getApprovedProfileAnswers(userId) : undefined;
   const claimedArtists = profile.accountType === 'artist' && profile.accountStatus === 'approved' ? await getArtistsClaimedByUser(userId) : [];
+  // An approved Artist's or Scout's profile is social (lib/profile-social.ts): posts, likes, comments, follows.
+  const social = nonTrader && profile.accountStatus === 'approved';
+  const [posts, follows, viewerFollows] = social
+    ? await Promise.all([getProfilePosts(userId, viewer?.id ?? null), getFollowCounts(userId), viewer && !isOwnProfile ? isFollowing(viewer.id, userId) : Promise.resolve(false)])
+    : [[], { followers: 0, following: 0 }, false];
 
   return (
     <div className="flex flex-col gap-8">
@@ -71,6 +78,13 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
             )}
             {profile.rank != null && <span>Rank #{profile.rank} of {profile.totalScouts} Traders</span>}
           </p>
+          {social && (
+            <div className="mt-3">
+              {isOwnProfile
+                ? <span className="text-sm" style={{ color: 'var(--text-muted)' }} data-testid="follower-count"><strong style={{ color: 'var(--text)' }}>{follows.followers.toLocaleString()}</strong> {follows.followers === 1 ? 'follower' : 'followers'}</span>
+                : <FollowButton profileId={userId} initialFollowing={viewerFollows} initialFollowers={follows.followers} signedIn={!!viewer} />}
+            </div>
+          )}
           {profile.favoriteGenres.length > 0 && (
             <div className="flex items-center gap-1.5 mt-2 flex-wrap">
               {profile.favoriteGenres.map((g) => (
@@ -111,6 +125,10 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
       </div>
 
       {nonTrader && <RoleProfile kind={profile.accountType as 'artist' | 'scout'} pending={profile.accountStatus !== 'approved'} isOwnProfile={isOwnProfile} answers={roleProfile?.answers} artists={claimedArtists.map((a) => ({ id: a.id, name: a.name }))} />}
+      {social && (
+        <ProfileFeed posts={posts} authorName={profile.user.name} authorAvatar={profile.user.avatar_url ?? null} viewerId={viewer?.id ?? null}
+          isOwner={isOwnProfile} isStaff={viewer?.role === 'internal' || viewer?.role === 'admin'} />
+      )}
 
       {!nonTrader && (<>
       <div

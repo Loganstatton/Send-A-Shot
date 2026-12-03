@@ -222,6 +222,10 @@ export default function HowItWorksPage() {
           their profile goes live. Artists and Scouts never trade, so nobody can rate an artist — or be one — and profit from the
           price. The choice can&apos;t be switched later; if an Artist or Scout application isn&apos;t approved, you can become a Trader instead.
         </p>
+        <p className="m-0 mt-3">
+          Approved Artists and Scouts post on their profile. Anyone with an account can follow them, like their posts and comment;
+          you&apos;ll get a notification when someone you follow posts. Anything three people report is hidden until our team reviews it.
+        </p>
       </Section>
 
       <Section id="fair" title="Fair play">

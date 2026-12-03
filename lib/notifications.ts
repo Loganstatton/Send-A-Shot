@@ -25,11 +25,13 @@ import { ALERT_PRICE_PCT_THRESHOLD, ALERT_SCORE_THRESHOLD, changePctForWindow, m
 import { emailConfigured, sendEmail } from './email';
 import { db } from './pg';
 import { getWeeklyChallenges, STREAK_MIN, weekStartUtc } from './challenges';
+import { getSocialActivityFor } from './profile-social';
 
 export type NotificationKind =
   | 'watchlist_score' | 'watchlist_price' | 'watchlist_growth' | 'watchlist_sentiment' | 'watchlist_trending'
   | 'new_artist_genre' | 'founding_believer_milestone' | 'portfolio_milestone' | 'leaderboard_rank'
-  | 'league_joined' | 'artist_update' | 'challenge_week' | 'challenge_streak';
+  | 'league_joined' | 'artist_update' | 'challenge_week' | 'challenge_streak'
+  | 'profile_comment' | 'profile_follower' | 'profile_post';
 
 export type NotificationCategory =
   | 'watchlist_moves' | 'new_artists' | 'founding_believer' | 'portfolio_milestones' | 'leaderboard_rank' | 'social' | 'challenges';
@@ -48,6 +50,9 @@ const CATEGORY_BY_KIND: Record<NotificationKind, NotificationCategory> = {
   artist_update: 'social',
   challenge_week: 'challenges',
   challenge_streak: 'challenges',
+  profile_comment: 'social',
+  profile_follower: 'social',
+  profile_post: 'social',
 };
 
 export type Notification = {
@@ -56,6 +61,7 @@ export type Notification = {
   category: NotificationCategory;
   message: string;
   artistId?: number;
+  href?: string;       // where the notification leads, when it isn't an artist page
   occurredAt: string;
   read: boolean;
 };
@@ -278,6 +284,28 @@ async function artistUpdateNotifications(userId: number): Promise<Notification[]
   }));
 }
 
+// Artist and Scout profiles (lib/profile-social.ts): comments on your posts, new followers, and new posts from
+// the Artists and Scouts you follow.
+async function profileNotifications(userId: number): Promise<Notification[]> {
+  const since = new Date(Date.now() - SOCIAL_WINDOW_DAYS * 86_400_000).toISOString();
+  const { comments, followers, posts } = await getSocialActivityFor(userId, since);
+  return [
+    ...comments.map((c) => ({
+      key: `profile_comment:${c.id}`, kind: 'profile_comment' as const, category: 'social' as const,
+      message: `${c.user_name} commented on your post.`, href: `/next/profile/${userId}`, occurredAt: c.created_at, read: false,
+    })),
+    ...followers.map((f) => ({
+      key: `profile_follower:${f.follower_id}`, kind: 'profile_follower' as const, category: 'social' as const,
+      message: `${f.user_name} started following you.`, href: `/next/profile/${f.follower_id}`, occurredAt: f.created_at, read: false,
+    })),
+    ...posts.map((p) => ({
+      key: `profile_post:${p.id}`, kind: 'profile_post' as const, category: 'social' as const,
+      message: `${p.author_name} posted on their ${p.account_type === 'artist' ? 'Artist' : 'Scout'} profile.`,
+      href: `/next/profile/${p.author_id}`, occurredAt: p.created_at, read: false,
+    })),
+  ];
+}
+
 // Weekly challenges: last week's result (only if the player did any), and —
 // on the weekend only, and only for a player with a streak to keep — a
 // plain note of how many are left. Never more than one of each per week.
@@ -337,7 +365,7 @@ export async function getNotificationsForUser(user: User): Promise<Notification[
   if (user.notify_portfolio_milestones) all = all.concat(portfolioMilestoneNotifications((await getPortfolioValue(user.id)).totalReturnPct));
   if (user.notify_leaderboard_rank) all = all.concat(leaderboardRankNotification((await getRankMovementsCached())[user.id] ?? null));
   if (user.notify_social !== false) {
-    all = all.concat(await leagueJoinNotifications(user.id), await artistUpdateNotifications(user.id));
+    all = all.concat(await leagueJoinNotifications(user.id), await artistUpdateNotifications(user.id), await profileNotifications(user.id));
   }
   if (user.notify_challenges !== false) all = all.concat(await challengeNotifications(user.id));
 

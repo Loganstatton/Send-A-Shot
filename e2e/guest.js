@@ -81,7 +81,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
   await page.getByRole('button', { name: 'Sign up' }).click();
   await page.waitForURL(`${BASE}/next/artists/${ids[0]}`, { timeout: 15000 }).catch(() => {});
   check('after signing up the visitor lands back on the artist they were looking at', page.url() === `${BASE}/next/artists/${ids[0]}`, page.url());
-  await page.request.post('/api/next/account-type', { data: { type: 'trader' } });
+  await page.request.post(`${BASE}/api/next/account-type`, { data: { type: 'trader' } });
 
   // Back the artist via the API with the browser's session.
   const fanApi = await request.newContext({ baseURL: BASE, storageState: await guestCtx.storageState() });

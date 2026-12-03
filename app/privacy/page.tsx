@@ -38,7 +38,7 @@ export default function PrivacyPage() {
 
       <section className="space-y-2">
         <h2 className="font-semibold text-neutral-100">What's public</h2>
-        <p>Your display name, your public profile (Founding Believer records, track record, discovery reputation, Leaderboard standing) and the proof pages you share are visible to anyone, including people who aren&apos;t signed in. Your positions are shown only if you turn that on in Settings. League standings are visible only to that league&apos;s members. Your email address is never shown publicly.</p>
+        <p>Your display name, your public profile (Founding Believer records, track record, discovery reputation, Leaderboard standing) and the proof pages you share are visible to anyone, including people who aren&apos;t signed in. Your positions are shown only if you turn that on in Settings. League standings are visible only to that league&apos;s members. Posts on an Artist or Scout profile, the comments you leave on them, and follower counts are public too; which posts you like and whom you follow are not listed anywhere. Your email address is never shown publicly.</p>
       </section>
 
       <section className="space-y-2">

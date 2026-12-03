@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getPortfolioValue, getPortfolioValueHistory, getUserHoldings, getUserTransactions } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
+import { tradeBlockedReason } from '@/lib/trade-eligibility';
 import { formatCents, formatPct, signTone } from '@/lib/format';
 import LiveMarket from '@/components/next/LiveMarket';
 import { getMarketPulse } from '@/lib/market-events';
@@ -17,6 +18,18 @@ export const dynamic = 'force-dynamic';
 export default async function NextPortfolioPage() {
   const user = await requireUser();
   const holdings = await getUserHoldings(user.id);
+  // Artist and Scout accounts don't trade (lib/account-types.ts); unless they hold something from before, there's no
+  // portfolio to show — just say why, and point to their profile.
+  const blocked = tradeBlockedReason(user);
+  if (blocked && holdings.length === 0) {
+    return (
+      <div className="next-card p-8 flex flex-col gap-3 max-w-[640px]" data-testid="no-portfolio">
+        <h1 className="font-display font-bold text-2xl m-0">No portfolio</h1>
+        <p className="m-0" style={{ color: 'var(--text-muted)' }}>{blocked}</p>
+        <Link href={`/next/profile/${user.id}`} className="next-btn-ghost self-start text-sm px-4 py-2 rounded-[10px]">View your profile</Link>
+      </div>
+    );
+  }
   const transactions = await getUserTransactions(user.id);
   const portfolio = await getPortfolioValue(user.id);
 
