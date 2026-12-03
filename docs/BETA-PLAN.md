@@ -13,7 +13,7 @@ Don't invite anyone until all of these are true:
 | 5 | Daily backups + encrypted off-site copy | GitHub → Actions → "Daily discovery scan" has a `database-backup-…` artifact | **Done**: verified 2026-11-12 |
 | 6 | Backup key saved | `BACKUP_ENCRYPTION_KEY` (Render → Environment) copied into your password manager | Your step |
 | 7 | Uptime alerts | UptimeRobot monitor on `/api/health` emails you | Your step (free), after gate 1 |
-| 8 | Signup is invite-only | Render → Environment → `SIGNUP_MODE=invite`; Admin → Invites shows "Invite-only" | Your step, when ready |
+| 8 | Signup is invite-only | Render → Environment → `SIGNUP_MODE=invite`; Admin → Invites shows "Invite-only" | **Done** 3 Dec 2026 (signup without a code is refused) |
 | 9 | Legal review of Terms/Privacy (at least age, privacy, virtual credits) | docs/LEGAL-REVIEW-PACKET.md | With counsel |
 | 10 | NEXT lists emerging artists, not superstars | Admin → NEXT roster: established stars hidden; enough emerging artists listed (aim 30–60) | Hide the superstars in Admin → NEXT roster. Emerging artists: the daily YouTube scan puts candidates in Scout → New Candidates (from 3 Dec it also searches "official music video"/"official audio", for more real releases); a person listens, approves and rates each one |
 | 11 | Out of search results during the beta | Every page has `noindex` (lift with `SITE_INDEXING=on` at public launch) | **Done** |
