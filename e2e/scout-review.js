@@ -12,7 +12,7 @@ const BASE = `http://localhost:${PORT}`;
 const SCHEMA = `e2e_scout_review_${Date.now()}`;
 const results = [];
 const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
-const sql = (q) => execFileSync('psql', [DEV_DB, '-At', '-c', `SET search_path=${SCHEMA}; ${q}`], { encoding: 'utf8' }).trim();
+const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=${SCHEMA}; ${q}`], { encoding: 'utf8' }).trim();
 
 (async () => {
   const server = spawn('npx', ['next', 'start', '-p', String(PORT)], {
@@ -43,11 +43,13 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-At', '-c', `SET search_path=$
     await page.getByRole('button', { name: 'Review & rate' }).first().click();
     const panel = page.getByTestId('candidate-rating');
     check('Review & rate opens all eight factors, pre-filled', (await panel.locator('input[type=range]').count()) === 8);
-    check('…marking which come from data and which need a listen', (await panel.getByText('from data').count()) === 4 && (await panel.getByText('needs a listen').count()) === 4);
+    check('…marking which come from data and which need a listen', (await panel.getByText('from data', { exact: true }).count()) === 4 && (await panel.getByText('needs a listen', { exact: true }).count()) === 4);
     check('…with the reason for a data factor', /1\.60× the channel's subscribers/.test(await panel.innerText()));
     const approve = panel.getByRole('button', { name: /Approve onto NEXT with Score/ });
     check('approving is blocked until the reviewer confirms they listened', await approve.isDisabled());
-    await panel.locator('#rate-' + candId + '-music_talent').fill('9');
+    const talent = panel.locator('#rate-' + candId + '-music_talent');
+    await talent.focus();
+    for (let i = 0; i < 4; i++) await talent.press('ArrowRight');   // 5 → 9, as a reviewer would after listening
     const total = await panel.getByTestId('rating-total').innerText();
     await panel.getByLabel(/I listened to their music/).check();
     await approve.click();
