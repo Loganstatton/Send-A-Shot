@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import { User } from '@/lib/types';
 import { formatCents } from '@/lib/format';
+import { canTrade } from '@/lib/trade-eligibility';
 import LogoutButton from '@/components/LogoutButton';
 
 // NEXT's own nav — deliberately separate from Scout's Header. A public
@@ -77,10 +78,13 @@ export default function NextHeader({
               Switch to Scout →
             </Link>
           )}
-          <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 rounded-full bg-[var(--surface)] border border-[var(--border-soft)]">
-            <span className="hidden sm:inline font-mono text-xs text-[var(--text-faint)]">Credits</span>
-            <span className="num text-xs font-semibold">{formatCents(user.next_credits_cents)}</span>
-          </div>
+          {/* Artist and Scout accounts don't trade (lib/account-types.ts), so a balance would only confuse. */}
+          {canTrade(user) && (
+            <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 rounded-full bg-[var(--surface)] border border-[var(--border-soft)]">
+              <span className="hidden sm:inline font-mono text-xs text-[var(--text-faint)]">Credits</span>
+              <span className="num text-xs font-semibold">{formatCents(user.next_credits_cents)}</span>
+            </div>
+          )}
           <Link
             href="/next/notifications"
             aria-label={unreadNotifications > 0 ? `${unreadNotifications} unread notifications` : 'Notifications'}

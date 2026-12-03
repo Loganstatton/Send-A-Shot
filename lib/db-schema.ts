@@ -1015,4 +1015,32 @@ FROM hidden;
     id: '019_artist_score_source',
     sql: `ALTER TABLE artists ADD COLUMN IF NOT EXISTS score_source TEXT COLLATE "C";`,
   },
+  {
+    // Account types (lib/account-types.ts). Every player is exactly one of: a Trader (backs artists with
+    // Credits), an Artist (their own profile; can't trade) or a Scout (finds and rates artists; can't trade).
+    // Chosen once at onboarding and then locked — only an admin can change it, and that is logged. Artist and
+    // Scout need approval; their application is kept in account_applications. Everyone who signed up before
+    // this existed was a Trader, so they stay one. Staff (internal/admin) are unaffected either way.
+    id: '020_account_types',
+    sql: `
+ALTER TABLE users ADD COLUMN IF NOT EXISTS account_type TEXT COLLATE "C";
+ALTER TABLE users ADD COLUMN IF NOT EXISTS account_status TEXT COLLATE "C";
+ALTER TABLE users ADD COLUMN IF NOT EXISTS account_type_set_at TEXT COLLATE "C";
+UPDATE users SET account_type = 'trader', account_status = 'approved', account_type_set_at = created_at WHERE account_type IS NULL;
+CREATE TABLE IF NOT EXISTS account_applications (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT COLLATE "C" NOT NULL,
+  status TEXT COLLATE "C" NOT NULL,
+  answers_json TEXT NOT NULL,
+  artist_id BIGINT REFERENCES artists(id) ON DELETE SET NULL,
+  created_at TEXT COLLATE "C" NOT NULL,
+  reviewed_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at TEXT COLLATE "C",
+  review_note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_account_applications_status ON account_applications (status, created_at);
+CREATE INDEX IF NOT EXISTS idx_account_applications_user ON account_applications (user_id, created_at);
+`,
+  },
 ];

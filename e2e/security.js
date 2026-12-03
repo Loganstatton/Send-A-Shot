@@ -14,6 +14,7 @@ const results = []; const check = (n, c, d = '') => { results.push(!!c); console
     const ctx = () => request.newContext({ baseURL: BASE });
     const a = await ctx();
     const su = await a.post('/api/auth/signup', { data: { name: 'Sec User', email: 'sec@example.com', password: 'right-password-1', tosAccepted: true, privacyAccepted: true } });
+    await a.post('/api/next/account-type', { data: { type: 'trader' } });
     check('signup works', su.status() === 201, String(su.status()));
 
     // Security headers.
@@ -34,6 +35,7 @@ const results = []; const check = (n, c, d = '') => { results.push(!!c); console
     // Brute force: 8 failures lock the email for 15 minutes — even the right password.
     const victim = await ctx();
     await victim.post('/api/auth/signup', { data: { name: 'Victim', email: 'victim@example.com', password: 'victim-pass-123', tosAccepted: true, privacyAccepted: true } });
+    await victim.post('/api/next/account-type', { data: { type: 'trader' } });
     let last;
     for (let i = 0; i < 8; i++) last = await (await ctx()).post('/api/auth/login', { data: { email: 'victim@example.com', password: `guess-${i}` } });
     const locked = await (await ctx()).post('/api/auth/login', { data: { email: 'victim@example.com', password: 'victim-pass-123' } });
@@ -67,6 +69,7 @@ const results = []; const check = (n, c, d = '') => { results.push(!!c); console
     // Authorization spot checks.
     const pub = await ctx();
     await pub.post('/api/auth/signup', { data: { name: 'Plain', email: 'plain@example.com', password: 'plain-pass-123', tosAccepted: true, privacyAccepted: true } });
+    await pub.post('/api/next/account-type', { data: { type: 'trader' } });
     const checks = [
       ['POST', '/api/artists', { name: 'X' }], ['PATCH', '/api/admin/users/1/role', { role: 'admin' }], ['POST', '/api/collections', { title: 'Nope nope' }],
       ['PATCH', '/api/artist-requests/1', { decision: 'resolved', note: 'x' }], ['POST', '/api/admin/backup', {}],

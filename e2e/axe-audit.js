@@ -19,6 +19,7 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-c', `SET search_path=${SCHEMA
     const browser = await chromium.launch();
     const admin = await browser.newContext({ baseURL: BASE });
     await admin.request.post('/api/auth/signup', { data: { name: 'Founder', email: 'founder@example.com', password: 'founder-pass-123', tosAccepted: true, privacyAccepted: true } });
+    await admin.request.post('/api/next/account-type', { data: { type: 'trader' } });
     await admin.request.post('/api/next/onboarding/complete');
     const ids = [];
     for (const [name, genre] of [['Nova Reyes', 'Pop'], ['Lumen', 'Pop/R&B'], ['Hollow Pines', 'Country']]) {

@@ -106,7 +106,7 @@ export default async function NextPortfolioPage() {
           <p className="mt-1 mb-0 text-sm" style={{ color: 'var(--text-faint)' }}>Paper trading — NEXT Credits have no real monetary value.</p>
           <div className="mt-1.5"><LiveMarket initialFingerprint={(await getMarketPulse()).fingerprint} intervalMs={Number(process.env.NEXT_MARKET_POLL_MS) || 7000} /></div>
         </div>
-        <Link href={`/next/profile/${user.id}`} className="next-btn-ghost text-sm px-4 py-2 rounded-[10px]">View your Scout Profile</Link>
+        <Link href={`/next/profile/${user.id}`} className="next-btn-ghost text-sm px-4 py-2 rounded-[10px]">View your profile</Link>
       </div>
 
       <div

@@ -8,6 +8,11 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
   const params = await props.params;
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  // Only an Artist account can own an artist profile (lib/account-types.ts): a Trader who claimed one could trade
+  // the artist they control. New artists claim their profile in the Artist application instead.
+  if (user.account_type !== 'artist' && user.role !== 'internal' && user.role !== 'admin') {
+    return NextResponse.json({ error: 'Only Artist accounts can claim an artist profile.' }, { status: 403 });
+  }
 
   const id = Number(params.id);
   if (!Number.isInteger(id)) return NextResponse.json({ error: 'invalid id' }, { status: 400 });

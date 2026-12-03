@@ -1,7 +1,10 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { getFoundingBelieverRecordsForUser, getScoutProfile, getUserTakePostsForUser } from '@/lib/db';
+import { getArtistsClaimedByUser, getFoundingBelieverRecordsForUser, getScoutProfile, getUserTakePostsForUser } from '@/lib/db';
+import { getApprovedProfileAnswers } from '@/lib/account-types';
+import RoleProfile from '@/components/next/RoleProfile';
+import { ACCOUNT_TYPE_LABELS } from '@/lib/types';
 import { getSessionUser } from '@/lib/auth';
 import { EARLY_DISCOVERY_RANK_THRESHOLD } from '@/lib/scout-score';
 import { formatCents, formatPct, signTone } from '@/lib/format';
@@ -22,13 +25,13 @@ const DISCOVERY_STATUS_LABELS: Record<DiscoveryCandidateStatus, string> = {
 export async function generateMetadata(props: { params: Promise<{ userId: string }> }): Promise<Metadata> {
   const params = await props.params;
   const profile = await getScoutProfile(Number(params.userId));
-  return { title: profile ? `${profile.user.name}'s Scout Profile` : 'Scout Profile' };
+  return { title: profile ? `${profile.user.name} on NEXT` : 'Profile' };
 }
 
 export const dynamic = 'force-dynamic';
 
-// Public — anyone, signed in or not, can view anyone's Scout Profile, same as a leaderboard is meant to be seen by everyone. Only
-// what's already public-safe is shown: name, Scout Score, portfolio return,
+// Public — anyone, signed in or not, can view anyone's profile, same as a leaderboard is meant to be seen by everyone. Only
+// what's already public-safe is shown: name, Trader Score, portfolio return,
 // rank, and the Founding Believer trophy case. No email, no credits balance
 // beyond the return %.
 export default async function ScoutProfilePage(props: { params: Promise<{ userId: string }> }) {
@@ -47,6 +50,10 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
   // here rather than a new page, same reasoning as the Founding Believer
   // trophy case above: this profile already is the "my own stuff" view.
   const myTakes = isOwnProfile ? await getUserTakePostsForUser(userId) : [];
+  // Artists and Scouts (lib/account-types.ts) don't trade, so their profile shows who they are instead of a portfolio.
+  const nonTrader = profile.accountType === 'artist' || profile.accountType === 'scout';
+  const roleProfile = nonTrader && profile.accountStatus === 'approved' ? await getApprovedProfileAnswers(userId) : undefined;
+  const claimedArtists = profile.accountType === 'artist' && profile.accountStatus === 'approved' ? await getArtistsClaimedByUser(userId) : [];
 
   return (
     <div className="flex flex-col gap-8">
@@ -56,7 +63,14 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
           <h1 className="font-display font-bold text-[28px] m-0 tracking-[-0.01em]">
             {profile.user.name}{isOwnProfile ? ' (you)' : ''}
           </h1>
-          <p className="mt-1 mb-0 text-sm" style={{ color: 'var(--text-faint)' }}>Rank #{profile.rank} of {profile.totalScouts} Scouts</p>
+          <p className="mt-1 mb-0 text-sm flex items-center gap-2 flex-wrap" style={{ color: 'var(--text-faint)' }}>
+            {profile.accountType && (profile.accountType === 'trader' || profile.accountStatus === 'approved') && (
+              <span data-testid="account-type-badge" className="text-[11px] font-semibold rounded-full" style={{ padding: '2px 9px', border: '1px solid var(--ember-line)', background: 'var(--ember-dim)', color: 'var(--ember)' }}>
+                {ACCOUNT_TYPE_LABELS[profile.accountType]}
+              </span>
+            )}
+            {profile.rank != null && <span>Rank #{profile.rank} of {profile.totalScouts} Traders</span>}
+          </p>
           {profile.favoriteGenres.length > 0 && (
             <div className="flex items-center gap-1.5 mt-2 flex-wrap">
               {profile.favoriteGenres.map((g) => (
@@ -96,11 +110,14 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
         </div>
       </div>
 
+      {nonTrader && <RoleProfile kind={profile.accountType as 'artist' | 'scout'} pending={profile.accountStatus !== 'approved'} isOwnProfile={isOwnProfile} answers={roleProfile?.answers} artists={claimedArtists.map((a) => ({ id: a.id, name: a.name }))} />}
+
+      {!nonTrader && (<>
       <div
         className="grid grid-cols-2 sm:grid-cols-5 gap-px rounded-2xl overflow-hidden border"
         style={{ background: 'var(--border-soft)', borderColor: 'var(--border-soft)' }}
       >
-        <NextStatTile label="Scout Score" value={profile.scoutScoreValue.toFixed(0)} />
+        <NextStatTile label="Trader Score" value={profile.scoutScoreValue.toFixed(0)} />
         <NextStatTile
           label="Portfolio return"
           value={formatPct(profile.portfolio.totalReturnPct)}
@@ -112,7 +129,7 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
       </div>
 
       <div className="next-card p-4 text-xs leading-relaxed" style={{ color: 'var(--text-faint)' }}>
-        Scout Score starts at 50 and moves with all-time portfolio return (capped), a bonus for being among
+        Trader Score starts at 50 and moves with all-time portfolio return (capped), a bonus for being among
         the first {EARLY_DISCOVERY_RANK_THRESHOLD} backers of an artist, and a bonus for artists you found
         yourself via Submit an Artist before they were ever on the roster — three separate skills, all
         counted.
@@ -240,6 +257,9 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
         ))}
       </div>
 
+      </>)}
+
+      {profile.accountType !== 'artist' && (
       <div className="flex flex-col gap-3">
         <h2 className="font-display font-bold text-lg m-0 flex items-center gap-2">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ember)" strokeWidth={2}><path d="M11 2a9 9 0 1 0 9 9" /><path d="M11 2v9h9" /></svg>
@@ -275,6 +295,7 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
           </div>
         ))}
       </div>
+      )}
 
       {isOwnProfile && (
         <div className="flex flex-col gap-3">

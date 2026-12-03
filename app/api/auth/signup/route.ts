@@ -76,7 +76,7 @@ export async function POST(req: Request) {
   let user;
   try {
     user = await db.transaction(async () => {
-      const created = await createUser({ name, email, password_hash });
+      const created = await createUser({ name, email, password_hash, accountType: null });
       if (inviteId != null && !(await claimInvite(inviteId, created.id))) throw new InviteTakenError();
       return created;
     });

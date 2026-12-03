@@ -15,6 +15,7 @@ const results = []; const check = (n, c, d = '') => { results.push(!!c); console
     const browser = await chromium.launch(); const errors = [];
     const staff = await browser.newContext({ baseURL: BASE, viewport: { width: 1280, height: 900 } });
     await staff.request.post('/api/auth/signup', { data: { name: 'Founder', email: 'founder@example.com', password: 'founder-pass-123', tosAccepted: true, privacyAccepted: true } });
+    await staff.request.post('/api/next/account-type', { data: { type: 'trader' } });
     await staff.request.post('/api/next/onboarding/complete');
     const seed = [['Nova Reyes', 'Pop', 9], ['Lumen', 'Pop/R&B', 8], ['Hollow Pines', 'Country', 7], ['Grit Theory', 'Rock/Alternative', 6], ['Sable', 'R&B', 5]];
     const ids = {};

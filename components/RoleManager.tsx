@@ -1,7 +1,7 @@
 'use client';
 import { LocalDateTime } from '@/components/LocalTime';
 import { useState } from 'react';
-import { ROLE_LABELS, ROLES, Role, User } from '@/lib/types';
+import { ACCOUNT_TYPE_LABELS, AccountType, ROLE_LABELS, ROLES, Role, User } from '@/lib/types';
 
 const ROLE_BADGE_STYLE: Record<Role, React.CSSProperties> = {
   public: { background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text-muted)' },
@@ -27,6 +27,20 @@ function UserRow({ user, currentAdminId }: { user: User; currentAdminId: number 
   async function copyLink() {
     if (!resetLink) return;
     try { await navigator.clipboard.writeText(resetLink); setResetState('copied'); } catch { setResetState('error'); }
+  }
+
+  // Trader / Artist / Scout (lib/account-types.ts): locked for the player, so this is the only way to fix a mistake.
+  // Every change goes in the audit log with the before and after.
+  const accountValue = (t?: AccountType | null, st?: string | null) => (t ? `${t}:${t === 'trader' ? 'approved' : st ?? 'approved'}` : '');
+  const [account, setAccount] = useState(accountValue(user.account_type, user.account_status));
+  async function changeAccount(next: string) {
+    const [type, status] = next ? next.split(':') : [null, null];
+    const label = type ? `${ACCOUNT_TYPE_LABELS[type as AccountType]}${status && status !== 'approved' ? ` (${status})` : ''}` : 'not chosen';
+    if (!window.confirm(`Change ${user.name}'s account type to ${label}? Players can't change this themselves; the change is logged.`)) return;
+    const previous = account;
+    setAccount(next);
+    const res = await fetch(`/api/admin/users/${user.id}/account-type`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type, status }) });
+    if (!res.ok) setAccount(previous);
   }
 
   async function handleChange(newRole: Role) {
@@ -67,6 +81,15 @@ function UserRow({ user, currentAdminId }: { user: User; currentAdminId: number 
           {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
         </select>
       </td>
+      <td className="py-2 pl-3">
+        <select className="input w-auto text-sm" value={account} onChange={(e) => changeAccount(e.target.value)} aria-label={`Account type for ${user.name}`}>
+          <option value="">Not chosen</option>
+          <option value="trader:approved">Trader</option>
+          {(['artist', 'scout'] as const).flatMap((t) => (['approved', 'pending', 'rejected'] as const).map((st) => (
+            <option key={`${t}:${st}`} value={`${t}:${st}`}>{ACCOUNT_TYPE_LABELS[t]}{st === 'approved' ? '' : ` (${st})`}</option>
+          )))}
+        </select>
+      </td>
       <td className="py-2 pl-3 text-sm">
         {resetLink ? (
           <div className="flex flex-col gap-1 max-w-[260px]">
@@ -89,13 +112,14 @@ function UserRow({ user, currentAdminId }: { user: User; currentAdminId: number 
 export default function RoleManager({ users, currentAdminId }: { users: User[]; currentAdminId: number }) {
   return (
     <div className="card overflow-x-auto">
-      <table className="w-full text-sm min-w-[760px]">
+      <table className="w-full text-sm min-w-[900px]">
         <thead className="text-left">
           <tr>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>User</th>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>Joined</th>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>Role</th>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>Change</th>
+            <th className="font-normal pb-2 pl-3" style={{ color: 'var(--text-faint)' }}>Account type</th>
             <th className="font-normal pb-2 pl-3" style={{ color: 'var(--text-faint)' }}>Password</th>
           </tr>
         </thead>

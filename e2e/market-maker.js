@@ -27,6 +27,7 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-At', '-c', `SET search_path=$
     const signup = async (name, email) => {
       const ctx = await request.newContext({ baseURL: BASE });
       const r = await ctx.post('/api/auth/signup', { data: { name, email, password: 'market-maker-9', tosAccepted: true, privacyAccepted: true } });
+      await ctx.post('/api/next/account-type', { data: { type: 'trader' } });
       if (r.status() !== 201) throw new Error(`signup ${email}: ${r.status()}`);
       await ctx.post('/api/next/onboarding/complete');
       return ctx;

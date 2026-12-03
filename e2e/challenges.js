@@ -8,7 +8,8 @@ const PORT = 3110, BASE = `http://localhost:${PORT}`;
 const SHOTS = require('path').join(__dirname, 'screenshots');
 const results = [];
 const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
-const signup = (ctx, name, email) => ctx.post('/api/auth/signup', { data: { name, email, password: 'chal-pass-1234', tosAccepted: true, privacyAccepted: true } });
+// Every new player chooses an account type first (lib/account-types.ts); these trade, so: Trader.
+const signup = async (ctx, name, email) => { const r = await ctx.post('/api/auth/signup', { data: { name, email, password: 'chal-pass-1234', tosAccepted: true, privacyAccepted: true } }); await ctx.post('/api/next/account-type', { data: { type: 'trader' } }); return r; };
 
 (async () => {
   const server = spawn('npx', ['next', 'start', '-p', String(PORT)], { cwd: ROOT, detached: true, stdio: ['ignore', 'pipe', 'pipe'],

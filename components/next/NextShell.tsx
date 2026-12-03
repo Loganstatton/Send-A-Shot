@@ -9,6 +9,10 @@ import NextOnboarding from '@/components/next/NextOnboarding';
 import NextFooter from '@/components/next/NextFooter';
 import { ViewerProvider } from '@/lib/viewer-context';
 import { getGenreOptions } from '@/lib/genre-prefs';
+import AccountTypeChooser from '@/components/next/AccountTypeChooser';
+import AccountStatusBanner from '@/components/next/AccountStatusBanner';
+import { getClaimableArtists, getLatestApplicationForUser } from '@/lib/account-types';
+import { canTrade } from '@/lib/trade-eligibility';
 
 // Self-hosted via next/font (no runtime <link> tag, no layout shift).
 const display = Bricolage_Grotesque({ subsets: ['latin'], weight: ['500', '600', '700', '800'], variable: '--font-display' });
@@ -25,8 +29,15 @@ export default async function NextShell({ children, onboarding = true }: { child
   const user = await getSessionUser();
   const unreadNotifications = user ? (await getNotificationsForUser(user)).filter((n) => !n.read).length : 0;
   const hasClaimedArtist = user ? (await getArtistsClaimedByUser(user.id)).length > 0 : false;
-  const showOnboarding = onboarding && !!user && !user.next_onboarded_at;
-  const genreOptions = showOnboarding ? await getGenreOptions() : [];
+  const isStaff = user?.role === 'internal' || user?.role === 'admin';
+  // First: Trader, Artist or Scout (lib/account-types.ts). Staff are outside the account types.
+  const choosing = onboarding && !!user && !isStaff && !user.account_type;
+  // Then, for Traders only, the trading walkthrough.
+  const showOnboarding = onboarding && !!user && !choosing && !user.next_onboarded_at && canTrade(user);
+  const genreOptions = showOnboarding || choosing ? await getGenreOptions() : [];
+  const claimable = choosing ? await getClaimableArtists() : [];
+  const openApplication = user && !isStaff && (user.account_type === 'artist' || user.account_type === 'scout')
+    && (user.account_status === 'pending' || user.account_status === 'rejected') ? await getLatestApplicationForUser(user.id) : undefined;
 
   return (
     <div
@@ -42,7 +53,11 @@ export default async function NextShell({ children, onboarding = true }: { child
     >
       <a href="#main-content" className="skip-link">Skip to content</a>
       <NextHeader user={user} unreadNotifications={unreadNotifications} hasClaimedArtist={hasClaimedArtist} />
+      {choosing && <AccountTypeChooser genreOptions={genreOptions} artists={claimable} />}
       {showOnboarding && <NextOnboarding startingCreditsCents={NEXT_STARTING_CREDITS_CENTS} genreOptions={genreOptions} />}
+      {user && openApplication && (user.account_status === 'pending' || user.account_status === 'rejected') && (
+        <AccountStatusBanner kind={openApplication.kind} status={user.account_status} note={user.account_status === 'rejected' ? openApplication.review_note : null} />
+      )}
       <ViewerProvider guest={!user}>
         <main id="main-content" tabIndex={-1} className="max-w-[1280px] mx-auto px-5 sm:px-8 md:px-12 py-8 sm:py-14 outline-none">{children}</main>
       </ViewerProvider>

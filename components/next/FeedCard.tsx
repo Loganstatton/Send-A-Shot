@@ -262,7 +262,7 @@ export default function FeedCard({
             )}
             {item.eventType === 'founding_believer_share' && item.actor && (
               // Own share -> the full private receipt page. Someone else's
-              // share -> their public Scout Profile, which shows this exact
+              // share -> their public profile, which shows this exact
               // collectible (rank, backed date, followers-then — all
               // already public-safe there) without needing a new route.
               <Link

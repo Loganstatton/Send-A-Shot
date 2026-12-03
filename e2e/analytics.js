@@ -13,6 +13,7 @@ const results = []; const check = (n, c, d = '') => { results.push(!!c); console
     const browser = await chromium.launch(); const errors = [];
     const admin = await browser.newContext({ baseURL: BASE, viewport: { width: 1280, height: 900 } });
     await admin.request.post('/api/auth/signup', { data: { name: 'Founder', email: 'founder@example.com', password: 'founder-pass-123', tosAccepted: true, privacyAccepted: true } });
+    await admin.request.post('/api/next/account-type', { data: { type: 'trader' } });
     await admin.request.post('/api/next/onboarding/complete');
     const lg = await admin.request.post('/api/next/leagues', { data: { name: 'Pulse League' } });
     const code = (await lg.json()).league.inviteCode;
@@ -29,6 +30,7 @@ const results = []; const check = (n, c, d = '') => { results.push(!!c); console
     for (const cb of await g.locator('input[type="checkbox"]').all()) await cb.check();
     await g.getByRole('button', { name: /sign up|create account/i }).click();
     await g.waitForURL(/\/next\/leagues\/join\//);
+    await g.request.post('/api/next/account-type', { data: { type: 'trader' } });
     await g.request.post('/api/next/onboarding/complete');
 
     // Footer -> feedback.

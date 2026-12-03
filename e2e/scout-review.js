@@ -25,6 +25,7 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
     for (let i = 0; i < 60; i++) { try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch {} await new Promise((r) => setTimeout(r, 500)); }
     const founder = await request.newContext({ baseURL: BASE });
     const r0 = await founder.post('/api/auth/signup', { data: { name: 'Founder', email: 'founder@example.com', password: 'scout-review-9', tosAccepted: true, privacyAccepted: true } });
+    await founder.post('/api/next/account-type', { data: { type: 'trader' } });
     check('the founder signs up', r0.status() === 201);
     await founder.post('/api/next/onboarding/complete');
     // a candidate as the YouTube scan records one
