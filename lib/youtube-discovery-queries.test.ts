@@ -18,3 +18,19 @@ describe('YouTube discovery searches', () => {
     delete process.env.YOUTUBE_QUERY_SUFFIXES;
   });
 });
+
+describe('non-artist channel filter (names from the production queue, Dec 2026)', async () => {
+  const { looksLikeNonArtistChannel, MAX_CHANNEL_SUBSCRIBERS } = await import('./youtube-momentum');
+  it('catches every label, compilation, lyrics, "hits", media, festival and AI channel that was passed by hand', () => {
+    const junk = ['All Music Label', 'English Music Channel 007', "Onka's Country Music", 'Jack Hit', 'King Rush Productions', 'RemaFanz.4M.30minutes',
+      'JM Creations', 'Mezo Mind Music', 'Kevin Gates Hits', 'TJ HyperMusic', 'viralbeatAI', 'CATWOLF AI', 'Chillvibez Seduction', 'ROCK & ROAR FESTIVAL',
+      '𝑿𝒚𝒏𝑳𝒚𝒓𝒊𝒄𝒔', 'JanisBlue Media'];
+    for (const n of junk) expect(looksLikeNonArtistChannel(n), n).toBe(true);
+  });
+  it('lets through the names that may be real artists', () => {
+    const maybeArtists = ['Auvin Virel', 'Deep Nyvum', 'MTEMI AFRIKA', 'Ava Sinclair', 'Kevin World', 'Silver Tape', 'THE PILL', 'KYLLRA', 'Banditdamack',
+      'ZYRRA', 'Hillbilly Hellfire', 'BLACKFANG', 'HIMX SOUL', 'Cary Parsons', 'AMORIA', 'Aural Horizon', 'Kai Rivers', 'Aiden Lake'];
+    for (const n of maybeArtists) expect(looksLikeNonArtistChannel(n), n).toBe(false);
+  });
+  it('the subscriber ceiling is 50K', () => { expect(MAX_CHANNEL_SUBSCRIBERS).toBe(50_000); });
+});

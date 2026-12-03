@@ -155,7 +155,9 @@ export function detectHypeComments(comments: HypeCommentExample[]): HypeCommentA
 // --- Qualification thresholds (defaults; env-overridable — see
 // lib/youtube-discovery.ts, which is the only place that reads process.env) ---
 export const MIN_CHANNEL_SUBSCRIBERS = 200; // excludes near-empty/inactive channels
-export const MAX_CHANNEL_SUBSCRIBERS = 100_000; // "smaller channels, not already-famous artists"
+export const MAX_CHANNEL_SUBSCRIBERS = 50_000; // "smaller channels, not already-famous artists" (was 100K; established acts at 64–100K got through)
+// A channel with this many lifetime views is an established act, whatever its subscriber count.
+export const MAX_CHANNEL_LIFETIME_VIEWS = 25_000_000;
 export const MIN_VIDEO_VIEWS = 500; // excludes videos too small to trust a rate computed off of
 
 export type YoutubeThresholds = {
@@ -221,4 +223,18 @@ export function passesYoutubeThresholds(
   thresholds: YoutubeThresholds = {}
 ): boolean {
   return passesCheapGates(input, thresholds) === 'passes';
+}
+
+// Channels that aren't an artist's own: labels, compilations, lyrics and "hits" channels, media outlets,
+// festivals and AI music. Found in production scans (Dec 2026) and passed by hand; matched on the channel name.
+// Missing a real artist whose name happens to match costs little (the scan finds them again later or a fan
+// submits them); letting compilations through floods the review queue. Styled Unicode letters (𝑳𝒚𝒓𝒊𝒄𝒔) are
+// folded to plain ones first.
+const NON_ARTIST_WORDS = /\b(records?|recordings|label|entertainment|productions?|studios?|creations|media|tv|radio|channel|hits?|lyrics?|letras|compilations?|mixtapes? channel|mix(es)?|playlists?|beats|instrumentals?|karaoke|nightcore|slowed|festival|fest|fanz?|fans|tribute|covers|vibez|vibes|chill|lofi|top \d+)\b/i;
+const MUSIC_IN_NAME = /music|musik|música|lyric|fanz|vibez|chillvibe|\d+\s*(minutes|mins|hours|hrs)/i;   // "All Music Label", "TJ HyperMusic", "RemaFanz.4M.30minutes"
+const AI_IN_NAME = /(^|[\s._-])ai($|[\s._-])/i;   // "CATWOLF AI" (a separate word; not "Kai", "Aiden")
+const AI_SUFFIX = /[a-z0-9]AI$/;                      // "viralbeatAI" (case-sensitive: not "Thai", "Shanghai")
+export function looksLikeNonArtistChannel(channelTitle: string): boolean {
+  const t = channelTitle.normalize('NFKC').trim();
+  return NON_ARTIST_WORDS.test(t) || MUSIC_IN_NAME.test(t) || AI_IN_NAME.test(t) || AI_SUFFIX.test(t);
 }

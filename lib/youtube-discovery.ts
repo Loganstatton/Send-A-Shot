@@ -14,7 +14,7 @@
 import { NewDiscoveryCandidate } from './db';
 import { DiscoveryRejectionBreakdown, DiscoveryScanOutcome, DiscoverySource, KnownIdentitySets } from './discovery-source';
 import {
-  computeYoutubeMetrics, detectHypeComments, HypeCommentAnalysis, passesCheapGates,
+  computeYoutubeMetrics, detectHypeComments, HypeCommentAnalysis, looksLikeNonArtistChannel, MAX_CHANNEL_LIFETIME_VIEWS, passesCheapGates,
   youtubeFlaggedReason, YoutubeThresholds,
 } from './youtube-momentum';
 import { getChannelsStats, getTopComments, getVideosStats, searchRecentMusicVideos, youtubeConfigured } from './youtube';
@@ -249,12 +249,15 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets): Promise<Discov
   const scored: Scored[] = [];
   const rejectionBreakdown: DiscoveryRejectionBreakdown = {
     notOfficialRelease: 0, belowMinViews: 0, noSubscriberCount: 0, subscriberOutOfBand: 0,
-    duplicateSoundchartsMatch: 0,
+    duplicateSoundchartsMatch: 0, notAnArtistChannel: 0, establishedChannel: 0,
   };
   for (const hit of byChannel.values()) {
     const videoStats = videoStatsById.get(hit.videoId);
     const channelStats = channelStatsById.get(hit.channelId);
     if (!videoStats?.viewCount) continue; // stats fetch failed for this video — not a scored rejection, just missing data
+    // Not an artist's own channel (label, compilation, lyrics, AI…), or already an established act.
+    if (looksLikeNonArtistChannel(hit.channelTitle)) { rejectionBreakdown.notAnArtistChannel!++; continue; }
+    if ((channelStats?.viewCount ?? 0) > MAX_CHANNEL_LIFETIME_VIEWS) { rejectionBreakdown.establishedChannel!++; continue; }
 
     const cheapGate = passesCheapGates(
       { title: hit.title, viewCount: videoStats.viewCount, channelSubscriberCount: channelStats?.subscriberCount },

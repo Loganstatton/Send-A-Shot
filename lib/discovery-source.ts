@@ -33,6 +33,10 @@ export type DiscoveryRejectionBreakdown = {
   // find. Counted AFTER the momentum-threshold gate, since enrichment only
   // runs on candidates that already passed it.
   duplicateSoundchartsMatch: number;
+  // Reported in the scan's result (not stored per run): a channel whose name reads like a label, compilation,
+  // lyrics/"hits"/media channel, festival or AI music, and a channel already too big to be "emerging".
+  notAnArtistChannel?: number;
+  establishedChannel?: number;
 };
 
 export type DiscoveryScanOutcome = {
