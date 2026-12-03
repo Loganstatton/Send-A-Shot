@@ -24,7 +24,7 @@ export default function Header({ user, newCandidateCount = 0, pendingArtistClaim
   // visual identity — never render this Scout/Admin nav on top of it.
   if (pathname?.startsWith('/next')) return null;
   // The pages players reach from NEXT (components/next/NextShell.tsx) carry NEXT's header instead.
-  const NEXT_SHELL = ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email'];
+  const NEXT_SHELL = ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/privacy'];
   if (NEXT_SHELL.some((p) => pathname === p || pathname?.startsWith(p + '/'))) return null;
   if ((pathname === '/settings' || pathname?.startsWith('/settings/')) && !isInternal) return null;
 

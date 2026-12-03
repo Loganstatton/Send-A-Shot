@@ -108,6 +108,20 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     const totalReturn = (text.match(/Total return\s+(\S+)/i) || [])[1];
     check('after a first purchase, Total return shows the fee as a small loss, not "0%"', totalReturn && totalReturn !== '0%' && totalReturn.startsWith('-'), totalReturn);
     check('with one holding, the portfolio shows "Your position", not best and worst', /Your position/i.test(text) && !/Worst performer/i.test(text));
+    // beta housekeeping: out of search results, installable, a contact route on the legal pages
+    const home = await fetch(`${BASE}/next`).then((x) => x.text());
+    check('pages carry a "noindex" tag during the beta', /<meta name="robots" content="noindex, nofollow"/.test(home));
+    const robots = await fetch(`${BASE}/robots.txt`);
+    check('robots.txt exists and still lets link-preview crawlers fetch pages', robots.ok && /Allow: \//.test(await robots.text()));
+    const manifest = await fetch(`${BASE}/manifest.webmanifest`);
+    const mj = manifest.ok ? await manifest.json() : {};
+    check('the home-screen manifest names NEXT and its icons load', mj.short_name === 'NEXT' && (await fetch(`${BASE}${mj.icons?.[0]?.src}`)).ok);
+    for (const path of ['/privacy', '/terms']) {
+      await page.goto(BASE + path);
+      check(`${path} is in NEXT's look with a contact section`, await isNextShell() && (await page.locator('#contact').count()) === 1
+        && /feedback form/.test(await page.locator('#contact').innerText()));
+    }
+    check('the footer has a Contact link', (await page.locator('footer a[href="/privacy#contact"]').count()) === 1);
     check('no page errors', errors.length === 0, errors.join(' | '));
   } catch (e) {
     check('suite ran without errors', false, String((e && e.stack) || e) + '\n' + log.slice(-2000));
