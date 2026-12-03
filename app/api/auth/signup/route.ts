@@ -8,6 +8,7 @@ import { isUniqueViolation } from '@/lib/pg';
 import { classifySignupSource } from '@/lib/attribution';
 import { checkInvite, claimInvite, inviteOnly } from '@/lib/invites';
 import { db } from '@/lib/pg';
+import { clientIp, recordAttempt, signupBlocked } from '@/lib/login-guard';
 
 class InviteTakenError extends Error {}
 
@@ -54,6 +55,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'NEXT is invite-only right now — enter the invite code you were sent.' }, { status: 403 });
   }
 
+  const ip = clientIp(req.headers);
+  if (await signupBlocked(ip)) {
+    return NextResponse.json({ error: 'Too many accounts have been created from this network today. Try again tomorrow, or contact us if you need help.' }, { status: 429 });
+  }
+
   if (await getUserByEmail(email)) {
     return NextResponse.json({ error: 'An account with that email already exists.' }, { status: 409 });
   }
@@ -85,6 +91,7 @@ export async function POST(req: Request) {
     }
     throw err;
   }
+  await recordAttempt('signup', email, ip, true);
   await setSessionCookie(user.id);
   await logEvent(user.id, 'signup_completed', classifySignupSource(returnTo));
 
