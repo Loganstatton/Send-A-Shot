@@ -25,6 +25,7 @@ export default function YoutubeScanButton() {
           r.subscriberOutOfBand > 0 && `${r.subscriberOutOfBand} channel size outside band`,
           (r.notAnArtistChannel ?? 0) > 0 && `${r.notAnArtistChannel} not an artist's own channel (label, compilation, lyrics, AI…)`,
           (r.establishedChannel ?? 0) > 0 && `${r.establishedChannel} already established`,
+          (r.outsideUs ?? 0) > 0 && `${r.outsideUs} outside the US`,
         ].filter(Boolean);
         if (parts.length > 0) text += ` Rejected: ${parts.join(', ')}.`;
       }

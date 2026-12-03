@@ -2983,6 +2983,7 @@ export type NewDiscoveryCandidate = {
   yt_published_at?: string;
   yt_channel_subscriber_count?: number;
   yt_channel_view_count?: number;
+  yt_channel_country?: string;
   yt_views_per_day?: number;
   yt_like_rate?: number;
   yt_comment_rate?: number;
@@ -3008,7 +3009,7 @@ const DISCOVERY_CANDIDATE_COLUMNS = [
   'source', 'soundcharts_uuid', 'name', 'photo_url', 'country',
   'followers_count', 'followers_7d_ago', 'followers_30d_ago', 'growth_7d_pct', 'growth_30d_pct',
   'yt_video_id', 'yt_channel_id', 'yt_channel_title', 'yt_genre', 'yt_view_count', 'yt_like_count',
-  'yt_comment_count', 'yt_published_at', 'yt_channel_subscriber_count', 'yt_channel_view_count',
+  'yt_comment_count', 'yt_published_at', 'yt_channel_subscriber_count', 'yt_channel_view_count', 'yt_channel_country',
   'yt_views_per_day', 'yt_like_rate', 'yt_comment_rate', 'yt_views_per_subscriber', 'yt_hype_comment_rate',
   'yt_comments_analyzed', 'yt_example_comment_1', 'yt_example_comment_1_likes', 'yt_example_comment_2',
   'yt_example_comment_2_likes', 'flagged_reason', 'discovery_run_id',
@@ -3543,6 +3544,7 @@ export async function approveDiscoveryCandidate(id: number, actor: Actor, rating
     },
     actor
   );
+  if (candidate.yt_channel_country != null) await db.prepare('UPDATE artists SET country_code = ? WHERE id = ?').run(candidate.yt_channel_country, artist.id);
   if (ratings && opts.dataOnly) {
     await db.prepare("UPDATE artists SET score_source = 'data_draft' WHERE id = ?").run(artist.id);
     await addLogEntry(artist.id, { type: 'note', message: `Approved by ${actor.name} from the public-data draft (NEXT Score ${breakoutScore(ratings)}) before a Scout listened. Shown as "Scout review pending" until a Scout saves the ratings.` }, actor);

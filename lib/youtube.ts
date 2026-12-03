@@ -161,6 +161,9 @@ export async function searchRecentMusicVideos(
     // instead of erroring out this genre's search entirely.
     maxResults: String(Math.min(Math.max(opts.maxResults, 1), 50)),
     safeSearch: 'none',
+    // NEXT is US-only for now (lib/us-only.ts): ask for results for US viewers, in English. Same quota cost.
+    regionCode: 'US',
+    relevanceLanguage: 'en',
   });
   if (!result.ok) return result;
 
@@ -390,12 +393,22 @@ export type YoutubeChannelStats = {
   channelId: string;
   subscriberCount?: number; // undefined if the channel hides this (hiddenSubscriberCount)
   viewCount?: number;
+  country?: string;         // ISO code from the channel's About page; undefined when the channel doesn't say
 };
 
-// Batched, same as getVideosStats.
+// Which channel each video belongs to (videos.list, 1 quota unit per 50).
+export async function getVideosChannelIds(videoIds: string[]): Promise<YoutubeResult<{ videoId: string; channelId: string }[]>> {
+  if (videoIds.length === 0) return { ok: true, data: [] };
+  const result = await youtubeFetch('/videos', { part: 'snippet', id: videoIds.slice(0, 50).join(',') });
+  if (!result.ok) return result;
+  const items = Array.isArray(result.data?.items) ? result.data.items : [];
+  return { ok: true, data: items.filter((i: any) => i?.snippet?.channelId).map((i: any) => ({ videoId: i.id, channelId: i.snippet.channelId })) };
+}
+
+// Batched, same as getVideosStats. `snippet` adds the channel's country at no extra quota cost.
 export async function getChannelsStats(channelIds: string[]): Promise<YoutubeResult<YoutubeChannelStats[]>> {
   if (channelIds.length === 0) return { ok: true, data: [] };
-  const result = await youtubeFetch('/channels', { part: 'statistics', id: channelIds.slice(0, 50).join(',') });
+  const result = await youtubeFetch('/channels', { part: 'statistics,snippet', id: channelIds.slice(0, 50).join(',') });
   if (!result.ok) return result;
 
   const items = Array.isArray(result.data?.items) ? result.data.items : [];
@@ -403,6 +416,7 @@ export async function getChannelsStats(channelIds: string[]): Promise<YoutubeRes
     channelId: item.id,
     subscriberCount: item?.statistics?.hiddenSubscriberCount ? undefined : parseCount(item?.statistics?.subscriberCount),
     viewCount: parseCount(item?.statistics?.viewCount),
+    country: typeof item?.snippet?.country === 'string' && item.snippet.country ? String(item.snippet.country).toUpperCase() : undefined,
   }));
   return { ok: true, data: stats };
 }

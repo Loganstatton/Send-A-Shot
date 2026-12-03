@@ -1099,4 +1099,14 @@ CREATE TABLE IF NOT EXISTS profile_reports (
 CREATE INDEX IF NOT EXISTS idx_profile_reports_target ON profile_reports (target_kind, target_id);
 `,
   },
+  {
+    // NEXT is US-only for now (lib/us-only.ts). The country a YouTube channel lists on its About page, recorded by
+    // the discovery scan (yt_channel_country) and on the artist (country_code: ISO code, or '' when the channel
+    // doesn't say). NULL means never checked.
+    id: '022_artist_country',
+    sql: `
+ALTER TABLE discovery_candidates ADD COLUMN IF NOT EXISTS yt_channel_country TEXT COLLATE "C";
+ALTER TABLE artists ADD COLUMN IF NOT EXISTS country_code TEXT COLLATE "C";
+`,
+  },
 ];
