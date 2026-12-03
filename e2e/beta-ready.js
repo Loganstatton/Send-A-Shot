@@ -36,6 +36,8 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     // sign up from an invite link, in NEXT's look
     await page.goto(`${BASE}/signup?invite=${code}`);
     check('the invite sign-up page is in NEXT\'s look', await isNextShell());
+    check('…opens with a "You\'re invited" welcome that explains the game', /You.re invited to NEXT/.test(await page.locator('#main-content').innerText()) && /No real money/.test(await page.locator('#main-content').innerText()));
+    check('…without a redundant "Sign up free" button in the header', (await page.getByRole('link', { name: 'Sign up free' }).count()) === 0);
     check('…with the invite code filled in', (await page.inputValue('#auth-invite')) === code);
     await page.fill('#auth-name', 'Pat Player'); await page.fill('#auth-email', 'pat@example.com'); await page.fill('#auth-password', 'first-pass-123');
     for (const cb of await page.locator('form input[type=checkbox]').all()) await cb.check();
@@ -110,7 +112,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     pp.on('console', (m) => navLog.push(`${Date.now()} console ${m.type()} ${m.text().slice(0, 200)}`));
     await pp.goto(`${BASE}/next/portfolio`);
     await pp.getByRole('heading', { name: 'Your Portfolio' }).waitFor({ timeout: 20000 });   // the page streams in after a placeholder
-    const rawPortfolio = (await (await player.get('/next/portfolio')).text()).replace(/<script[\s\S]*?<\/script>/g, '');
+    const rawPortfolio = (await (await player.get('/next/portfolio')).text()).replace(/<head[\s\S]*?<\/head>/, '').replace(/<script[\s\S]*?<\/script>/g, '');   // the visible page only
     check("Portfolio's loading placeholder isn't Discover's (no Discover headline while it loads)", rawPortfolio.includes('Your Portfolio') && !rawPortfolio.includes('Prove you found them first'));
     const text = await pp.locator('#main-content').innerText();
     const totalReturn = (text.match(/Total return\s+(\S+)/i) || [])[1];
@@ -148,7 +150,15 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     const home = await fetch(`${BASE}/next`).then((x) => x.text());
     check('pages carry a "noindex" tag during the beta', /<meta name="robots" content="noindex, nofollow"/.test(home));
     const robots = await fetch(`${BASE}/robots.txt`);
-    check('robots.txt exists and still lets link-preview crawlers fetch pages', robots.ok && /Allow: \//.test(await robots.text()));
+    const robotsText = robots.ok ? await robots.text() : '';
+    check('robots.txt exists and still lets link-preview crawlers fetch pages and preview images', /Allow: \/\n/.test(robotsText) && /Allow: \/api\/share-card/.test(robotsText) && /Allow: \/api\/next\/proof\//.test(robotsText));
+    const card = await fetch(`${BASE}/api/share-card?v=invite`);
+    check('the share preview image renders (1200×630 PNG)', card.ok && card.headers.get('content-type') === 'image/png');
+    check('every page carries a share preview (title and image)', /<meta property="og:image" content="[^"]*\/api\/share-card/.test(home) && /<meta name="twitter:card" content="summary_large_image"/.test(home));
+    const inviteHtml = await fetch(`${BASE}/signup?invite=${code}`).then((x) => x.text());
+    check('an invite link previews as an invitation', /<meta property="og:title" content="You&#x27;re invited to the NEXT beta"/.test(inviteHtml) && /share-card\?v=invite/.test(inviteHtml));
+    const usedHtml = await fetch(`${BASE}/signup?invite=${code}`).then((x) => x.text());
+    check('a used invite says so before the form is filled', /already been used/.test(usedHtml));
     const manifest = await fetch(`${BASE}/manifest.webmanifest`);
     const mj = manifest.ok ? await manifest.json() : {};
     check('the home-screen manifest names NEXT and its icons load', mj.short_name === 'NEXT' && (await fetch(`${BASE}${mj.icons?.[0]?.src}`)).ok);

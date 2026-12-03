@@ -20,6 +20,14 @@ export const metadata: Metadata = {
   // Kept out of search results during the invite-only beta (set SITE_INDEXING=on at public launch). A "noindex"
   // tag, not a robots.txt block, so link previews (shared early-proof cards) still work.
   robots: process.env.SITE_INDEXING === 'on' ? undefined : { index: false, follow: false },
+  // What a shared NEXT link shows in messages and social apps. Pages with their own preview (an artist, an
+  // early-proof card, an invite) override it.
+  openGraph: {
+    siteName: 'NEXT', type: 'website', title: "NEXT — Discover tomorrow's biggest artists",
+    description: 'Back emerging musicians with free virtual credits and prove you found them first. No real money, nothing to buy.',
+    images: [{ url: '/api/share-card', width: 1200, height: 630, alt: "NEXT — Discover tomorrow's biggest artists. Prove you found them first." }],
+  },
+  twitter: { card: 'summary_large_image', images: ['/api/share-card'] },
   title: {
     default: "NEXT — Discover tomorrow's biggest artists",
     template: '%s · NEXT',

@@ -212,8 +212,9 @@ function GuestHeader({ pathname }: { pathname: string }) {
           </nav>
         </div>
         <div className="flex items-center gap-2">
-          <Link href={`/login${back}`} className="next-btn-ghost text-sm px-3.5 py-2 rounded-lg">Log in</Link>
-          <Link href={`/signup${back}`} className="next-btn-primary text-sm font-semibold px-4 py-2 rounded-lg">Sign up free</Link>
+          {/* Not on the page it would link to: no "Sign up free" on the sign-up page, no "Log in" on the log-in page. */}
+          {pathname !== '/login' && <Link href={`/login${back}`} className="next-btn-ghost text-sm px-3.5 py-2 rounded-lg">Log in</Link>}
+          {pathname !== '/signup' && <Link href={`/signup${back}`} className="next-btn-primary text-sm font-semibold px-4 py-2 rounded-lg">Sign up free</Link>}
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
