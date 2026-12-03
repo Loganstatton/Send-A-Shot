@@ -21,6 +21,57 @@
 //     as 0/1 throughout.
 export type Migration = { id: string; sql: string };
 
+// Established stars listed on NEXT before the beta (production roster, 2 Dec 2026). NEXT is about finding artists
+// early, so the owner had them hidden before inviting testers (migration 018). Matched by exact name, so any
+// other database (staging, tests, a fresh install) is untouched.
+export const ESTABLISHED_ARTISTS_HIDDEN_BEFORE_BETA = [
+  'Drake',
+  'The Weeknd',
+  'Beyoncé',
+  'Bad Bunny',
+  'Ariana Grande',
+  'Ed Sheeran',
+  'Rihanna',
+  'Justin Bieber',
+  'Kanye West',
+  'Billie Eilish',
+  'Post Malone',
+  'Doja Cat',
+  'SZA',
+  'Travis Scott',
+  'Olivia Rodrigo',
+  'Dua Lipa',
+  'Harry Styles',
+  'BTS',
+  'Bruno Mars',
+  'Kendrick Lamar',
+  'Adele',
+  'Coldplay',
+  'Imagine Dragons',
+  'Eminem',
+  'Lady Gaga',
+  'Katy Perry',
+  'Shakira',
+  'J Balvin',
+  'Karol G',
+  'Peso Pluma',
+  'Morgan Wallen',
+  'Luke Combs',
+  'Zach Bryan',
+  'Nicki Minaj',
+  'Cardi B',
+  '21 Savage',
+  'Future',
+  'Lil Baby',
+  'Chris Brown',
+  'Usher',
+  'Sabrina Carpenter',
+  'Chappell Roan',
+  'Tyler, The Creator',
+  'Frank Ocean',
+];
+const sqlString = (v: string) => `'${v.replace(/'/g, "''")}'`;
+
 // Logs every trade that isn't in the market event log yet (Phase 2). Safe to run any number of times. Run by
 // migration 017 and after every backup restore (a snapshot from before 017 has no event log).
 export const MARKET_EVENTS_BACKFILL_SQL = `
@@ -933,5 +984,29 @@ CREATE TABLE IF NOT EXISTS next_market_events (
 CREATE INDEX IF NOT EXISTS idx_next_market_events_artist ON next_market_events(artist_id, id);
 CREATE INDEX IF NOT EXISTS idx_next_market_events_tx ON next_market_events(transaction_id);
 ` + MARKET_EVENTS_BACKFILL_SQL,
+  },
+  {
+    // Hide the established stars from NEXT before the beta, at the owner's request (3 Dec 2026). The same
+    // off-the-market state as Admin → NEXT roster and an artist's opt-out (stage 'passed'): gone from Discover,
+    // search, the Feed and collections; no new buys; anyone holding shares keeps the page and can sell. Prices,
+    // holdings and history are untouched. Each hidden artist gets a note on its log and an audit-log entry.
+    // Relist any of them from Admin → NEXT roster.
+    id: '018_hide_established_artists',
+    sql: `
+WITH hidden AS (
+  UPDATE artists SET stage = 'passed', updated_at = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+  WHERE name IN (${ESTABLISHED_ARTISTS_HIDDEN_BEFORE_BETA.map(sqlString).join(', ')}) AND stage <> 'passed'
+  RETURNING id
+), noted AS (
+  INSERT INTO contact_log (artist_id, created_at, type, message, author)
+  SELECT id, to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'note',
+         'Hidden from NEXT before the beta: an established artist (holders can still sell). Relist from Admin → NEXT roster.', 'System (migration 018)'
+  FROM hidden
+)
+INSERT INTO admin_audit_log (actor_id, action, target_type, target_id, detail, created_at)
+SELECT NULL, 'artist_hidden_from_next', 'artist', id::text, 'established artist hidden before the beta (migration 018, owner''s request)',
+       to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+FROM hidden;
+`,
   },
 ];
