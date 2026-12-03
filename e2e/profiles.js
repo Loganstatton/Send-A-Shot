@@ -57,7 +57,7 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
     // a signed-out visitor sees it, but must log in to interact
     const anon = await (await browser.newContext()).newPage();
     await anon.goto(`${BASE}/next/profile/${ari.id}`, { waitUntil: 'networkidle' });
-    check('anyone can read an Artist\'s posts', (await anon.locator('main').innerText()).includes('Night Bus'));
+    check('anyone can read an Artist\'s posts', (await anon.locator('#main-content').innerText()).includes('Night Bus'));
     check('…and is asked to log in to like or comment', (await anon.getByText('to like and comment').count()) === 1 && (await anon.getByRole('textbox', { name: 'Add a comment' }).count()) === 0);
 
     // A Trader follows, likes and comments
@@ -83,10 +83,10 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
 
     // The Artist is notified, then removes a comment on their post
     await ari.page.goto(`${BASE}/next/notifications`, { waitUntil: 'networkidle' });
-    const notes = await ari.page.locator('main').innerText();
+    const notes = await ari.page.locator('#main-content').innerText();
     check('the Artist is notified of the new follower and the comment', notes.includes('Tess Trader started following you') && notes.includes('Tess Trader commented on your post'));
     await fan.page.goto(`${BASE}/next/notifications`, { waitUntil: 'networkidle' });
-    check('the follower is notified of the Artist\'s new post', (await fan.page.locator('main').innerText()).includes('Nova Reyes posted on their Artist profile'));
+    check('the follower is notified of the Artist\'s new post', (await fan.page.locator('#main-content').innerText()).includes('Nova Reyes posted on their Artist profile'));
     await ari.page.goto(`${BASE}/next/profile/${ari.id}`, { waitUntil: 'networkidle' });
     const commentId = sql(`SELECT id FROM profile_post_comments WHERE post_id = ${postId}`);
     ari.page.once('dialog', (d) => d.accept());
