@@ -84,6 +84,9 @@ export default function DiscoveryQueue({ initial }: { initial: DiscoveryCandidat
                 {c.yt_view_count != null && <span>{c.yt_view_count.toLocaleString('en-US')} YouTube views</span>}
                 {c.yt_channel_subscriber_count != null && <span>{c.yt_channel_subscriber_count.toLocaleString('en-US')} subscribers</span>}
                 {c.yt_channel_country != null && <span data-testid="candidate-country">Country: {countryLabel(c.yt_channel_country)}</span>}
+                {!c.yt_channel_country && c.source === 'youtube' && (
+                  <span data-testid="listen-first" className="font-semibold" style={{ color: 'var(--down)' }}>Listen before approving: country not listed (could be outside the US, or AI)</span>
+                )}
                 {c.yt_hype_comment_rate != null && (
                   <span>{Math.round(c.yt_hype_comment_rate * 1000) / 10}% hype comments{c.yt_comments_analyzed != null ? ` (of ${c.yt_comments_analyzed})` : ''}</span>
                 )}
