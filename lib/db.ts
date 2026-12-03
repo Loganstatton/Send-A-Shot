@@ -1022,11 +1022,13 @@ export const getNextMarket = perRequest(async (): Promise<NextMarketRow[]> => {
 // artists than the full roster getNextMarket() would load. One IN query
 // for the artists themselves rather than N calls to getArtist. Same public
 // projection as getNextMarket() above — see its comment.
-export async function getNextArtistsByIds(ids: number[]): Promise<Map<number, NextMarketRow>> {
+// listedOnly drops artists taken off NEXT (stage 'passed') — for the Feed and collections, which list artists to
+// discover; a player's own Watchlist still shows an artist they followed before it was taken off.
+export async function getNextArtistsByIds(ids: number[], opts: { listedOnly?: boolean } = {}): Promise<Map<number, NextMarketRow>> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
   const placeholders = unique.map(() => '?').join(',');
-  const artists = (await db.prepare(`${ARTIST_SELECT} WHERE artists.id IN (${placeholders})`).all(...unique)) as Artist[];
+  const artists = (await db.prepare(`${ARTIST_SELECT} WHERE artists.id IN (${placeholders})${opts.listedOnly ? " AND artists.stage != 'passed'" : ''}`).all(...unique)) as Artist[];
   return new Map((await toMarketRows(artists)).map((row) => [row.artist.id, row]));
 }
 

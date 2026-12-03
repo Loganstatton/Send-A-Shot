@@ -15,6 +15,9 @@ Don't invite anyone until all of these are true:
 | 7 | Uptime alerts | UptimeRobot monitor on `/api/health` emails you | Your step (free), after gate 1 |
 | 8 | Signup is invite-only | Render → Environment → `SIGNUP_MODE=invite`; Admin → Invites shows "Invite-only" | Your step, when ready |
 | 9 | Legal review of Terms/Privacy (at least age, privacy, virtual credits) | docs/LEGAL-REVIEW-PACKET.md | With counsel |
+| 10 | NEXT lists emerging artists, not superstars | Admin → NEXT roster: established stars hidden; enough emerging artists listed (aim 30–60) | Superstars to hide on 2 Dec 2026; emerging artists to add through Scout |
+| 11 | Out of search results during the beta | Every page has `noindex` (lift with `SITE_INDEXING=on` at public launch) | **Done** |
+| 12 | A way to contact you | Privacy/Terms Contact section: the feedback form, plus `SUPPORT_EMAIL` once set in Render | Feedback form for now |
 
 ## Sending invites
 

@@ -82,6 +82,10 @@ export default async function NextArtistPage(
   const rawArtist = (await getArtist(id))!;
   const sentiment = marketSentiment(score, priceCents, rawArtist.next_listing_rule);
   const holding = user ? await getHolding(user.id, id) : undefined;
+  // Taken off NEXT (stage 'passed': an opt-out, or hidden from the roster by an admin): the page is gone, except
+  // for a player who still holds shares, who keeps it to sell out. Buying is refused either way (executeTrade).
+  const delisted = rawArtist.stage === 'passed';
+  if (delisted && !(holding && Number(holding.shares) > 0)) notFound();
   const scoreHistory = await getScoreHistory(id);
   const foundingRecord = user ? await getFoundingBelieverRecord(user.id, id) : undefined;
   const earlyBackerCount = await getFoundingBelieverCountForArtist(id); // ever-first-bought — see the Founding Believer module below
@@ -381,6 +385,7 @@ export default async function NextArtistPage(
           depthCents={rawArtist.next_depth_cents}
           reserveCents={rawArtist.next_reserve_cents}
           halted={Boolean(rawArtist.next_trading_halted_at)}
+          delisted={delisted}
         />
         )}
       </div>

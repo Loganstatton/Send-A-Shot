@@ -108,6 +108,27 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     const totalReturn = (text.match(/Total return\s+(\S+)/i) || [])[1];
     check('after a first purchase, Total return shows the fee as a small loss, not "0%"', totalReturn && totalReturn !== '0%' && totalReturn.startsWith('-'), totalReturn);
     check('with one holding, the portfolio shows "Your position", not best and worst', /Your position/i.test(text) && !/Worst performer/i.test(text));
+    // Admin → NEXT roster: hide an artist; it's gone for everyone except a holder, who can still sell
+    await founderPage.goto(`${BASE}/admin/next-roster`);
+    await founderPage.getByLabel('Pct Artist').check();
+    await founderPage.getByRole('button', { name: /^Hide 1 from NEXT/ }).click();
+    await founderPage.getByText(/Hidden: 1 artist/).waitFor({ timeout: 10000 }).catch(() => {});
+    check('an admin hides an artist from Admin → NEXT roster', /Hidden: 1 artist/.test(await founderPage.locator('body').innerText()));
+    check('…it leaves Discover', !(await fetch(`${BASE}/next`).then((x) => x.text())).includes('Pct Artist'));
+    check('…its page is gone for anyone who doesn\'t hold it', (await fetch(`${BASE}/next/artists/${artistId}`)).status === 404);
+    await pp.goto(`${BASE}/next/artists/${artistId}`);
+    check('…a holder still sees it, with a note that they can still sell', /no longer listed on NEXT/.test(await pp.locator('#trade-panel').innerText()));
+    r = await player.post(`/api/next/artists/${artistId}/trade`, { data: { type: 'buy', credits_amount_cents: 10_000, idempotencyKey: 'pct-2' } });
+    check('…buying is refused', !r.ok());
+    r = await player.post(`/api/next/artists/${artistId}/trade`, { data: { type: 'sell', credits_amount_cents: 999_999_999_999, idempotencyKey: 'pct-3' } });
+    check('…and the holder sells out', r.ok());
+    await founderPage.getByLabel('Pct Artist').check();
+    await founderPage.getByRole('button', { name: /^Relist 1/ }).click();
+    await founderPage.getByText(/Relisted: 1 artist/).waitFor({ timeout: 10000 }).catch(() => {});
+    check('relisting brings it back to Discover', (await fetch(`${BASE}/next`).then((x) => x.text())).includes('Pct Artist'));
+    r = await founder.post('/api/admin/market/reconcile');
+    check('the books still balance', (await r.json()).ok === true);
+
     // beta housekeeping: out of search results, installable, a contact route on the legal pages
     const home = await fetch(`${BASE}/next`).then((x) => x.text());
     check('pages carry a "noindex" tag during the beta', /<meta name="robots" content="noindex, nofollow"/.test(home));

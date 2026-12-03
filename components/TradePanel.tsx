@@ -23,6 +23,7 @@ export default function TradePanel({
   depthCents = DEFAULT_DEPTH_CENTS,
   reserveCents,
   halted = false,
+  delisted = false,
 }: {
   artistId: number;
   artistName: string;
@@ -42,9 +43,11 @@ export default function TradePanel({
   depthCents?: number;
   reserveCents?: number;
   halted?: boolean;
+  // Taken off NEXT: no new buys; a holder can still sell out.
+  delisted?: boolean;
 }) {
   const router = useRouter();
-  const [mode, setMode] = useState<'buy' | 'sell'>('buy');
+  const [mode, setMode] = useState<'buy' | 'sell'>(delisted ? 'sell' : 'buy');
   const [dollars, setDollars] = useState('100');
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -112,7 +115,7 @@ export default function TradePanel({
   // (below) rather than blocking outright.
   const overBalance = mode === 'buy' && hasAmount && amountCents > creditsCents;
   const overOwned = mode === 'sell' && hasAmount && amountCents > marketValueCents;
-  const canSubmit = hasAmount && !overBalance && !belowMinimum && !halted && (mode === 'buy' || ownedShares > 0);
+  const canSubmit = hasAmount && !overBalance && !belowMinimum && !halted && !(delisted && mode === 'buy') && (mode === 'buy' || ownedShares > 0);
 
   function resetAfterAction() {
     setConfirming(false);
@@ -207,6 +210,12 @@ export default function TradePanel({
         <span>Sell 100 Credits: <span className="num font-semibold" style={{ color: 'var(--text)' }}>{formatCents(bid100)}</span>/share</span>
       </div>
 
+      {delisted && (
+        <div role="status" className="text-[13px] rounded-xl border px-3.5 py-3" style={{ borderColor: 'var(--border)', color: 'var(--text)' }}>
+          {artistName} is no longer listed on NEXT, so nobody can buy in. You can still sell what you hold, at the market maker&apos;s price.
+        </div>
+      )}
+
       {halted && (
         <div role="status" className="text-[13px] rounded-xl border px-3.5 py-3" style={{ borderColor: 'var(--down)', color: 'var(--text)' }}>
           Trading in {artistName} is paused while the market is checked. Your Credits and shares are safe.
@@ -238,9 +247,10 @@ export default function TradePanel({
         <button
           type="button"
           aria-pressed={mode === 'buy'}
-          className="flex-1 text-center py-2.5 rounded-[10px] text-[13.5px] font-bold"
+          className="flex-1 text-center py-2.5 rounded-[10px] text-[13.5px] font-bold disabled:opacity-40"
           style={mode === 'buy' ? { background: 'var(--ember)', color: 'var(--on-ember)' } : { border: '1px solid var(--border-soft)', color: 'var(--text-muted)' }}
           onClick={() => { setMode('buy'); setSellAllIntent(false); resetAfterAction(); }}
+          disabled={delisted}
         >
           Buy
         </button>
