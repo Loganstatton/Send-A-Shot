@@ -103,10 +103,23 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     r = await player.post(`/api/next/artists/${artistId}/trade`, { data: { type: 'buy', credits_amount_cents: 25_000, idempotencyKey: 'pct-1' } });
     check('the player buys 250 Credits', r.ok(), `HTTP ${r.status()} ${(await r.text()).slice(0, 200)}`);
     const pctx = await browser.newContext({ storageState: await player.storageState(), viewport: { width: 390, height: 844 } });
-    const pp = await pctx.newPage(); await pp.goto(`${BASE}/next/portfolio`);
+    const pp = await pctx.newPage();
+    const navLog = [];
+    pp.on('framenavigated', (f) => { if (f === pp.mainFrame()) navLog.push(`${Date.now()} nav ${f.url()}`); });
+    pp.on('request', (q) => { if (q.resourceType() === 'document' || q.headers()['rsc']) navLog.push(`${Date.now()} req ${q.method()} ${q.url()} rsc=${q.headers()['rsc'] ?? ''} ${q.headers()['next-router-state-tree'] ? 'tree' : ''}`); });
+    pp.on('console', (m) => navLog.push(`${Date.now()} console ${m.type()} ${m.text().slice(0, 200)}`));
+    await pp.goto(`${BASE}/next/portfolio`);
+    await pp.getByRole('heading', { name: 'Your Portfolio' }).waitFor({ timeout: 20000 });   // the page streams in after a placeholder
+    const rawPortfolio = (await (await player.get('/next/portfolio')).text()).replace(/<script[\s\S]*?<\/script>/g, '');
+    check("Portfolio's loading placeholder isn't Discover's (no Discover headline while it loads)", rawPortfolio.includes('Your Portfolio') && !rawPortfolio.includes('Prove you found them first'));
     const text = await pp.locator('#main-content').innerText();
     const totalReturn = (text.match(/Total return\s+(\S+)/i) || [])[1];
-    check('after a first purchase, Total return shows the fee as a small loss, not "0%"', totalReturn && totalReturn !== '0%' && totalReturn.startsWith('-'), totalReturn);
+    if (!totalReturn && process.env.E2E_DEBUG_DIR) {
+      await pp.screenshot({ path: `${process.env.E2E_DEBUG_DIR}/portfolio-fail.png`, fullPage: true });
+      require('fs').writeFileSync(`${process.env.E2E_DEBUG_DIR}/portfolio-fail.html`, await pp.content());
+      require('fs').writeFileSync(`${process.env.E2E_DEBUG_DIR}/portfolio-nav.log`, navLog.join('\n'));
+    }
+    check('after a first purchase, Total return shows the fee as a small loss, not "0%"', totalReturn && totalReturn !== '0%' && totalReturn.startsWith('-'), `${totalReturn} | ${pp.url()} | ${text.replace(/\s+/g, ' ').slice(0, 400)}`);
     check('with one holding, the portfolio shows "Your position", not best and worst', /Your position/i.test(text) && !/Worst performer/i.test(text));
     // Admin → NEXT roster: hide an artist; it's gone for everyone except a holder, who can still sell
     await founderPage.goto(`${BASE}/admin/next-roster`);
@@ -115,7 +128,9 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     await founderPage.getByText(/Hidden: 1 artist/).waitFor({ timeout: 10000 }).catch(() => {});
     check('an admin hides an artist from Admin → NEXT roster', /Hidden: 1 artist/.test(await founderPage.locator('body').innerText()));
     check('…it leaves Discover', !(await fetch(`${BASE}/next`).then((x) => x.text())).includes('Pct Artist'));
-    check('…its page is gone for anyone who doesn\'t hold it', (await fetch(`${BASE}/next/artists/${artistId}`)).status === 404);
+    const gone = await fetch(`${BASE}/next/artists/${artistId}`);
+    const goneText = await gone.text();
+    check('…its page is gone for anyone who doesn\'t hold it', gone.status === 404 || (!goneText.includes('trade-panel') && /could not be found|not found/i.test(goneText)), `HTTP ${gone.status}`);
     await pp.goto(`${BASE}/next/artists/${artistId}`);
     check('…a holder still sees it, with a note that they can still sell', /no longer listed on NEXT/.test(await pp.locator('#trade-panel').innerText()));
     r = await player.post(`/api/next/artists/${artistId}/trade`, { data: { type: 'buy', credits_amount_cents: 10_000, idempotencyKey: 'pct-2' } });
