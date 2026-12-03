@@ -3,6 +3,7 @@ import { getInternalUser } from '@/lib/auth';
 import { approveDiscoveryCandidate, setDiscoveryCandidateStatus, updateArtist } from '@/lib/db';
 import { ArtistInput } from '@/lib/types';
 import { getTopSongForArtist } from '@/lib/deezer';
+import { parseRatings } from '@/lib/draft-score';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,14 +15,19 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
   const id = Number(params.id);
   if (!Number.isInteger(id)) return NextResponse.json({ error: 'invalid id' }, { status: 400 });
 
-  const body = (await req.json()) as { action?: 'watch' | 'pass' | 'approve' };
+  const body = (await req.json()) as { action?: 'watch' | 'pass' | 'approve'; ratings?: unknown; listened?: boolean };
   if (body.action === 'watch' || body.action === 'pass') {
     const updated = await setDiscoveryCandidateStatus(id, body.action === 'watch' ? 'watching' : 'passed', user);
     if (!updated) return NextResponse.json({ error: 'candidate not found' }, { status: 404 });
     return NextResponse.json(updated);
   }
   if (body.action === 'approve') {
-    let artist = await approveDiscoveryCandidate(id, user);
+    // Approving puts the artist on NEXT with a NEXT Score players see, so it needs a person's eight ratings
+    // (pre-filled from the data draft) and their confirmation that they listened.
+    const ratings = parseRatings(body.ratings);
+    if (!ratings) return NextResponse.json({ error: 'Set all eight ratings (0–10) before approving.' }, { status: 400 });
+    if (body.listened !== true) return NextResponse.json({ error: 'Listen to the artist and confirm before approving.' }, { status: 400 });
+    let artist = await approveDiscoveryCandidate(id, user, ratings);
     if (!artist) return NextResponse.json({ error: 'candidate not found or already approved' }, { status: 404 });
 
     // Same best-effort, one-time Deezer top-song lookup as the manual Add

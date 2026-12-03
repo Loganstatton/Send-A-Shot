@@ -26,7 +26,7 @@ import {
   LogEntryInput, NextHolding, NextMarketRow, NextPricePoint, NextTransaction, NextTransactionType, PortfolioValue,
   PublicScoreChange, ReactionType, RevenueEntry, RevenueEntryInput, RevenueSource, Role, SCORE_WEIGHTS, ScoreChange, ScoreSnapshot, ScoutDiscoveryEntry,
   ScoutProfile, SuspiciousTradingFlag,
-  Stage, SyncFailure, SyncRun, SyncSourceKey, User, WatchlistEntry,
+  ScoreInputs, Stage, SyncFailure, SyncRun, SyncSourceKey, User, WatchlistEntry,
 } from './types';
 
 export type Actor = { id: number; name: string };
@@ -3484,7 +3484,9 @@ export async function searchNextArtists(query: string, limit = 8): Promise<{ id:
     .all(`%${term.replace(/[%_\\]/g, '\\$&')}%`, `${term}%`, limit) as { id: number; name: string; photo_url?: string; genre?: string }[];
 }
 
-export async function approveDiscoveryCandidate(id: number, actor: Actor): Promise<Artist | undefined> {
+// `ratings`: the reviewer's eight ratings from the approval form (they start from lib/draft-score.ts's data draft).
+// Without them every factor starts at a neutral 5, pending a Scout's rating.
+export async function approveDiscoveryCandidate(id: number, actor: Actor, ratings?: ScoreInputs): Promise<Artist | undefined> {
   const candidate = await getDiscoveryCandidate(id);
   if (!candidate || candidate.status === 'approved') return undefined;
 
@@ -3518,9 +3520,11 @@ export async function approveDiscoveryCandidate(id: number, actor: Actor): Promi
       content_consistency: 5,
       commercial_potential: 5,
       professionalism: 5,
+      ...(ratings ?? {}),
     },
     actor
   );
+  if (ratings) await addLogEntry(artist.id, { type: 'note', message: `Rated by ${actor.name} on approval, starting from the data draft (NEXT Score ${breakoutScore(ratings)}).` }, actor);
 
   await db.prepare('UPDATE discovery_candidates SET status = ?, reviewed_at = ?, reviewed_by = ?, artist_id = ? WHERE id = ?')
     .run('approved', new Date().toISOString(), actor.id, artist.id, id);

@@ -67,6 +67,12 @@ export default function HowItWorksPage() {
           eight categories; the Score is the weighted total. It is not calculated automatically from streaming or social
           data.
         </p>
+        <p className="m-0">
+          For a newly found artist, NEXT suggests a starting point from their public YouTube numbers (how far their
+          latest release travelled, likes and comments, views a day, audience size). A Scout listens to the artist,
+          sets all eight ratings, and only then puts them on NEXT. The music itself, their brand, consistency and
+          professionalism are always a Scout&apos;s own call.
+        </p>
         <div className="overflow-x-auto">
           <table className="w-full text-sm" style={{ borderCollapse: 'collapse' }}>
             <caption className="sr-only">Score categories and their weights</caption>
