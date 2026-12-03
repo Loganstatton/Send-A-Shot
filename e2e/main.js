@@ -52,7 +52,8 @@ async function stopServer() {
 
   const founder = await request.newContext({ baseURL: BASE });
   const fan = await request.newContext({ baseURL: BASE });
-  const signup = (ctx, name, email) => ctx.post('/api/auth/signup', { data: { name, email, password: 'correct-horse-9', tosAccepted: true, privacyAccepted: true } });
+  // Every new player chooses an account type first (lib/account-types.ts); these trade, so: Trader.
+  const signup = async (ctx, name, email) => { const r = await ctx.post('/api/auth/signup', { data: { name, email, password: 'correct-horse-9', tosAccepted: true, privacyAccepted: true } }); await ctx.post('/api/next/account-type', { data: { type: 'trader' } }); return r; };
 
   let r = await signup(founder, 'Founder', 'founder@example.com');
   check('founder signs up', r.status() === 201, `status ${r.status()}`);

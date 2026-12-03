@@ -26,7 +26,8 @@ export const userAccount = (id: number) => `user:${id}`;
 export const reserveAccount = (artistId: number) => `reserve:${artistId}`;
 
 export type LedgerKind =
-  | 'opening_balance' | 'opening_reserve' | 'signup_grant' | 'buy' | 'sell' | 'depth_topup' | 'account_deleted' | 'artist_deleted';
+  | 'opening_balance' | 'opening_reserve' | 'signup_grant' | 'buy' | 'sell' | 'depth_topup' | 'account_deleted' | 'artist_deleted'
+  | 'owner_adjustment';
 export type LedgerLeg = { account: string; amountCents: number; userId?: number | null; artistId?: number | null };
 
 // Writes one balanced entry. Must run inside the same db.transaction() as the balance changes it records.

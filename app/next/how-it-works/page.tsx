@@ -184,7 +184,7 @@ export default function HowItWorksPage() {
           many artists they&apos;ve backed. Players who haven&apos;t backed anyone aren&apos;t ranked.
         </p>
         <p className="m-0">
-          <strong style={{ color: 'var(--text)' }}>Talent Scouts</strong> ranks players by discovery reputation — skill at finding
+          <strong style={{ color: 'var(--text)' }}>Trendsetters</strong> ranks players by discovery reputation — skill at finding
           artists before other people do, separate from trading returns. Each artist you back earns credit only for the players
           who back that same artist <em>after</em> you, counting only players who have backed at least {QUALIFYING_MIN_BACKINGS}{' '}
           artists (so throwaway accounts can&apos;t inflate it). Credit grows with how many followed, but more slowly as the number
@@ -214,9 +214,24 @@ export default function HowItWorksPage() {
         </p>
       </Section>
 
+      <Section id="accounts" title="Traders, Artists and Scouts">
+        <p className="m-0">
+          Every account is one of three, chosen once when you join. <strong style={{ color: 'var(--text)' }}>Traders</strong> back
+          artists with Credits. <strong style={{ color: 'var(--text)' }}>Artists</strong> get their own profile, and{' '}
+          <strong style={{ color: 'var(--text)' }}>Scouts</strong> find and put forward new talent; both are checked by our team before
+          their profile goes live. Artists and Scouts never trade, so nobody can rate an artist — or be one — and profit from the
+          price. The choice can&apos;t be switched later; if an Artist or Scout application isn&apos;t approved, you can become a Trader instead.
+        </p>
+        <p className="m-0 mt-3">
+          Approved Artists and Scouts post on their profile. Anyone with an account can follow them, like their posts and comment;
+          you&apos;ll get a notification when someone you follow posts. Anything three people report is hidden until our team reviews it.
+        </p>
+      </Section>
+
       <Section id="fair" title="Fair play">
         <ul className="m-0 pl-5 flex flex-col gap-1">
-          <li>One account per person. Signing up again with an email alias (like name+1@…) is blocked.</li>
+          <li>One account per person. Signing up again with an email alias (like name+1@…) is blocked, and only a few accounts can be created from one network a day.</li>
+          <li>Artist and Scout accounts can&apos;t trade, and neither can NEXT staff, who see artists before they&apos;re listed.</li>
           <li>A repeated or double-clicked trade is only ever carried out once, and you can make at most {TRADE_RATE_LIMIT_PER_MINUTE} trades a minute.</li>
           <li>Patterns that look like manipulation — rapid back-and-forth trading, or accounts that consistently trade the same artists together — are flagged for a person at NEXT to review.</li>
           <li>Artists can&apos;t pay for a higher Score or a better position on NEXT.</li>

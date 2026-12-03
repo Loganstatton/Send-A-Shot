@@ -11,6 +11,7 @@ import {
   FEES as LEDGER_FEES, ISSUANCE, RETIRED, checkCurveState, haltArtistTrading, postLedgerEntry, reserveAccount, userAccount,
 } from './market-ledger';
 import { recordMarketEvent } from './market-events';
+import { tradeBlockedReason } from './trade-eligibility';
 import { EARLY_DISCOVERY_RANK_THRESHOLD, scoutScore } from './scout-score';
 import { getScoutBadges } from './scout-badges';
 import {
@@ -456,7 +457,8 @@ export async function getDueFollowUps(): Promise<DueFollowUp[]> {
 const USER_COLUMNS =
   'id, created_at, name, email, role, next_credits_cents, next_onboarded_at, avatar_url, email_verified_at, tos_accepted_at, privacy_accepted_at, ' +
   'show_positions_publicly, notify_watchlist_moves, notify_new_artists, notify_founding_believer, notify_portfolio_milestones, ' +
-  'notify_leaderboard_rank, email_notifications_enabled, notifications_emailed_through, last_login_at, session_version, notify_social, notify_challenges';
+  'notify_leaderboard_rank, email_notifications_enabled, notifications_emailed_through, last_login_at, session_version, notify_social, notify_challenges, ' +
+  'account_type, account_status';
 
 const BOOLEAN_USER_COLUMNS = [
   'show_positions_publicly', 'notify_watchlist_moves', 'notify_new_artists', 'notify_founding_believer',
@@ -479,14 +481,19 @@ function normalizeUser<T extends Record<(typeof BOOLEAN_USER_COLUMNS)[number], u
 // record of "the terms shown at signup time were accepted," not a
 // re-checkable settings toggle.
 // The starting Credits are issued through the ledger in the same transaction (lib/market-ledger.ts).
-export async function createUser(input: { name: string; email: string; password_hash: string }): Promise<User> {
+//
+// accountType: signup leaves it unset (null) so the player chooses Trader, Artist or Scout at onboarding (see
+// lib/account-types.ts). Accounts made any other way (tests, scripts) are Traders unless told otherwise.
+export async function createUser(input: { name: string; email: string; password_hash: string; accountType?: 'trader' | null }): Promise<User> {
   const now = new Date().toISOString();
+  const accountType = input.accountType === undefined ? 'trader' : input.accountType;
   const id = await db.transaction(async () => {
     const info = await db
       .prepare(
-        "INSERT INTO users (created_at, name, email, password_hash, role, tos_accepted_at, privacy_accepted_at, next_credits_cents) VALUES (?, ?, ?, ?, 'public', ?, ?, ?)"
+        "INSERT INTO users (created_at, name, email, password_hash, role, tos_accepted_at, privacy_accepted_at, next_credits_cents, account_type, account_status, account_type_set_at) VALUES (?, ?, ?, ?, 'public', ?, ?, ?, ?, ?, ?)"
       )
-      .run(now, input.name, input.email.toLowerCase(), input.password_hash, now, now, NEXT_STARTING_CREDITS_CENTS);
+      .run(now, input.name, input.email.toLowerCase(), input.password_hash, now, now, NEXT_STARTING_CREDITS_CENTS,
+        accountType, accountType ? 'approved' : null, accountType ? now : null);
     const userId = info.lastInsertRowid as number;
     await postLedgerEntry('signup_grant', [
       { account: ISSUANCE, amountCents: -NEXT_STARTING_CREDITS_CENTS, userId },
@@ -1543,6 +1550,9 @@ export async function executeTrade(
         // A 'passed' artist is off the public market (see getNextMarket).
         // Anyone still holding it can always sell out; nobody can buy in.
         if (artist.stage === 'passed') return { ok: false, error: 'this artist is no longer listed on NEXT' };
+        // Artists and Scouts never trade, and nobody buys before choosing an account type (lib/account-types.ts).
+        const blocked = tradeBlockedReason(user);
+        if (blocked) return { ok: false, error: blocked };
         if (amountCents < limits.minBuyCents) return { ok: false, error: `the smallest purchase is ${formatCreditsShort(limits.minBuyCents)}` };
         if (amountCents > user.next_credits_cents) {
           return { ok: false, error: 'not enough NEXT Credits' };
@@ -2086,7 +2096,8 @@ type ScoutStanding = {
 // (getPortfolioValue, getArtistsBackedCount, getEarlyDiscoveriesCount,
 // getApprovedDiscoveriesCount, getPortfolioValueHistory) computes it.
 async function getScoutStandings(): Promise<ScoutStanding[]> {
-  const users = await getAllUsers();
+  // Artists and Scouts never trade (lib/account-types.ts), so they aren't ranked against Traders.
+  const users = (await getAllUsers()).filter((u) => u.account_type !== 'artist' && u.account_type !== 'scout');
 
   const holdingRows = (await db
     .prepare(`
@@ -2328,7 +2339,7 @@ export async function getScoutProfile(userId: number): Promise<ScoutProfile | un
   const user = await getUserById(userId);
   if (!user) return undefined;
   const leaderboard = await getScoutLeaderboard();
-  const entry = leaderboard.find((e) => e.user.id === userId)!;
+  const entry = leaderboard.find((e) => e.user.id === userId);   // absent for Artist and Scout accounts
   const portfolio = await getPortfolioValue(userId);
   const earlyDiscoveriesCount = await getEarlyDiscoveriesCount(userId);
   const approvedDiscoveriesCount = await getApprovedDiscoveriesCount(userId);
@@ -2355,9 +2366,11 @@ export async function getScoutProfile(userId: number): Promise<ScoutProfile | un
     user: { id: user.id, name: user.name, avatar_url: user.avatar_url },
     portfolio,
     scoutScoreValue: scoutScore({ totalReturnPct: portfolio.totalReturnPct, earlyDiscoveriesCount, approvedDiscoveriesCount, breakoutDiscoveriesCount }),
-    rank: entry.rank,
+    rank: entry?.rank ?? null,
     totalScouts: leaderboard.length,
-    artistsBackedCount: entry.artistsBackedCount,
+    artistsBackedCount: entry?.artistsBackedCount ?? 0,
+    accountType: user.account_type ?? null,
+    accountStatus: user.account_status ?? null,
     earlyDiscoveriesCount,
     favoriteGenres: await getFavoriteGenres(userId),
     showPositionsPublicly: user.show_positions_publicly,

@@ -218,7 +218,14 @@ export type User = {
   last_login_at?: string;
   // Bumped to end every existing session — see lib/auth.ts.
   session_version?: number;
+  // Trader, Artist or Scout (lib/account-types.ts); null until the player chooses at onboarding.
+  account_type?: AccountType | null;
+  account_status?: AccountStatus | null;
 };
+
+export type AccountType = 'trader' | 'artist' | 'scout';
+export type AccountStatus = 'approved' | 'pending' | 'rejected';
+export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = { trader: 'Trader', artist: 'Artist', scout: 'Scout' };
 
 export type LogType = 'note' | 'outreach' | 'response' | 'meeting' | 'status_change' | 'claim';
 
@@ -734,8 +741,10 @@ export type ScoutProfile = {
   user: PublicScout;
   portfolio: PortfolioValue;
   scoutScoreValue: number;
-  rank: number;
+  rank: number | null;          // null for Artist and Scout accounts, which aren't ranked
   totalScouts: number;
+  accountType: AccountType | null;
+  accountStatus: AccountStatus | null;
   artistsBackedCount: number;
   earlyDiscoveriesCount: number;
   favoriteGenres: FavoriteGenre[];

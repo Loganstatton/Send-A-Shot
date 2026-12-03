@@ -89,8 +89,8 @@ export default function NotificationList({ notifications }: { notifications: Not
                 <span className="text-[11px]" style={{ color: 'var(--text-faint)' }}><TimeAgo iso={n.occurredAt} /></span>
               </div>
               <p className="m-0 text-sm" style={{ color: n.read ? 'var(--text-muted)' : 'var(--text)' }}>
-                {n.artistId ? (
-                  <Link href={`/next/artists/${n.artistId}`} className="hover:underline">{n.message}</Link>
+                {n.artistId || n.href ? (
+                  <Link href={n.href ?? `/next/artists/${n.artistId}`} className="hover:underline">{n.message}</Link>
                 ) : (
                   n.message
                 )}

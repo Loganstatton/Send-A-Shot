@@ -15,6 +15,7 @@ import { formatCents, formatPct, pctTone, toneColor } from '@/lib/format';
 import SpotifyPreview from '@/components/SpotifyPreview';
 import PriceChart from '@/components/PriceChart';
 import TradePanel from '@/components/TradePanel';
+import { tradeBlockedReason } from '@/lib/trade-eligibility';
 import VideoBanner from '@/components/next/VideoBanner';
 import WatchButton from '@/components/next/WatchButton';
 import InfoTip from '@/components/next/InfoTip';
@@ -82,6 +83,7 @@ export default async function NextArtistPage(
   const rawArtist = (await getArtist(id))!;
   const sentiment = marketSentiment(score, priceCents, rawArtist.next_listing_rule);
   const holding = user ? await getHolding(user.id, id) : undefined;
+  const tradeBlocked = user ? tradeBlockedReason(user) : null;
   // Taken off NEXT (stage 'passed': an opt-out, or hidden from the roster by an admin): the page is gone, except
   // for a player who still holds shares, who keeps it to sell out. Buying is refused either way (executeTrade).
   const delisted = rawArtist.stage === 'passed';
@@ -106,8 +108,12 @@ export default async function NextArtistPage(
   const tape = await getTradeTape(id, 12);
   const pulse = await getMarketPulse(id);
   const pollMs = Number(process.env.NEXT_MARKET_POLL_MS) || 7000;
+  // Only an Artist account (or staff) is offered "claim this profile" — see the claim route.
+  const canClaim = !!user && (user.account_type === 'artist' || user.role === 'internal' || user.role === 'admin');
   const claimState =
     !user
+      ? null
+      : !canClaim && rawArtist.claimed_by_user_id !== user.id
       ? null
       : rawArtist.claimed_by_user_id == null
       ? ((await getPendingClaimForUserAndArtist(user.id, id)) ? 'pending' as const : 'unclaimed' as const)
@@ -229,7 +235,7 @@ export default async function NextArtistPage(
 
       {claimState ? (
         <ClaimArtistPanel artistId={id} artistName={artist.name} initialState={claimState} />
-      ) : rawArtist.claimed_by_user_id == null ? (
+      ) : rawArtist.claimed_by_user_id == null && !user ? (
         <p className="m-0 text-[13px]" style={{ color: 'var(--text-faint)' }}>
           Are you {artist.name}?{' '}
           <Link href={`/signup?next=${encodeURIComponent(`/next/artists/${id}`)}`} className="underline">Sign up to claim this profile</Link>{' '}
@@ -382,6 +388,11 @@ export default async function NextArtistPage(
 
         {!user ? (
           <GuestBackPanel artistId={id} artistName={artist.name} priceCents={priceCents} />
+        ) : tradeBlocked && !(holding && holding.shares > 0) ? (
+          <section id="trade-panel" className="next-card p-6 flex flex-col gap-2 self-start" data-testid="no-trade-panel">
+            <h2 className="font-display font-bold text-[18px] m-0">{tradeBlocked.startsWith('Choose') ? 'Choose your account type' : 'Your account doesn’t trade'}</h2>
+            <p className="text-sm m-0" style={{ color: 'var(--text-muted)' }}>{tradeBlocked}</p>
+          </section>
         ) : (
         <TradePanel
           artistId={id}
@@ -397,6 +408,7 @@ export default async function NextArtistPage(
           reserveCents={rawArtist.next_reserve_cents}
           halted={Boolean(rawArtist.next_trading_halted_at)}
           delisted={delisted}
+          sellOnlyNote={tradeBlocked ?? undefined}
         />
         )}
       </div>
@@ -432,7 +444,7 @@ export default async function NextArtistPage(
         </div>
       </details>
 
-      <MobileTradeBar artistName={artist.name} priceCents={priceCents} changePct={todayChangePct} />
+      {!(user && tradeBlocked && !(holding && holding.shares > 0)) && <MobileTradeBar artistName={artist.name} priceCents={priceCents} changePct={todayChangePct} />}
     </div>
   );
 }

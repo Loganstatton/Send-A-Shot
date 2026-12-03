@@ -72,7 +72,7 @@ export default async function LeaderboardPage(
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-2.5 flex-wrap">
           <Link href="/next/leaderboard" className={pillClass(!activeGenre && !otherBoard)}>Top Traders</Link>
-          <Link href="/next/leaderboard?board=talent" className={pillClass(activeTalent)}>Talent Scouts</Link>
+          <Link href="/next/leaderboard?board=talent" className={pillClass(activeTalent)}>Trendsetters</Link>
           <Link href="/next/leaderboard?board=discoverers" className={pillClass(activeDiscoverers)}>Top Discoverers</Link>
           <Link href="/next/leaderboard?board=challenges" className={pillClass(activeChallenges)}>Challenges</Link>
           {genres.map((g) => (
@@ -94,7 +94,7 @@ export default async function LeaderboardPage(
 
       {topScouts && (
         <div className="flex flex-col gap-2.5">
-          {topScouts.length === 0 && <p className="text-center py-10 m-0" style={{ color: 'var(--text-muted)' }}>No Scouts yet — back an artist to claim the top spot.</p>}
+          {topScouts.length === 0 && <p className="text-center py-10 m-0" style={{ color: 'var(--text-muted)' }}>No Traders yet — back an artist to claim the top spot.</p>}
           {topScouts.map((entry) => {
             return (
               <Link key={entry.user.id} href={`/next/profile/${entry.user.id}`} className="next-card next-card-hover flex items-center gap-3 px-5 py-4">

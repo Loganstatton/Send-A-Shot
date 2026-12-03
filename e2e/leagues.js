@@ -15,7 +15,8 @@ const SHOTS = require('path').join(__dirname, 'screenshots');
 require('fs').mkdirSync(SHOTS, { recursive: true });
 const results = [];
 const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
-const signup = (ctx, name, email) => ctx.post('/api/auth/signup', { data: { name, email, password: 'league-pass-123', tosAccepted: true, privacyAccepted: true } });
+// Every new player chooses an account type first (lib/account-types.ts); these trade, so: Trader.
+const signup = async (ctx, name, email) => { const r = await ctx.post('/api/auth/signup', { data: { name, email, password: 'league-pass-123', tosAccepted: true, privacyAccepted: true } }); await ctx.post('/api/next/account-type', { data: { type: 'trader' } }); return r; };
 
 (async () => {
   const server = spawn('npx', ['next', 'start', '-p', String(PORT)], {
@@ -75,6 +76,7 @@ const signup = (ctx, name, email) => ctx.post('/api/auth/signup', { data: { name
     await gp.getByRole('button', { name: /sign up|create account/i }).click();
     await gp.waitForURL(/\/next\/leagues\/join\//, { timeout: 15000 }).catch(() => {});
     check('after signing up the guest lands back on the invite', gp.url().includes(`/next/leagues/join/${code}`), gp.url());
+    await guestCtx.request.post('/api/next/account-type', { data: { type: 'trader' } });
     await guestCtx.request.post('/api/next/onboarding/complete');
     await gp.reload({ waitUntil: 'networkidle' });
     await gp.getByRole('button', { name: 'Join Group Chat Diggers' }).click();

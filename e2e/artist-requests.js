@@ -16,6 +16,7 @@ const results = []; const check = (n, c, d = '') => { results.push(!!c); console
     const mk = async (name, email, vp = { width: 1280, height: 900 }) => {
       const ctx = await browser.newContext({ baseURL: BASE, viewport: vp });
       await ctx.request.post('/api/auth/signup', { data: { name, email, password: 'areq-pass-1234', tosAccepted: true, privacyAccepted: true } });
+      await ctx.request.post('/api/next/account-type', { data: { type: 'trader' } });
       await ctx.request.post('/api/next/onboarding/complete');
       const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       return { ctx, page };

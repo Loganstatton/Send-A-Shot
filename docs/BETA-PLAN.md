@@ -48,6 +48,19 @@ Suggested invite message:
   Admin → Sync health (daily jobs), plus UptimeRobot alerts.
 - **Metrics** (Scout → Metrics): signups by source, daily/weekly active
   players, challenge participation, "understood the game" rate.
+- **Account types:** every new player picks Trader, Artist or Scout once
+  (locked). Review Artist and Scout applications in **Admin → Applications**
+  — they can browse but never trade. Fix a wrong type in Admin → Users →
+  Account type (logged). Approved Artists and Scouts post on their profile;
+  reported posts and comments are in **Admin → Feed reports** (three reports
+  hide one automatically).
+- **Staff don't trade:** internal and admin accounts can't buy (they see
+  artists before they're listed); only the owner (the email in
+  `ADMIN_EMAILS`) can. The owner can set any player's Credits in Admin →
+  Users → Credits → Edit; it needs a reason and is in the audit log, and
+  goes through the ledger so reconciliation still balances.
+- **Abuse limits:** 3 new accounts per network address a day; new accounts
+  can buy up to 2,500 Credits of one artist a day for 3 days.
 
 ## What we're trying to learn (exit criteria)
 

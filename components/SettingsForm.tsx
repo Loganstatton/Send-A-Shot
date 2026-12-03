@@ -214,7 +214,7 @@ export default function SettingsForm({ user, genreOptions, genrePrefs, mutedArti
             className="mt-0.5"
           />
           <span>
-            Show my current NEXT positions on my public Scout Profile
+            Show my current NEXT positions on my public profile
             <span className="block text-xs text-neutral-400 mt-0.5">
               Off by default. Your rank, return %, and Founding Believer history are always visible to other
               Scouts — this only controls whether your live holdings (shares, value, P&amp;L per artist) are too.

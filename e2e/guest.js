@@ -40,6 +40,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
   // Admin adds artists.
   const founder = await request.newContext({ baseURL: BASE });
   await founder.post('/api/auth/signup', { data: { name: 'Founder', email: 'founder@example.com', password: 'founder-pass-123', tosAccepted: true, privacyAccepted: true } });
+  await founder.post('/api/next/account-type', { data: { type: 'trader' } });
   const ids = [];
   for (const [name, genre, r] of [['Nova Reyes', 'Pop', 8], ['Kairo Blue', 'Hip-Hop/Rap', 6], ['The Lanterns', 'Rock/Alternative', 7]]) {
     const res = await founder.post('/api/artists', { data: { name, genre, location: 'Austin, TX', bio: `${name} makes music.`, music_talent: r, growth_velocity: r, engagement_quality: r, original_song_response: r, brand_personality: r, content_consistency: r, commercial_potential: r, professionalism: r } });
@@ -80,6 +81,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
   await page.getByRole('button', { name: 'Sign up' }).click();
   await page.waitForURL(`${BASE}/next/artists/${ids[0]}`, { timeout: 15000 }).catch(() => {});
   check('after signing up the visitor lands back on the artist they were looking at', page.url() === `${BASE}/next/artists/${ids[0]}`, page.url());
+  await page.request.post(`${BASE}/api/next/account-type`, { data: { type: 'trader' } });
 
   // Back the artist via the API with the browser's session.
   const fanApi = await request.newContext({ baseURL: BASE, storageState: await guestCtx.storageState() });

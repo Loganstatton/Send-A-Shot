@@ -14,10 +14,13 @@ export default function NextHeader({
   user,
   unreadNotifications = 0,
   hasClaimedArtist = false,
+  canTrade = false,
 }: {
   user: User | null;
   unreadNotifications?: number;
   hasClaimedArtist?: boolean;
+  // Whether this player can trade (lib/trade-eligibility.ts, worked out on the server): only they see a balance.
+  canTrade?: boolean;
 }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -77,10 +80,13 @@ export default function NextHeader({
               Switch to Scout →
             </Link>
           )}
-          <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 rounded-full bg-[var(--surface)] border border-[var(--border-soft)]">
-            <span className="hidden sm:inline font-mono text-xs text-[var(--text-faint)]">Credits</span>
-            <span className="num text-xs font-semibold">{formatCents(user.next_credits_cents)}</span>
-          </div>
+          {/* Artist and Scout accounts don't trade (lib/account-types.ts), so a balance would only confuse. */}
+          {canTrade && (
+            <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 rounded-full bg-[var(--surface)] border border-[var(--border-soft)]">
+              <span className="hidden sm:inline font-mono text-xs text-[var(--text-faint)]">Credits</span>
+              <span className="num text-xs font-semibold">{formatCents(user.next_credits_cents)}</span>
+            </div>
+          )}
           <Link
             href="/next/notifications"
             aria-label={unreadNotifications > 0 ? `${unreadNotifications} unread notifications` : 'Notifications'}

@@ -24,6 +24,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     for (let i = 0; i < 60; i++) { try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch {} await new Promise((r) => setTimeout(r, 500)); }
     const founder = await request.newContext({ baseURL: BASE });
     let r = await founder.post('/api/auth/signup', { data: { name: 'Founder', email: 'founder@example.com', password: 'beta-ready-9', tosAccepted: true, privacyAccepted: true, inviteCode: 'FOUNDER-E2E' } });
+    await founder.post('/api/next/account-type', { data: { type: 'trader' } });
     check('the founder signs up with the shared code', r.status() === 201);
     const code = (await (await founder.post('/api/admin/invites', { data: { count: 1, label: 'e2e' } })).json()).codes[0];
 
@@ -98,6 +99,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     const player = await request.newContext({ baseURL: BASE });
     r = await player.post('/api/auth/login', { data: { email: 'pat@example.com', password: 'second-pass-456' } });
     check('the player logs in with the new password', r.ok(), `HTTP ${r.status()}`);
+    await player.post('/api/next/account-type', { data: { type: 'trader' } });   // they signed up through the page and haven't chosen yet
     r = await founder.post('/api/artists', { data: { name: 'Pct Artist', genre: 'Pop', music_talent: 7, growth_velocity: 7, engagement_quality: 7,
       original_song_response: 7, brand_personality: 7, content_consistency: 7, commercial_potential: 7, professionalism: 7 } });
     const artistId = (await r.json()).id;

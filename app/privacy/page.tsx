@@ -18,6 +18,7 @@ export default function PrivacyPage() {
         <p>We record usage events (for example, which pages were opened) to understand what people use and improve NEXT. When you sign up we note which part of NEXT you signed up from (for example, a league invite) — not who shared it with you.</p>
         <p>To protect accounts from password guessing, we keep a short-lived record of login attempts. The email address and network address in it are stored only as one-way hashes and deleted after about a day.</p>
         <p>We keep a record of each email we send you (the kind of email, its subject, and whether it was delivered) for up to 90 days, so we can tell when account emails fail. If you joined with an invite code, we record which invite you used. If you answer the optional NEXT Pro survey, we store your answers with your account.</p>
+        <p>If you apply for an Artist or Scout account, we store what you send us (for example your artist name, links, bio, genres and the artists you pick) and our decision. The note on how to verify you is seen only by our team; the rest is shown on your public profile once you&apos;re approved. We also keep a one-way hash of the network address each account was created from, for about a day, to limit how many accounts can be made at once.</p>
       </section>
 
       <section className="space-y-2">
@@ -37,7 +38,7 @@ export default function PrivacyPage() {
 
       <section className="space-y-2">
         <h2 className="font-semibold text-neutral-100">What's public</h2>
-        <p>Your display name, your public profile (Founding Believer records, track record, discovery reputation, Leaderboard standing) and the proof pages you share are visible to anyone, including people who aren&apos;t signed in. Your positions are shown only if you turn that on in Settings. League standings are visible only to that league&apos;s members. Your email address is never shown publicly.</p>
+        <p>Your display name, your public profile (Founding Believer records, track record, discovery reputation, Leaderboard standing) and the proof pages you share are visible to anyone, including people who aren&apos;t signed in. Your positions are shown only if you turn that on in Settings. League standings are visible only to that league&apos;s members. Posts on an Artist or Scout profile, the comments you leave on them, and follower counts are public too; which posts you like and whom you follow are not listed anywhere. Your email address is never shown publicly.</p>
       </section>
 
       <section className="space-y-2">

@@ -37,6 +37,7 @@ const FAR_AWAY = { timezoneId: 'Pacific/Auckland', locale: 'de-DE' };
 async function signup(browser, name, email, extra = {}) {
   const ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1280, height: 900 }, ...extra });
   await ctx.request.post('/api/auth/signup', { data: { name, email, password: 'dead-ends-123', tosAccepted: true, privacyAccepted: true } });
+  await ctx.request.post('/api/next/account-type', { data: { type: 'trader' } });
   await ctx.request.post('/api/next/onboarding/complete');
   return ctx;
 }

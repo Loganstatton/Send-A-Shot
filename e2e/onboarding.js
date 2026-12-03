@@ -23,6 +23,12 @@ async function signupInBrowser(page, name, email) {
   await page.getByRole('button', { name: /sign up|create account/i }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/signup'), { timeout: 15000 });
   if (!page.url().endsWith('/next')) await page.goto(BASE + '/next', { waitUntil: 'networkidle' });
+  // First the one-time account type (e2e/account-types.js tests that screen itself); this suite is about Traders.
+  const chooser = page.getByTestId('account-type-chooser');
+  await chooser.waitFor();
+  await chooser.getByRole('button', { name: /^Trader/ }).click();
+  await chooser.getByRole('button', { name: 'Yes, I’m a Trader' }).click();
+  await page.getByRole('dialog', { name: /starting balance/ }).waitFor({ timeout: 15000 });
 }
 
 (async () => {
@@ -35,6 +41,7 @@ async function signupInBrowser(page, name, email) {
     for (let i = 0; i < 60; i++) { try { if ((await fetch(`${BASE}/api/health`)).ok) break; } catch {} await new Promise((r) => setTimeout(r, 500)); }
     const founder = await request.newContext({ baseURL: BASE });
     await founder.post('/api/auth/signup', { data: { name: 'Founder', email: 'founder@example.com', password: 'founder-pass-123', tosAccepted: true, privacyAccepted: true } });
+    await founder.post('/api/next/account-type', { data: { type: 'trader' } });
     const seed = [['Nova Reyes', 'Pop'], ['Lumen', 'Pop/R&B'], ['Hollow Pines', 'Country'], ['Sable', 'Pop'], ['Grit Theory', 'Rock/Alternative'], ['Iron Vale', 'Rock/Alternative'], ['Ember Kid', 'Hip-Hop/Rap']];
     for (const [name, genre] of seed) {
       await founder.post('/api/artists', { data: { name, genre, bio: 'x', music_talent: 7, growth_velocity: 7, engagement_quality: 7, original_song_response: 7, brand_personality: 7, content_consistency: 7, commercial_potential: 7, professionalism: 7 } });

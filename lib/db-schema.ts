@@ -1015,4 +1015,88 @@ FROM hidden;
     id: '019_artist_score_source',
     sql: `ALTER TABLE artists ADD COLUMN IF NOT EXISTS score_source TEXT COLLATE "C";`,
   },
+  {
+    // Account types (lib/account-types.ts). Every player is exactly one of: a Trader (backs artists with
+    // Credits), an Artist (their own profile; can't trade) or a Scout (finds and rates artists; can't trade).
+    // Chosen once at onboarding and then locked — only an admin can change it, and that is logged. Artist and
+    // Scout need approval; their application is kept in account_applications. Everyone who signed up before
+    // this existed was a Trader, so they stay one. Staff (internal/admin) are unaffected either way.
+    id: '020_account_types',
+    sql: `
+ALTER TABLE users ADD COLUMN IF NOT EXISTS account_type TEXT COLLATE "C";
+ALTER TABLE users ADD COLUMN IF NOT EXISTS account_status TEXT COLLATE "C";
+ALTER TABLE users ADD COLUMN IF NOT EXISTS account_type_set_at TEXT COLLATE "C";
+UPDATE users SET account_type = 'trader', account_status = 'approved', account_type_set_at = created_at WHERE account_type IS NULL;
+CREATE TABLE IF NOT EXISTS account_applications (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT COLLATE "C" NOT NULL,
+  status TEXT COLLATE "C" NOT NULL,
+  answers_json TEXT NOT NULL,
+  artist_id BIGINT REFERENCES artists(id) ON DELETE SET NULL,
+  created_at TEXT COLLATE "C" NOT NULL,
+  reviewed_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at TEXT COLLATE "C",
+  review_note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_account_applications_status ON account_applications (status, created_at);
+CREATE INDEX IF NOT EXISTS idx_account_applications_user ON account_applications (user_id, created_at);
+`,
+  },
+  {
+    // Artist and Scout profiles (lib/profile-social.ts): their own posts, which anyone signed in can like and
+    // comment on; follows; and reports. Nothing is ever hard-deleted by moderation (hidden_at), so a report
+    // always points at something real.
+    id: '021_profile_social',
+    sql: `
+CREATE TABLE IF NOT EXISTS profile_posts (
+  id BIGSERIAL PRIMARY KEY,
+  author_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  link_url TEXT,
+  created_at TEXT COLLATE "C" NOT NULL,
+  deleted_at TEXT COLLATE "C",
+  hidden_at TEXT COLLATE "C",
+  hidden_by BIGINT REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_profile_posts_author ON profile_posts (author_id, created_at);
+CREATE TABLE IF NOT EXISTS profile_post_comments (
+  id BIGSERIAL PRIMARY KEY,
+  post_id BIGINT NOT NULL REFERENCES profile_posts(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at TEXT COLLATE "C" NOT NULL,
+  deleted_at TEXT COLLATE "C",
+  hidden_at TEXT COLLATE "C",
+  hidden_by BIGINT REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_profile_post_comments_post ON profile_post_comments (post_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_profile_post_comments_user ON profile_post_comments (user_id, created_at);
+CREATE TABLE IF NOT EXISTS profile_post_likes (
+  id BIGSERIAL PRIMARY KEY,
+  post_id BIGINT NOT NULL REFERENCES profile_posts(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT COLLATE "C" NOT NULL,
+  UNIQUE (post_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS profile_follows (
+  id BIGSERIAL PRIMARY KEY,
+  follower_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  followee_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT COLLATE "C" NOT NULL,
+  UNIQUE (follower_id, followee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_profile_follows_followee ON profile_follows (followee_id, created_at);
+CREATE TABLE IF NOT EXISTS profile_reports (
+  id BIGSERIAL PRIMARY KEY,
+  target_kind TEXT COLLATE "C" NOT NULL,
+  target_id BIGINT NOT NULL,
+  reporter_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason TEXT,
+  created_at TEXT COLLATE "C" NOT NULL,
+  UNIQUE (target_kind, target_id, reporter_id)
+);
+CREATE INDEX IF NOT EXISTS idx_profile_reports_target ON profile_reports (target_kind, target_id);
+`,
+  },
 ];

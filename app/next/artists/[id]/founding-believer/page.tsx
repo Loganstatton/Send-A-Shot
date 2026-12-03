@@ -31,7 +31,7 @@ const GRAIN_OVERLAY = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 
 // A permanent, premium "you were early" receipt — never shown as a plain
-// list row like the trophy case on Scout Profile. This is the one page
+// list row like the trophy case on the profile page. This is the one page
 // meant to be screenshotted or downloaded as a card, so it gets its own
 // full-bleed treatment instead of reusing next-card's compact style.
 //
