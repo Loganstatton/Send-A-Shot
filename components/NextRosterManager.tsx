@@ -22,10 +22,11 @@ export default function NextRosterManager({ roster }: { roster: RosterRow[] }) {
     const body = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) { setMessage(body.error ?? 'Couldn’t reach YouTube. Try again later.'); return; }
-    setMessage(`Checked ${body.checked} artist${body.checked === 1 ? '' : 's'}${body.noChannel?.length ? `; no YouTube channel found for ${body.noChannel.join(', ')}` : ''}.`);
+    setMessage(`Checked ${body.checked} artist${body.checked === 1 ? '' : 's'}${body.aiFlagged?.length ? `; looks AI-generated: ${body.aiFlagged.join(', ')}` : ''}${body.noChannel?.length ? `; no YouTube channel found for ${body.noChannel.join(', ')}` : ''}.`);
     router.refresh();
   }
   const outsideUs = listed.filter((r) => r.country != null && !isUsOrUnknown(r.country));
+  const aiFlagged = listed.filter((r) => r.aiFlag);
 
   async function apply(rows: RosterRow[], makeListed: boolean) {
     if (rows.length === 0) return;
@@ -55,6 +56,7 @@ export default function NextRosterManager({ roster }: { roster: RosterRow[] }) {
                 <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} />
                 <span className="truncate">{r.name}</span>
                 <span className="text-xs shrink-0" style={{ color: 'var(--text-faint)' }}>{r.genre ?? ''}{r.holders > 0 ? ` · ${r.holders} holder${r.holders === 1 ? '' : 's'}` : ''}</span>
+                {r.aiFlag && <span data-testid={`ai-${r.id}`} title={r.aiFlag} className="text-xs shrink-0" style={{ color: 'var(--down)' }}>AI?</span>}
                 {r.country != null && (
                   <span data-testid={`country-${r.id}`} className="text-xs shrink-0 ml-auto" style={{ color: isUsOrUnknown(r.country) ? 'var(--text-faint)' : 'var(--down)' }}>{countryLabel(r.country)}</span>
                 )}
@@ -76,7 +78,10 @@ export default function NextRosterManager({ roster }: { roster: RosterRow[] }) {
           Relist {selectedHidden.length || ''}
         </button>
         {selected.size > 0 && <button type="button" className="btn text-sm" onClick={() => setSelected(new Set())}>Clear selection</button>}
-        <button type="button" className="btn text-sm" disabled={busy} onClick={checkCountries}>Check countries on YouTube</button>
+        <button type="button" className="btn text-sm" disabled={busy} onClick={checkCountries}>Check country &amp; AI on YouTube</button>
+        {aiFlagged.length > 0 && (
+          <button type="button" className="btn text-sm" onClick={() => setSelected(new Set(aiFlagged.map((r) => r.id)))}>Select {aiFlagged.length} flagged as AI</button>
+        )}
         {outsideUs.length > 0 && (
           <button type="button" className="btn text-sm" onClick={() => setSelected(new Set(outsideUs.map((r) => r.id)))}>Select {outsideUs.length} outside the US</button>
         )}

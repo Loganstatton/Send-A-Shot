@@ -38,6 +38,7 @@ export type DiscoveryRejectionBreakdown = {
   notAnArtistChannel?: number;
   establishedChannel?: number;
   outsideUs?: number;
+  aiGenerated?: number;
 };
 
 export type DiscoveryScanOutcome = {

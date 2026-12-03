@@ -7,10 +7,11 @@ const { createArtist, db } = await import('./db');
 const { checkListedCountries, getNextRoster } = await import('./next-roster');
 
 // A stand-in for the YouTube Data API: three artist channels — one says US, one Great Britain, one says nothing.
-const CHANNELS: Record<string, { title: string; country?: string }> = {
+const CHANNELS: Record<string, { title: string; country?: string; description?: string }> = {
   UCus: { title: 'Jane Rivers', country: 'US' },
   UCgb: { title: 'Tom Hale', country: 'GB' },
   UCnone: { title: 'Ana Lima' },
+  UCai: { title: 'Hollow Creek Outlaws', country: 'US', description: 'Outlaw country songs made with AI. New track every day!' },
 };
 function fakeYoutube(seen: URL[]) {
   return vi.fn(async (input: string | URL) => {
@@ -30,7 +31,7 @@ function fakeYoutube(seen: URL[]) {
     if (path === '/channels') {
       const ids = (url.searchParams.get('id') ?? '').split(',');
       return json({ items: ids.filter((id) => CHANNELS[id]).map((id) => ({
-        id, statistics: { subscriberCount: '12000', viewCount: '900000' }, snippet: { title: CHANNELS[id].title, ...(CHANNELS[id].country ? { country: CHANNELS[id].country } : {}) },
+        id, statistics: { subscriberCount: '12000', viewCount: '900000' }, snippet: { title: CHANNELS[id].title, description: CHANNELS[id].description ?? '', ...(CHANNELS[id].country ? { country: CHANNELS[id].country } : {}) },
       })) });
     }
     if (path === '/commentThreads') return json({ items: [] });
@@ -74,6 +75,7 @@ describe('US only', () => {
     expect(byChannel.UCus.yt_channel_country).toBe('US');
     expect(byChannel.UCnone.yt_channel_country).toBe('');
     expect(out.rejectionBreakdown?.outsideUs).toBe(1);
+    expect(out.rejectionBreakdown?.aiGenerated).toBe(1);   // UCai says "made with AI" in its description
     expect(seen.find((u) => u.pathname.endsWith('/channels'))!.searchParams.get('part')).toContain('snippet');
   });
 
@@ -86,14 +88,19 @@ describe('US only', () => {
     const gb = await mk('UK Act', 'vidUCgb');
     const none = await mk('Quiet Act', 'vidUCnone');
     const novideo = await mk('No Video Act', null);
+    const ai = await mk('Hollow Creek Outlaws', 'vidUCai');
     const r = await checkListedCountries();
-    expect(r.ok && r.checked).toBe(3);
+    expect(r.ok && r.checked).toBe(4);
+    expect(r.ok && r.aiFlagged).toEqual(['Hollow Creek Outlaws']);
     expect(r.ok && r.noChannel).toContain('No Video Act');
     const roster = new Map((await getNextRoster()).map((x) => [x.id, x.country]));
     expect(roster.get(us.id)).toBe('US');
     expect(roster.get(gb.id)).toBe('GB');
     expect(roster.get(none.id)).toBe('');
     expect(roster.get(novideo.id)).toBeNull();
+    const flags = new Map((await getNextRoster()).map((x) => [x.id, x.aiFlag]));
+    expect(flags.get(ai.id)).toMatch(/channel description/);
+    expect(flags.get(us.id)).toBeNull();
     void db;
   });
 });

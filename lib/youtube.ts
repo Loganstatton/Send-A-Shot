@@ -371,12 +371,18 @@ export type YoutubeVideoStats = {
   viewCount?: number;
   likeCount?: number;
   commentCount?: number;
+  // For the AI-music check (lib/ai-music.ts): same call, same quota.
+  title?: string;
+  description?: string;
+  tags?: string[];
+  containsSyntheticMedia?: boolean;
+  channelId?: string;
 };
 
 // Batched: up to 50 ids per call, 1 quota unit total no matter how many.
 export async function getVideosStats(videoIds: string[]): Promise<YoutubeResult<YoutubeVideoStats[]>> {
   if (videoIds.length === 0) return { ok: true, data: [] };
-  const result = await youtubeFetch('/videos', { part: 'statistics', id: videoIds.slice(0, 50).join(',') });
+  const result = await youtubeFetch('/videos', { part: 'statistics,snippet,status', id: videoIds.slice(0, 50).join(',') });
   if (!result.ok) return result;
 
   const items = Array.isArray(result.data?.items) ? result.data.items : [];
@@ -385,6 +391,11 @@ export async function getVideosStats(videoIds: string[]): Promise<YoutubeResult<
     viewCount: parseCount(item?.statistics?.viewCount),
     likeCount: parseCount(item?.statistics?.likeCount),
     commentCount: parseCount(item?.statistics?.commentCount),
+    title: typeof item?.snippet?.title === 'string' ? item.snippet.title : undefined,
+    description: typeof item?.snippet?.description === 'string' ? item.snippet.description : undefined,
+    tags: Array.isArray(item?.snippet?.tags) ? item.snippet.tags.map(String) : undefined,
+    containsSyntheticMedia: item?.status?.containsSyntheticMedia === true,
+    channelId: typeof item?.snippet?.channelId === 'string' ? item.snippet.channelId : undefined,
   }));
   return { ok: true, data: stats };
 }
@@ -394,6 +405,8 @@ export type YoutubeChannelStats = {
   subscriberCount?: number; // undefined if the channel hides this (hiddenSubscriberCount)
   viewCount?: number;
   country?: string;         // ISO code from the channel's About page; undefined when the channel doesn't say
+  title?: string;
+  description?: string;     // the About text, for the AI-music check (lib/ai-music.ts)
 };
 
 // Which channel each video belongs to (videos.list, 1 quota unit per 50).
@@ -417,6 +430,8 @@ export async function getChannelsStats(channelIds: string[]): Promise<YoutubeRes
     subscriberCount: item?.statistics?.hiddenSubscriberCount ? undefined : parseCount(item?.statistics?.subscriberCount),
     viewCount: parseCount(item?.statistics?.viewCount),
     country: typeof item?.snippet?.country === 'string' && item.snippet.country ? String(item.snippet.country).toUpperCase() : undefined,
+    title: typeof item?.snippet?.title === 'string' ? item.snippet.title : undefined,
+    description: typeof item?.snippet?.description === 'string' ? item.snippet.description : undefined,
   }));
   return { ok: true, data: stats };
 }
