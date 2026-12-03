@@ -231,7 +231,7 @@ export default function HowItWorksPage() {
       <Section id="fair" title="Fair play">
         <ul className="m-0 pl-5 flex flex-col gap-1">
           <li>One account per person. Signing up again with an email alias (like name+1@…) is blocked, and only a few accounts can be created from one network a day.</li>
-          <li>Artist and Scout accounts can&apos;t trade.</li>
+          <li>Artist and Scout accounts can&apos;t trade, and neither can NEXT staff, who see artists before they&apos;re listed.</li>
           <li>A repeated or double-clicked trade is only ever carried out once, and you can make at most {TRADE_RATE_LIMIT_PER_MINUTE} trades a minute.</li>
           <li>Patterns that look like manipulation — rapid back-and-forth trading, or accounts that consistently trade the same artists together — are flagged for a person at NEXT to review.</li>
           <li>Artists can&apos;t pay for a higher Score or a better position on NEXT.</li>

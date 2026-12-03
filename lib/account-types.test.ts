@@ -70,9 +70,17 @@ describe('Account types — who can trade', () => {
     }
   });
 
-  it('staff are unaffected', () => {
-    expect(canTrade({ role: 'admin', account_type: null, account_status: null })).toBe(true);
-    expect(canTrade({ role: 'internal', account_type: 'scout', account_status: 'pending' })).toBe(true);
+  it('staff can\'t buy — except the owner (ADMIN_EMAILS)', () => {
+    const before = process.env.ADMIN_EMAILS;
+    process.env.ADMIN_EMAILS = 'owner@example.com, other-owner@example.com';
+    try {
+      expect(canTrade({ role: 'admin', account_type: null, account_status: null, email: 'Owner@Example.com' })).toBe(true);
+      expect(canTrade({ role: 'admin', account_type: 'trader', account_status: 'approved', email: 'second-admin@example.com' })).toBe(false);
+      expect(canTrade({ role: 'internal', account_type: 'trader', account_status: 'approved', email: 'staff@example.com' })).toBe(false);
+      expect(tradeBlockedReason({ role: 'internal', account_type: 'trader', account_status: 'approved', email: 'staff@example.com' })).toMatch(/Staff accounts/);
+    } finally {
+      process.env.ADMIN_EMAILS = before;
+    }
   });
 
   it('a Trader an admin turns into an Artist can still sell what they hold, but not buy', async () => {

@@ -390,7 +390,7 @@ export default async function NextArtistPage(
           <GuestBackPanel artistId={id} artistName={artist.name} priceCents={priceCents} />
         ) : tradeBlocked && !(holding && holding.shares > 0) ? (
           <section id="trade-panel" className="next-card p-6 flex flex-col gap-2 self-start" data-testid="no-trade-panel">
-            <h2 className="font-display font-bold text-[18px] m-0">{user.account_type ? 'Your account doesn’t trade' : 'Choose your account type'}</h2>
+            <h2 className="font-display font-bold text-[18px] m-0">{tradeBlocked.startsWith('Choose') ? 'Choose your account type' : 'Your account doesn’t trade'}</h2>
             <p className="text-sm m-0" style={{ color: 'var(--text-muted)' }}>{tradeBlocked}</p>
           </section>
         ) : (

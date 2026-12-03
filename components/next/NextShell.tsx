@@ -52,7 +52,7 @@ export default async function NextShell({ children, onboarding = true }: { child
       }}
     >
       <a href="#main-content" className="skip-link">Skip to content</a>
-      <NextHeader user={user} unreadNotifications={unreadNotifications} hasClaimedArtist={hasClaimedArtist} />
+      <NextHeader user={user} unreadNotifications={unreadNotifications} hasClaimedArtist={hasClaimedArtist} canTrade={!!user && canTrade(user)} />
       {choosing && <AccountTypeChooser genreOptions={genreOptions} artists={claimable} />}
       {showOnboarding && <NextOnboarding startingCreditsCents={NEXT_STARTING_CREDITS_CENTS} genreOptions={genreOptions} />}
       {user && openApplication && (user.account_status === 'pending' || user.account_status === 'rejected') && (

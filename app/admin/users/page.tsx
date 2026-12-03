@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { requireAdmin } from '@/lib/auth';
 import { getAllUsers } from '@/lib/db';
 import RoleManager from '@/components/RoleManager';
+import { isOwner } from '@/lib/owner';
 import AdminTabs from '@/components/AdminTabs';
 
 export const metadata: Metadata = { title: { absolute: 'Manage users — Scout' } };
@@ -21,7 +22,7 @@ export default async function AdminUsersPage() {
           only way roles change.
         </p>
       </div>
-      <RoleManager users={users} currentAdminId={admin.id} />
+      <RoleManager users={users} currentAdminId={admin.id} canEditCredits={isOwner(admin)} />
     </div>
   );
 }

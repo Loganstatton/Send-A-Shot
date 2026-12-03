@@ -1,6 +1,7 @@
 'use client';
 import { LocalDateTime } from '@/components/LocalTime';
 import { useState } from 'react';
+import { formatCents } from '@/lib/format';
 import { ACCOUNT_TYPE_LABELS, AccountType, ROLE_LABELS, ROLES, Role, User } from '@/lib/types';
 
 const ROLE_BADGE_STYLE: Record<Role, React.CSSProperties> = {
@@ -9,7 +10,7 @@ const ROLE_BADGE_STYLE: Record<Role, React.CSSProperties> = {
   admin: { background: 'oklch(70% 0.15 300 / 0.14)', borderColor: 'oklch(70% 0.15 300 / 0.4)', color: 'oklch(78% 0.12 300)' },
 };
 
-function UserRow({ user, currentAdminId }: { user: User; currentAdminId: number }) {
+function UserRow({ user, currentAdminId, canEditCredits }: { user: User; currentAdminId: number; canEditCredits: boolean }) {
   const [role, setRole] = useState<Role>(user.role);
   const [saving, setSaving] = useState(false);
   const isSelf = user.id === currentAdminId;
@@ -41,6 +42,23 @@ function UserRow({ user, currentAdminId }: { user: User; currentAdminId: number 
     setAccount(next);
     const res = await fetch(`/api/admin/users/${user.id}/account-type`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type, status }) });
     if (!res.ok) setAccount(previous);
+  }
+
+  // Only the owner sets Credits (lib/credit-adjust.ts); it goes through the ledger and the audit log.
+  const [credits, setCredits] = useState(user.next_credits_cents);
+  const [creditError, setCreditError] = useState('');
+  async function editCredits() {
+    const amount = window.prompt(`New Credit balance for ${user.name} (now ${formatCents(credits)}):`, (credits / 100).toFixed(2));
+    if (amount === null) return;
+    const reason = window.prompt('Why? (kept in the audit log)');
+    if (reason === null) return;
+    setCreditError('');
+    const res = await fetch(`/api/admin/users/${user.id}/credits`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credits: amount, reason }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { setCreditError(data.error ?? 'Failed — try again.'); return; }
+    setCredits(data.afterCents);
   }
 
   async function handleChange(newRole: Role) {
@@ -81,6 +99,11 @@ function UserRow({ user, currentAdminId }: { user: User; currentAdminId: number 
           {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
         </select>
       </td>
+      <td className="py-2 pl-3 text-sm whitespace-nowrap">
+        <span className="num" data-testid="user-credits">{formatCents(credits)}</span>
+        {canEditCredits && <button type="button" className="btn text-xs ml-2" onClick={editCredits} aria-label={`Edit Credits for ${user.name}`}>Edit</button>}
+        {creditError && <div role="alert" className="text-xs" style={{ color: 'var(--down)' }}>{creditError}</div>}
+      </td>
       <td className="py-2 pl-3">
         <select className="input w-auto text-sm" value={account} onChange={(e) => changeAccount(e.target.value)} aria-label={`Account type for ${user.name}`}>
           <option value="">Not chosen</option>
@@ -109,22 +132,23 @@ function UserRow({ user, currentAdminId }: { user: User; currentAdminId: number 
   );
 }
 
-export default function RoleManager({ users, currentAdminId }: { users: User[]; currentAdminId: number }) {
+export default function RoleManager({ users, currentAdminId, canEditCredits = false }: { users: User[]; currentAdminId: number; canEditCredits?: boolean }) {
   return (
     <div className="card overflow-x-auto">
-      <table className="w-full text-sm min-w-[900px]">
+      <table className="w-full text-sm min-w-[1040px]">
         <thead className="text-left">
           <tr>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>User</th>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>Joined</th>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>Role</th>
             <th className="font-normal pb-2" style={{ color: 'var(--text-faint)' }}>Change</th>
+            <th className="font-normal pb-2 pl-3" style={{ color: 'var(--text-faint)' }}>Credits</th>
             <th className="font-normal pb-2 pl-3" style={{ color: 'var(--text-faint)' }}>Account type</th>
             <th className="font-normal pb-2 pl-3" style={{ color: 'var(--text-faint)' }}>Password</th>
           </tr>
         </thead>
         <tbody>
-          {users.map((u) => <UserRow key={u.id} user={u} currentAdminId={currentAdminId} />)}
+          {users.map((u) => <UserRow key={u.id} user={u} currentAdminId={currentAdminId} canEditCredits={canEditCredits} />)}
         </tbody>
       </table>
     </div>

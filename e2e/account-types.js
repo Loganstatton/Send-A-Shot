@@ -157,6 +157,29 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
     check('a Trader turned Scout can still sell what they held', r.status() === 200);
     check('…but not buy', (await buy(tara.api, junoId, 't2')).status() === 400);
 
+    // --- staff can't buy (except the owner); only the owner edits Credits ------------------------------------
+    const staffer = await newPlayer('Stan Staff', 'stan@example.com');
+    await staffer.api.post(`${BASE}/api/next/account-type`, { data: { type: 'trader' } });
+    sql(`UPDATE users SET role = 'internal' WHERE id = ${staffer.id}`);
+    r = await buy(staffer.api, kitoId, 'staff-1');
+    check('a staff account can\'t buy', r.status() === 400 && /Staff accounts/.test(await r.text()));
+    check('…while the owner can', (await founder.post(`/api/next/artists/${kitoId}/trade`, { data: { type: 'buy', credits_amount_cents: 10_000, idempotencyKey: 'owner-1' } })).status() === 200);
+    await admin.goto(`${BASE}/admin/users`, { waitUntil: 'networkidle' });
+    const samRow = admin.locator(`tr[data-user-id="${sam.id}"]`);
+    const answers = ['12,345.67', 'Beta tester bonus'];
+    const onDialog = (d) => d.accept(answers.shift());
+    admin.on('dialog', onDialog);
+    await samRow.getByRole('button', { name: /Edit Credits/ }).click();
+    for (let i = 0; i < 20 && !(await samRow.getByTestId('user-credits').innerText()).includes('12,345.67'); i++) await admin.waitForTimeout(250);
+    admin.off('dialog', onDialog);
+    check('the owner sets a player\'s Credits from the Users page', sql(`SELECT next_credits_cents FROM users WHERE id = ${sam.id}`) === '1234567');
+    check('…and it\'s in the audit log with before, after and reason', /→ 12,345.67 Credits: Beta tester bonus/.test(sql(`SELECT detail FROM admin_audit_log WHERE action = 'credits_changed' AND target_id = '${sam.id}'`)));
+    const recon = await founder.post('/api/admin/market/reconcile');
+    check('…and the market books still reconcile', recon.status() === 200, `HTTP ${recon.status()}`);
+    sql(`UPDATE users SET role = 'admin' WHERE id = ${staffer.id}`);
+    r = await staffer.api.patch(`${BASE}/api/admin/users/${sam.id}/credits`, { data: { credits: 999999, reason: 'not the owner' } });
+    check('another admin can\'t change Credits', r.status() === 403 && sql(`SELECT next_credits_cents FROM users WHERE id = ${sam.id}`) === '1234567');
+
     check('no page errors', errors.length === 0, errors.join(' | '));
   } catch (e) {
     check('suite ran without errors', false, String((e && e.stack) || e) + '\n' + log.slice(-2000));

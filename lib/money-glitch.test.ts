@@ -192,7 +192,7 @@ describe('Money glitches — timing and replays', () => {
 });
 
 describe('Money glitches — no other source of Credits', () => {
-  it('the only statements that change a balance are the signup grant, a buy, a sell and deleting an account', async () => {
+  it('the only statements that change a balance are the signup grant, a buy, a sell, deleting an account and the owner\'s edit', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
     const roots = ['lib', 'app', 'components', 'scripts'];
@@ -207,9 +207,10 @@ describe('Money glitches — no other source of Credits', () => {
       }
     };
     for (const r of roots) walk(r);
-    // createUser's INSERT, the buy debit and the sell credit — nothing else.
-    expect(hits.length).toBe(3);
-    expect(hits.every((h) => h.startsWith(path.join('lib', 'db.ts')))).toBe(true);
+    // createUser's INSERT, the buy debit and the sell credit (lib/db.ts), and the owner's edit (lib/credit-adjust.ts).
+    expect(hits.length).toBe(4);
+    expect(hits.filter((h) => h.startsWith(path.join('lib', 'db.ts')))).toHaveLength(3);
+    expect(hits.filter((h) => h.startsWith(path.join('lib', 'credit-adjust.ts')))).toHaveLength(1);
   });
 });
 
@@ -233,6 +234,59 @@ describe('Money glitches — the signup cap leaves this machine alone', () => {
     for (const ip of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
       for (let i = 0; i <= MAX_SIGNUPS_PER_IP_PER_DAY; i++) await recordAttempt('signup', `local-${seq++}@example.com`, ip, true);
       expect(await signupBlocked(ip)).toBe(false);
+    }
+  });
+});
+
+describe('Money glitches — the owner\'s Credit editor', () => {
+  it('only the owner can set a balance; it goes through the ledger, is audited, and the books still balance', async () => {
+    const { setCreditBalance } = await import('./credit-adjust');
+    const before = process.env.ADMIN_EMAILS;
+    process.env.ADMIN_EMAILS = 'glitch-owner@example.com';
+    try {
+      const owner = await createUser({ name: 'Owner', email: 'glitch-owner@example.com', password_hash: 'h' });
+      await db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(owner.id);
+      const otherAdmin = await makeUser('OtherAdmin');
+      await db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(otherAdmin.id);
+      const player = await makeUser('Edited');
+      const refused = await setCreditBalance(otherAdmin, player.id, 5_000_000, 'trying');
+      expect(refused.ok).toBe(false);
+      expect(await balance(player.id)).toBe(NEXT_STARTING_CREDITS_CENTS);
+      for (const bad of [-1, 1.5, Number.NaN, 10_000_000_001]) expect((await setCreditBalance(owner, player.id, bad, 'bad amount')).ok).toBe(false);
+      expect((await setCreditBalance(owner, player.id, 1_250_000, '')).ok).toBe(false);   // needs a reason
+      const up = await setCreditBalance(owner, player.id, 1_250_000, 'Beta prize');
+      expect(up.ok).toBe(true);
+      expect(await balance(player.id)).toBe(1_250_000);
+      await expectBooksBalance();
+      const down = await setCreditBalance(owner, player.id, 0, 'Reset after abuse');
+      expect(down.ok).toBe(true);
+      expect(await balance(player.id)).toBe(0);
+      await expectBooksBalance();
+      const log = (await db.prepare("SELECT detail FROM admin_audit_log WHERE action = 'credits_changed' AND target_id = ? ORDER BY id").all(String(player.id))) as { detail: string }[];
+      expect(log.map((l) => l.detail)).toEqual(['10,000 Credits → 12,500 Credits: Beta prize', '12,500 Credits → 0 Credits: Reset after abuse']);
+    } finally {
+      process.env.ADMIN_EMAILS = before;
+    }
+  });
+
+  it('staff other than the owner can\'t buy, but can still sell what they hold', async () => {
+    const before = process.env.ADMIN_EMAILS;
+    process.env.ADMIN_EMAILS = 'glitch-owner2@example.com';
+    try {
+      const artist = await makeArtist('Insider');
+      const staff = await makeUser('Staffer');
+      expect((await executeTrade(staff.id, artist.id, 'buy', 20_000)).ok).toBe(true);   // bought as a player
+      await db.prepare("UPDATE users SET role = 'internal' WHERE id = ?").run(staff.id);
+      const r = await executeTrade(staff.id, artist.id, 'buy', 10_000);
+      expect(r.ok).toBe(false);
+      expect(r.ok ? '' : r.error).toMatch(/Staff accounts/);
+      expect((await executeTrade(staff.id, artist.id, 'sell', SELL_ALL_SENTINEL_CENTS)).ok).toBe(true);
+      const owner = await createUser({ name: 'Owner2', email: 'glitch-owner2@example.com', password_hash: 'h' });
+      await db.prepare("UPDATE users SET role = 'admin', account_type = NULL WHERE id = ?").run(owner.id);
+      expect((await executeTrade(owner.id, artist.id, 'buy', 10_000)).ok).toBe(true);
+      await expectBooksBalance();
+    } finally {
+      process.env.ADMIN_EMAILS = before;
     }
   });
 });
