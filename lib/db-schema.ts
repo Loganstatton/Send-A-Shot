@@ -1109,4 +1109,10 @@ ALTER TABLE discovery_candidates ADD COLUMN IF NOT EXISTS yt_channel_country TEX
 ALTER TABLE artists ADD COLUMN IF NOT EXISTS country_code TEXT COLLATE "C";
 `,
   },
+  {
+    // Why an artist looks AI-generated (lib/ai-music.ts), found by the roster check; NULL = checked and fine, or
+    // never checked. Shown on Admin → NEXT roster so the owner can hide them.
+    id: '023_artist_ai_flag',
+    sql: `ALTER TABLE artists ADD COLUMN IF NOT EXISTS ai_flag TEXT;`,
+  },
 ];

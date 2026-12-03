@@ -18,7 +18,8 @@ import {
   youtubeFlaggedReason, YoutubeThresholds,
 } from './youtube-momentum';
 import { isUsOrUnknown } from './us-only';
-import { getChannelsStats, getTopComments, getVideosStats, searchRecentMusicVideos, youtubeConfigured } from './youtube';
+import { getChannelsStats, getTopComments, getVideosStats, searchRecentMusicVideos, youtubeConfigured, type YoutubeChannelStats, type YoutubeVideoStats } from './youtube';
+import { aiGeneratedReason } from './ai-music';
 import { getArtistData, searchArtists, soundchartsConfigured } from './soundcharts';
 
 // Genre keys a scan can be limited to via YOUTUBE_SCAN_GENRES (comma list).
@@ -217,7 +218,7 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets, opts: { genres?
   const videoIds = [...new Set(allHits.map((h) => h.videoId))];
   const channelIds = [...new Set(allHits.map((h) => h.channelId))];
 
-  const videoStatsById = new Map<string, { viewCount?: number; likeCount?: number; commentCount?: number }>();
+  const videoStatsById = new Map<string, YoutubeVideoStats>();
   for (let i = 0; i < videoIds.length; i += 50) {
     const batch = videoIds.slice(i, i + 50);
     const result = await getVideosStats(batch);
@@ -225,7 +226,7 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets, opts: { genres?
     if (result.ok) for (const s of result.data) videoStatsById.set(s.videoId, s);
   }
 
-  const channelStatsById = new Map<string, { subscriberCount?: number; viewCount?: number; country?: string }>();
+  const channelStatsById = new Map<string, YoutubeChannelStats>();
   for (let i = 0; i < channelIds.length; i += 50) {
     const batch = channelIds.slice(i, i + 50);
     const result = await getChannelsStats(batch);
@@ -264,7 +265,7 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets, opts: { genres?
   const scored: Scored[] = [];
   const rejectionBreakdown: DiscoveryRejectionBreakdown = {
     notOfficialRelease: 0, belowMinViews: 0, noSubscriberCount: 0, subscriberOutOfBand: 0,
-    duplicateSoundchartsMatch: 0, notAnArtistChannel: 0, establishedChannel: 0, outsideUs: 0,
+    duplicateSoundchartsMatch: 0, notAnArtistChannel: 0, establishedChannel: 0, outsideUs: 0, aiGenerated: 0,
   };
   for (const hit of byChannel.values()) {
     const videoStats = videoStatsById.get(hit.videoId);
@@ -276,6 +277,9 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets, opts: { genres?
     // US-only for now: a channel that says it's from another country is skipped. One that doesn't say is kept,
     // marked "country not listed" in the queue for the reviewer to judge.
     if (!isUsOrUnknown(channelStats?.country)) { rejectionBreakdown.outsideUs!++; continue; }
+    // AI-generated music that says so anywhere YouTube shows it (lib/ai-music.ts).
+    if (aiGeneratedReason({ channelTitle: hit.channelTitle, channelDescription: channelStats?.description, videoTitle: videoStats.title ?? hit.title,
+      videoDescription: videoStats.description, tags: videoStats.tags, containsSyntheticMedia: videoStats.containsSyntheticMedia })) { rejectionBreakdown.aiGenerated!++; continue; }
 
     const cheapGate = passesCheapGates(
       { title: hit.title, viewCount: videoStats.viewCount, channelSubscriberCount: channelStats?.subscriberCount },
