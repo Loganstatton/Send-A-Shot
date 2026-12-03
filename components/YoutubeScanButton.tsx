@@ -23,6 +23,8 @@ export default function YoutubeScanButton() {
           r.belowMinViews > 0 && `${r.belowMinViews} too few views`,
           r.noSubscriberCount > 0 && `${r.noSubscriberCount} no subscriber count`,
           r.subscriberOutOfBand > 0 && `${r.subscriberOutOfBand} channel size outside band`,
+          (r.notAnArtistChannel ?? 0) > 0 && `${r.notAnArtistChannel} not an artist's own channel (label, compilation, lyrics, AI…)`,
+          (r.establishedChannel ?? 0) > 0 && `${r.establishedChannel} already established`,
         ].filter(Boolean);
         if (parts.length > 0) text += ` Rejected: ${parts.join(', ')}.`;
       }
