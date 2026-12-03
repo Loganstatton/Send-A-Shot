@@ -41,6 +41,23 @@ function envInt(name: string, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : fallback;
 }
 
+// Each genre is also searched with the wording real releases carry, because a plain "pop music" search returns
+// mostly reviews, mixes and reaction videos that the official-release gate then throws away (about 3 in 4 hits
+// in production scans). Same gates afterwards; this only finds more of what already qualifies. Each search costs
+// 100 quota units: 6 genres × 3 searches ≈ 1,800 of YouTube's 10,000 free daily units.
+// YOUTUBE_QUERY_SUFFIXES overrides the list ("|"-separated; an empty entry is the plain genre search).
+function scanQuerySuffixes(): string[] {
+  const raw = process.env.YOUTUBE_QUERY_SUFFIXES;
+  if (raw == null) return ['', '"official music video"', '"official audio"'];
+  const list = raw.split('|').map((x) => x.trim());
+  return list.length > 0 ? list : [''];
+}
+
+// [genre, search text] for every search a scan runs: each genre with each suffix.
+export function scanSearchQueries(genres: [string, string][] = scanGenres()): [string, string][] {
+  return genres.flatMap(([genreKey, query]) => scanQuerySuffixes().map((suffix): [string, string] => [genreKey, suffix ? `${query} ${suffix}` : query]));
+}
+
 function scanGenres(): [string, string][] {
   const raw = process.env.YOUTUBE_SCAN_GENRES;
   if (!raw) return Object.entries(DEFAULT_YOUTUBE_GENRES);
@@ -146,7 +163,8 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets): Promise<Discov
   const genres = scanGenres();
   const hitsByVideoId = new Map<string, { videoId: string; channelId: string; channelTitle: string; title: string; publishedAt: string; genre: string }>();
   const genreErrors: string[] = [];
-  for (const [genreKey, query] of genres) {
+  const searches = scanSearchQueries(genres);
+  for (const [genreKey, query] of searches) {
     const result = await searchRecentMusicVideos(query, { publishedAfter, maxResults: maxResultsPerGenre });
     quotaUsed += 100;
     if (!result.ok) {
@@ -167,7 +185,7 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets): Promise<Discov
   // Every genre search failing (bad API key, YouTube outage) is a real
   // problem, not "nothing interesting today" — surface it as a failed run
   // instead of silently reporting 0 candidates found.
-  if (genres.length > 0 && genreErrors.length === genres.length) {
+  if (searches.length > 0 && genreErrors.length === searches.length) {
     throw new Error(genreErrors[0]);
   }
 
