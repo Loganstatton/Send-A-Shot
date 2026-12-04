@@ -116,3 +116,28 @@ a { color: var(--accent); }
 }
 /* Scroll boxes hold their absolutely positioned bits (screen-reader-only labels) so those can't widen the page. */
 .scout-main .overflow-x-auto, .scout-main table { position: relative; }
+
+/* The scan animation on New Candidates (components/YoutubeScanButton.tsx). */
+.scan-panel { animation: scan-in 0.35s ease-out both; }
+.scan-radar { position: relative; width: 112px; height: 112px; flex: none; border-radius: 50%; overflow: hidden;
+  background: radial-gradient(circle, transparent 0 31%, var(--accent-line) 32% 33%, transparent 34% 63%, var(--accent-line) 64% 65%, transparent 66%), var(--bg-2);
+  border: 1px solid var(--accent-line); box-shadow: 0 0 24px var(--accent-dim) inset; }
+.scan-sweep { position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg 300deg, oklch(78% 0.13 220 / 0.05) 300deg, oklch(78% 0.13 220 / 0.55) 360deg);
+  animation: scan-spin 2.2s linear infinite; }
+.scan-blip { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent);
+  opacity: 0;
+  animation: scan-blip 2.2s ease-out infinite; animation-delay: calc(var(--i) * 0.37s); }
+.scan-dots::after { content: ''; animation: scan-dots 1.2s steps(4) infinite; }
+.scan-bar { transform-origin: left; animation: scan-grow 0.6s cubic-bezier(.2,.8,.2,1) both; }
+.scan-found { animation: scan-pop 0.5s 0.6s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes scan-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes scan-spin { to { transform: rotate(360deg); } }
+@keyframes scan-blip { 0%, 55% { opacity: 0; transform: scale(0.4); } 62% { opacity: 1; transform: scale(1.4); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes scan-dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+@keyframes scan-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes scan-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .scan-panel, .scan-sweep, .scan-blip, .scan-bar, .scan-found, .scan-dots::after { animation: none; }
+  .scan-blip { opacity: 0.8; }
+}
