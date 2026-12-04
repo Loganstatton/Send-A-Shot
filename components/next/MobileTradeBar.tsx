@@ -1,24 +1,14 @@
-'use client';
+import Link from 'next/link';
 import { formatCents, formatPct, pctTone, toneColor } from '@/lib/format';
 
-// The full TradePanel already lives at the bottom of the page's single
-// mobile column — on a real phone that's 3-4 screens of scrolling past the
-// price chart, score chart, and momentum stats before a trade is even
-// reachable. Rather than duplicate the trade form (and its balance/
-// ownership validation) in a second place, this is a thin, always-visible
-// bar that jumps straight to the real one — "sticky trade controls"
-// without a second source of truth for what a trade actually does.
-// lg:hidden because the desktop two-column layout already keeps
-// TradePanel visible via its own `sticky top-6`.
-export default function MobileTradeBar({ artistName, priceCents, changePct }: { artistName: string; priceCents: number; changePct: number }) {
-  function scrollToTrade() {
-    document.getElementById('trade-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
+// A signed-out visitor's bar at the bottom of an artist page on a phone: the price, and a button that goes straight
+// to sign-up (and back to this artist afterwards). Signed-in players get the Buy / Sell bar instead
+// (components/next/TradeDock). lg:hidden — on wider screens the sign-up panel sits in the right column.
+export default function MobileTradeBar({ artistId, artistName, priceCents, changePct }: { artistId: number; artistName: string; priceCents: number; changePct: number }) {
   return (
     <div
-      className="lg:hidden fixed left-0 right-0 bottom-0 z-30 flex items-center justify-between gap-3 px-4 py-3"
-      style={{ background: 'oklch(12% 0.014 40 / 0.92)', backdropFilter: 'blur(10px)', borderTop: '1px solid var(--border-soft)' }}
+      className="lg:hidden fixed left-0 right-0 bottom-0 z-30 flex items-center justify-between gap-3 px-4 pt-3"
+      style={{ background: 'oklch(12% 0.012 40 / 0.96)', backdropFilter: 'blur(12px)', borderTop: '1px solid var(--border-soft)', paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
     >
       <div className="min-w-0">
         <div className="text-[11px] truncate" style={{ color: 'var(--text-faint)' }}>{artistName}</div>
@@ -29,14 +19,13 @@ export default function MobileTradeBar({ artistName, priceCents, changePct }: { 
           </span>
         </div>
       </div>
-      <button
-        type="button"
-        onClick={scrollToTrade}
-        className="next-btn-primary text-sm font-bold px-6 py-3 rounded-xl shrink-0"
+      <Link
+        href={`/signup?next=${encodeURIComponent(`/next/artists/${artistId}`)}`}
+        className="next-btn-primary text-[15px] font-bold px-5 h-[48px] flex items-center rounded-[14px] shrink-0"
         style={{ background: 'var(--ember)', color: 'var(--on-ember)' }}
       >
-        Trade
-      </button>
+        Sign up to back
+      </Link>
     </div>
   );
 }

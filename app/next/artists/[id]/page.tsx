@@ -497,7 +497,7 @@ export default async function NextArtistPage(
       </details>
       </ArtistTabPanel>
 
-      {!user && <MobileTradeBar artistName={artist.name} priceCents={priceCents} changePct={todayChangePct} />}
+      {!user && <MobileTradeBar artistId={id} artistName={artist.name} priceCents={priceCents} changePct={todayChangePct} />}
     </div>
     </ArtistTabsProvider>
   );
