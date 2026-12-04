@@ -60,9 +60,9 @@ def title(img, f, W, H):
         x = W / 2 - total / 2; yy = y + (1 - p) * 26 * s
         for c in text:
             d.text((x, yy), c, font=font, fill=(*color, int(255 * p)), anchor='lm'); x += d.textlength(c, font=font) + tracking
-    line('FOUNDING BELIEVER' if RANK <= 10 else 'EARLY BELIEVER', FONT('ExtraBold', int(34 * s)), GOLD, H * 0.835, 0, tracking=9 * s)
-    line(f"You're Backer #{RANK}", FONT('Black', int(92 * s)), WHITE, H * 0.882, 4, tracking=-1.5 * s)
-    line(f'on {ARTIST}. Yours for good, even if you sell.', FONT('Medium', int(32 * s)), MUTED, H * 0.928, 9)
+    # the commercial's closing line: BACKER #N. in wide-tracked mono
+    mono = ImageFont.truetype(os.path.join(HERE, 'fonts', 'IBMPlexMono-Medium.ttf'), int(64 * s))
+    line(f'BACKER #{RANK}.', mono, WHITE, H * 0.905, 0, tracking=30 * s)
     return np.array(Image.alpha_composite(pil.convert('RGBA'), layer).convert('RGB'))
 
 files = sorted(glob.glob(os.path.join(IN, 'f*.hdr')))
