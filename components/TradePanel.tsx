@@ -7,6 +7,8 @@ import {
   quoteBuyWithFee, quoteSell, sharesForSellCredits,
 } from '@/lib/next-market';
 import { track } from '@/lib/track';
+import FoundingReveal from '@/components/next/FoundingReveal';
+import type { FoundingCardData } from '@/lib/founding-card';
 
 const PRESETS_BUY = [25, 50, 100, 500];
 
@@ -57,6 +59,8 @@ export default function TradePanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  // Set when this buy was the player's first of the artist: plays the Founding Believer reveal.
+  const [reveal, setReveal] = useState<FoundingCardData | null>(null);
   // Generated once per distinct trade attempt (when the confirm screen
   // opens), not per click of "Confirm" — so a retried/duplicated request
   // for the SAME attempt (double-click, a flaky network requiring
@@ -174,6 +178,7 @@ export default function TradePanel({
           : `Sold ${Number(data.shares).toFixed(4)} shares of ${artistName} at ${formatCents(data.priceCents)}.`
       );
       setConfirming(false);
+      if (data.foundingBeliever && typeof data.foundingBeliever === 'object') setReveal(data.foundingBeliever as FoundingCardData);
       router.refresh();
     } catch (err: any) {
       setError(err.message ?? 'Trade failed');
@@ -206,6 +211,7 @@ export default function TradePanel({
 
   return (
     <div id="trade-panel" className="next-card p-[22px] flex flex-col gap-4 sticky top-6">
+      {reveal && <FoundingReveal card={reveal} onClose={() => setReveal(null)} />}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h2 className="font-display font-bold text-[17px] m-0">Trade</h2>
         <span className="text-[12.5px]" style={{ color: 'var(--text-faint)' }}>

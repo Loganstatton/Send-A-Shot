@@ -109,7 +109,7 @@ d = ImageDraw.Draw(img)
 
 # who, when, proof
 center(f'{PLAYER.upper()}  ·  LOCKED {locked}', F(MONO, 34), 1530, PAPER, 0.06)
-center(f'Backed at ${buy:.2f}  ·  ' + (f'First of {J["backers"]} backers' if rank == 1 else f'Backer {rank} of {J["backers"]}'), F(SANS, 36), 1588, MUTED)
+center(f'Backed at ${buy:.2f}  ·  ' + (('First backer' if J['backers'] == 1 else f'First of {J["backers"]} backers') if rank == 1 else f'Backer {rank} of {J["backers"]}'), F(SANS, 36), 1588, MUTED)
 lk = F(SANS_SB, 34); lt = 'PERMANENT RECORD — stays on your profile, even if you sell'
 center(lt, lk if lk.getlength(lt) < W - 2 * M else F(SANS_SB, 30), 1660, (236, 150, 120))
 

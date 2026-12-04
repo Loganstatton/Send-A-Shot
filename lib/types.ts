@@ -483,6 +483,8 @@ export type AnalyticsEventType =
   | 'watchlist_added'
   | 'watchlist_removed'
   | 'buy_started'
+  | 'founding_reveal_shown'
+  | 'founding_reveal_view_card'
   | 'buy_completed'
   | 'sell_completed'
   | 'search_used'
