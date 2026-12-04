@@ -111,6 +111,11 @@ describe('Smaller scans and the quota guard', () => {
     expect(pickScanGenres(['rnb', 'country', 'nope']).map(([k]) => k)).toEqual(['rnb', 'country']);
     expect(pickScanGenres(['nope']).length).toBe(6);   // nothing valid: every genre
     expect(estimatedScanQuota(pickScanGenres(['rnb', 'country']))).toBe(2 * 3 * 100 + 70);
+    // the US local-scene searches: filed under a real genre, with the city in the search text
+    const scenes = pickScanGenres(['scenes']);
+    expect(scenes.length).toBe(9);
+    expect(scenes).toContainEqual(['country', 'nashville singer songwriter new song']);
+    expect(estimatedScanQuota(scenes)).toBe(9 * 3 * 100 + 70);
     expect(estimatedScanQuota()).toBe(6 * 3 * 100 + 70);
     const seen: URL[] = [];
     process.env.YOUTUBE_API_KEY = 'test-key';

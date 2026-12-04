@@ -14,7 +14,7 @@
 import { NewDiscoveryCandidate } from './db';
 import { DiscoveryRejectionBreakdown, DiscoveryScanOutcome, DiscoverySource, KnownIdentitySets } from './discovery-source';
 import {
-  computeYoutubeMetrics, detectHypeComments, HypeCommentAnalysis, looksLikeNonArtistChannel, MAX_CHANNEL_LIFETIME_VIEWS, passesCheapGates,
+  computeYoutubeMetrics, detectHypeComments, HypeCommentAnalysis, looksLikeNonArtistChannel, looksLikeSomeoneElsesSong, MAX_CHANNEL_LIFETIME_VIEWS, passesCheapGates,
   youtubeFlaggedReason, YoutubeThresholds,
 } from './youtube-momentum';
 import { isUsOrUnknown } from './us-only';
@@ -34,6 +34,21 @@ export const DEFAULT_YOUTUBE_GENRES: Record<string, string> = {
   country: 'country music',
   'rock-alternative': 'rock alternative music',
   electronic: 'electronic music',
+};
+
+// US local scenes, searched in a separate scan (body { genres: ['scenes'] }, or individual keys). A genre search
+// mostly surfaces whoever is already big; naming a city and "new song" surfaces local artists, and keeps the
+// results American. Each key maps to the genre its candidates are filed under.
+export const US_SCENE_SEARCHES: Record<string, [genre: string, query: string]> = {
+  'scene-atlanta': ['hip-hop-rap', 'atlanta rapper new song'],
+  'scene-houston': ['hip-hop-rap', 'houston rapper new song'],
+  'scene-detroit': ['hip-hop-rap', 'detroit rapper new song'],
+  'scene-atlanta-rnb': ['rnb', 'atlanta r&b singer new single'],
+  'scene-nashville': ['country', 'nashville singer songwriter new song'],
+  'scene-texas-country': ['country', 'texas country artist new song'],
+  'scene-la-pop': ['pop', 'los angeles pop singer new single'],
+  'scene-la-indie': ['rock-alternative', 'los angeles indie band new single'],
+  'scene-brooklyn': ['rock-alternative', 'brooklyn indie artist new single'],
 };
 
 function envInt(name: string, fallback: number): number {
@@ -147,10 +162,12 @@ export function estimatedScanQuota(genres: [string, string][] = scanGenres()): n
   return scanSearchQueries(genres).length * 100 + 2 * envInt('YOUTUBE_MAX_CANDIDATES_PER_RUN', 25) + 20;
 }
 // The configured genres, or just the requested ones (unknown keys ignored).
+// 'scenes' (or individual scene keys) picks the US local-scene searches instead; each returns [genre, query].
 export function pickScanGenres(keys?: string[]): [string, string][] {
   const all = scanGenres();
   if (!keys || keys.length === 0) return all;
-  const picked = all.filter(([k]) => keys.includes(k));
+  const scenes = Object.entries(US_SCENE_SEARCHES).filter(([k]) => keys.includes('scenes') || keys.includes(k)).map(([, v]) => v);
+  const picked = [...all.filter(([k]) => keys.includes(k)), ...scenes];
   return picked.length > 0 ? picked : all;
 }
 
@@ -272,7 +289,7 @@ async function runYoutubeDiscoveryScan(known: KnownIdentitySets, opts: { genres?
     const channelStats = channelStatsById.get(hit.channelId);
     if (!videoStats?.viewCount) continue; // stats fetch failed for this video — not a scored rejection, just missing data
     // Not an artist's own channel (label, compilation, lyrics, AI…), or already an established act.
-    if (looksLikeNonArtistChannel(hit.channelTitle)) { rejectionBreakdown.notAnArtistChannel!++; continue; }
+    if (looksLikeNonArtistChannel(hit.channelTitle) || looksLikeSomeoneElsesSong(hit.channelTitle, videoStats.title ?? hit.title)) { rejectionBreakdown.notAnArtistChannel!++; continue; }
     if ((channelStats?.viewCount ?? 0) > MAX_CHANNEL_LIFETIME_VIEWS) { rejectionBreakdown.establishedChannel!++; continue; }
     // US-only for now: a channel that says it's from another country is skipped. One that doesn't say is kept,
     // marked "country not listed" in the queue for the reviewer to judge.

@@ -230,10 +230,24 @@ export function passesYoutubeThresholds(
 // Missing a real artist whose name happens to match costs little (the scan finds them again later or a fan
 // submits them); letting compilations through floods the review queue. Styled Unicode letters (𝑳𝒚𝒓𝒊𝒄𝒔) are
 // folded to plain ones first.
-const NON_ARTIST_WORDS = /\b(records?|recordings|label|entertainment|productions?|studios?|creations|media|tv|radio|channel|hits?|lyrics?|letras|compilations?|mixtapes? channel|mix(es)?|playlists?|beats|instrumentals?|karaoke|nightcore|slowed|festival|fest|fanz?|fans|tribute|covers|vibez|vibes|chill|lofi|top \d+)\b/i;
+const NON_ARTIST_WORDS = /\b(records?|recordings|label|entertainment|productions?|studios?|creations|media|tv|radio|channel|hits?|lyrics?|letras|compilations?|mixtapes? channel|mix(es)?|playlists?|beats|instrumentals?|karaoke|nightcore|slowed|festival|fest|fanz?|fans|fanpage|tribute|covers|vault|archives?|muzon|muzik|vibez|vibes|chill|lofi|top \d+)\b/i;
 const MUSIC_IN_NAME = /music|musik|música|lyric|fanz|vibez|chillvibe|\d+\s*(minutes|mins|hours|hrs)/i;   // "All Music Label", "TJ HyperMusic", "RemaFanz.4M.30minutes"
 const AI_IN_NAME = /(^|[\s._-])ai($|[\s._-])/i;   // "CATWOLF AI" (a separate word; not "Kai", "Aiden")
 const AI_SUFFIX = /[a-z0-9]AI$/;                      // "viralbeatAI" (case-sensitive: not "Thai", "Shanghai")
+// Someone else's song on this channel: the title reads "Artist - Song" and that artist isn't the channel (a fan
+// page or repost channel uploading AC/DC, a "vault" of other people's tracks). An artist's own upload names them
+// on the left ("Grant Knoche - Song", "X & GrantKnoche - Song") or has no "Artist - " prefix at all.
+const squash = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\b(official|vevo|music|topic|tv)\b/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+export function looksLikeSomeoneElsesSong(channelTitle: string, videoTitle: string): boolean {
+  const m = videoTitle.normalize('NFKC').match(/^(.{2,80}?)\s+[-–—|]\s+\S/);
+  if (!m) return false;
+  const channel = squash(channelTitle);
+  if (channel.length < 3) return false;
+  const credited = squash(m[1]);
+  if (!credited) return false;
+  return !credited.includes(channel) && !channel.includes(credited) && !squash(videoTitle).includes(channel);
+}
+
 export function looksLikeNonArtistChannel(channelTitle: string): boolean {
   const t = channelTitle.normalize('NFKC').trim();
   return NON_ARTIST_WORDS.test(t) || MUSIC_IN_NAME.test(t) || AI_IN_NAME.test(t) || AI_SUFFIX.test(t);

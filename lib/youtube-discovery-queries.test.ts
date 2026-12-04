@@ -34,3 +34,23 @@ describe('non-artist channel filter (names from the production queue, Dec 2026)'
   });
   it('the subscriber ceiling is 50K', () => { expect(MAX_CHANNEL_SUBSCRIBERS).toBe(50_000); });
 });
+
+describe('fan pages and repost channels (Dec 4 queue: an AC/DC fan page, a "vault", a Mexican repost channel)', async () => {
+  const { looksLikeNonArtistChannel, looksLikeSomeoneElsesSong } = await import('./youtube-momentum');
+  it('catches vault, archive, fan page and repost channel names', () => {
+    for (const n of ['TG Vault', 'URBAN MUZON', 'Rock Archive', 'ACDC Fanpage', 'Muzik Zone']) expect(looksLikeNonArtistChannel(n), n).toBe(true);
+  });
+  it('catches a channel uploading someone else\'s song', () => {
+    expect(looksLikeSomeoneElsesSong('Woldnative', 'AC/DC - Thunderstruck (Official Video)')).toBe(true);
+    expect(looksLikeSomeoneElsesSong('Rock Daily', 'Metallica – Enter Sandman')).toBe(true);
+    expect(looksLikeSomeoneElsesSong('Some Uploads', 'Peso Pluma | Ella Baila Sola')).toBe(true);
+  });
+  it('keeps an artist\'s own upload', () => {
+    expect(looksLikeSomeoneElsesSong('GrantKnoche', 'Grant Knoche - Ordinary (Official Music Video)')).toBe(false);
+    expect(looksLikeSomeoneElsesSong('Kevin World', 'Kevin World & JESXY - Night Drive')).toBe(false);
+    expect(looksLikeSomeoneElsesSong('Kevin World', 'Night Drive (feat. Kevin World) - Remix')).toBe(false);
+    expect(looksLikeSomeoneElsesSong('Ava Sinclair', 'Ava Sinclair Music - Golden')).toBe(false);
+    expect(looksLikeSomeoneElsesSong('Cary Parsons', 'Hometown (Official Music Video)')).toBe(false);
+    expect(looksLikeSomeoneElsesSong('Shakey Graves VEVO', 'Shakey Graves - Roll The Bones')).toBe(false);
+  });
+});

@@ -1,0 +1,30 @@
+name: Daily US scene scan
+
+# A second YouTube scan each day, searching US local scenes ("atlanta rapper new song", "nashville singer
+# songwriter new song" — US_SCENE_SEARCHES in lib/youtube-discovery.ts) instead of plain genres, which mostly
+# surface artists who are already big. About 2,800 of YouTube's 10,000 daily units; the morning genre scan
+# (discovery-scan.yml) uses about 1,900. The server refuses a scan the remaining quota can't finish.
+#
+# Like the morning scan, it only fills the New Candidates queue: nothing reaches NEXT until a person approves it.
+on:
+  schedule:
+    - cron: '17 17 * * *'
+  workflow_dispatch: {}
+
+env:
+  APP_URL: https://send-a-shot.onrender.com
+
+jobs:
+  scene-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run YouTube US scene scan
+        run: |
+          status=$(curl -sS -o /tmp/response.json -w '%{http_code}' -X POST "$APP_URL/api/discovery/scan-youtube" \
+            -H "x-cron-secret: $CRON_SECRET" -H 'content-type: application/json' -d '{"genres":["scenes"]}')
+          cat /tmp/response.json
+          echo
+          echo "HTTP $status"
+          [ "$status" -lt 400 ]
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
