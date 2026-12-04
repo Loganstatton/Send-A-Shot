@@ -44,7 +44,7 @@ export default function NextHeader({
 
   return (
     <div className="relative border-b border-[var(--border-soft)]">
-      <div className="flex items-center justify-between px-4 sm:px-6 md:px-12 py-5">
+      <div className="flex items-center justify-between px-4 sm:px-6 md:px-12 py-3 lg:py-5">
         <div className="flex items-center gap-10">
           <Link href="/next" className="flex items-baseline gap-0.5 font-display font-extrabold text-[22px] tracking-[-0.01em]">
             <span>NEXT</span>
@@ -90,7 +90,7 @@ export default function NextHeader({
           <Link
             href="/next/notifications"
             aria-label={unreadNotifications > 0 ? `${unreadNotifications} unread notifications` : 'Notifications'}
-            className="next-icon-btn relative hidden xl:flex w-9 h-9 rounded-full bg-[var(--surface-2)] border border-[var(--border-soft)] items-center justify-center"
+            className="next-icon-btn relative flex lg:hidden xl:flex w-10 h-10 xl:w-9 xl:h-9 rounded-full bg-[var(--surface-2)] border border-[var(--border-soft)] items-center justify-center"
             style={{ borderColor: is('/next/notifications') ? 'var(--ember-line)' : 'var(--border-soft)', color: 'var(--text-muted)' }}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
@@ -125,7 +125,7 @@ export default function NextHeader({
             onClick={() => setMenuOpen((v) => !v)}
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={menuOpen}
-            className="next-icon-btn 2xl:hidden w-9 h-9 rounded-full flex items-center justify-center border active:scale-90"
+            className="next-icon-btn hidden lg:flex 2xl:hidden w-9 h-9 rounded-full items-center justify-center border active:scale-90"
             style={{ borderColor: 'var(--border-soft)', color: 'var(--text)' }}
           >
             {menuOpen ? (
@@ -139,7 +139,7 @@ export default function NextHeader({
 
       {menuOpen && (
         <nav
-          className="next-menu-panel 2xl:hidden absolute left-0 right-0 top-full z-30 flex flex-col px-4 py-3 gap-1"
+          className="next-menu-panel hidden lg:flex 2xl:hidden absolute left-0 right-0 top-full z-30 flex-col px-4 py-3 gap-1"
           style={{ background: 'var(--bg)', borderBottom: '1px solid var(--border-soft)' }}
         >
           {links.map((l) => (

@@ -28,6 +28,10 @@ import PriceCandles from '@/components/next/PriceCandles';
 import ClaimArtistPanel from '@/components/next/ClaimArtistPanel';
 import MobileTradeBar from '@/components/next/MobileTradeBar';
 import GuestBackPanel from '@/components/next/GuestBackPanel';
+import ArtistAvatar from '@/components/ArtistAvatar';
+import YouTubePreviewButton from '@/components/next/YouTubePreviewButton';
+import TradeDock from '@/components/next/TradeDock';
+import { ArtistTabList, ArtistTabPanel, ArtistTabsProvider } from '@/components/next/ArtistTabs';
 
 // What a shared artist link previews as (iMessage, X, Discord, etc.).
 // Built from the public projection only — nothing Scout-internal.
@@ -143,15 +147,23 @@ export default async function NextArtistPage(
       ? `The market has priced ${artist.name} ${Math.round(Math.abs(sentiment.diff))} points above our Scouts' rating — players are more excited than the Scouts are. That can mean the Scouts are behind, or the price has run ahead of itself.`
       : null;
 
+  const firstPrice = priceHistory[0]?.price_cents ?? priceCents;
+  const allTimeChangePct = firstPrice !== 0 ? ((priceCents - firstPrice) / firstPrice) * 100 : 0;
+
+  // Phone layout (below lg): a compact header (photo with a play button, name), the price and Score in big type,
+  // the chart, then tabs (components/next/ArtistTabs) instead of one long column, and a fixed Buy / Sell bar that
+  // opens the trade panel as a bottom sheet (components/next/TradeDock). The grid and its left column are
+  // `display: contents` on a phone so `order` can arrange the cards; from lg up the page is the two-column layout.
   return (
-    <div className="flex flex-col gap-6 pb-20 lg:pb-0">
+    <ArtistTabsProvider>
+    <div className={`flex flex-col gap-5 lg:gap-6 ${user ? '' : 'pb-20'} lg:pb-0`}>
       <nav aria-label="Artist navigation" className="flex items-center justify-between gap-3 flex-wrap text-[13px]">
         <Link href="/next" className="flex items-center gap-1.5 w-fit" style={{ color: 'var(--text-faint)' }}>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d="M15 18 9 12l6-6" /></svg>
           Back to Discover
         </Link>
         {(prevArtist || nextArtist) && (
-          <div className="flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-3">
             {prevArtist && (
               <Link href={`/next/artists/${prevArtist.id}`} rel="prev" className="next-btn-ghost px-3 py-1.5 rounded-lg max-w-[180px] truncate">
                 ← <span className="sr-only">Previous artist: </span>{prevArtist.name}
@@ -166,20 +178,43 @@ export default async function NextArtistPage(
         )}
       </nav>
 
-      <VideoBanner artistId={artist.id} name={artist.name} videoId={artist.featured_video_id} photoUrl={artist.photo_url} />
+      <div className="hidden lg:block">
+        <VideoBanner artistId={artist.id} name={artist.name} videoId={artist.featured_video_id} photoUrl={artist.photo_url} />
+      </div>
 
       <div className="flex flex-col gap-2.5">
-        <div>
-          <h1 className="font-display font-bold text-[34px] m-0 tracking-[-0.01em]">{artist.name}</h1>
-          <p className="mt-1 mb-0 text-sm" style={{ color: 'var(--text-faint)' }}>
-            {genreHub ? (
-              <Link href={`/next/genres/${genreHub.slug}`} className="underline-offset-2 hover:underline">{artist.genre}</Link>
-            ) : artist.genre}
-            {artist.genre && artist.location ? ' · ' : ''}{artist.location}
-          </p>
+        <div className="flex items-center gap-4">
+          <div className="lg:hidden relative shrink-0" data-testid="artist-photo-play">
+            <ArtistAvatar name={artist.name} photoUrl={getArtistAvatarUrl(artist)} size="lg" />
+            <span className="absolute -right-1.5 -bottom-1.5">
+              <YouTubePreviewButton artistId={artist.id} artistName={artist.name} videoId={artist.featured_video_id} variant="icon" />
+            </span>
+          </div>
+          <div className="min-w-0">
+            <h1 className="font-display font-bold text-[26px] leading-tight lg:text-[34px] m-0 tracking-[-0.01em]">{artist.name}</h1>
+            <p className="mt-1 mb-0 text-sm" style={{ color: 'var(--text-faint)' }}>
+              {genreHub ? (
+                <Link href={`/next/genres/${genreHub.slug}`} className="underline-offset-2 hover:underline">{artist.genre}</Link>
+              ) : artist.genre}
+              {artist.genre && artist.location ? ' · ' : ''}{artist.location}
+            </p>
+          </div>
+        </div>
+        <div className="lg:hidden flex items-end justify-between gap-3 mt-1" data-testid="phone-price">
+          <div>
+            <div className="num font-semibold text-[34px] leading-none tracking-[-0.02em]">{formatCents(priceCents)}</div>
+            <div className="num text-[13px] mt-1.5" style={{ color: toneColor(pctTone(allTimeChangePct)) }}>
+              {formatPct(allTimeChangePct)} all time <span style={{ color: 'var(--text-faint)' }}>·</span>{' '}
+              <span style={{ color: toneColor(pctTone(todayChangePct)) }}>{formatPct(todayChangePct)} today</span>
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="text-[11px] tracking-[0.08em]" style={{ color: 'var(--text-faint)' }}>NEXT SCORE</div>
+            <div className="num font-bold text-[30px] leading-none mt-1">{score.toFixed(0)}</div>
+          </div>
         </div>
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="flex items-center gap-1.5 px-3 py-[5px] rounded-lg border" style={{ background: 'var(--surface-2)', borderColor: 'var(--border-soft)' }}>
+          <div className="hidden lg:flex items-center gap-1.5 px-3 py-[5px] rounded-lg border" style={{ background: 'var(--surface-2)', borderColor: 'var(--border-soft)' }}>
             <span className="text-[11px] font-mono" style={{ color: 'var(--text-faint)' }}>SCORE</span>
             <span className="num text-[15px] font-bold">{score.toFixed(0)}</span>
             <InfoTip
@@ -206,7 +241,7 @@ export default async function NextArtistPage(
             </div>
           )}
           <div
-            className="flex items-center gap-1 px-3 py-[5px] rounded-lg text-[12.5px] font-semibold num"
+            className="hidden lg:flex items-center gap-1 px-3 py-[5px] rounded-lg text-[12.5px] font-semibold num"
             style={{ color: toneColor(pctTone(todayChangePct)) }}
           >
             {pctTone(todayChangePct) !== 'flat' && (
@@ -229,10 +264,13 @@ export default async function NextArtistPage(
         )}
       </div>
 
+      <ArtistTabPanel tab="overview" first>
       {artist.bio && <p className="text-[14.5px] leading-relaxed max-w-[68ch] m-0" style={{ color: 'var(--text-muted)' }}>{artist.bio}</p>}
 
       <SpotifyPreview artistUrl={artist.spotify_url} />
+      </ArtistTabPanel>
 
+      <ArtistTabPanel tab="more" first>
       {claimState ? (
         <ClaimArtistPanel artistId={id} artistName={artist.name} initialState={claimState} />
       ) : rawArtist.claimed_by_user_id == null && !user ? (
@@ -242,7 +280,9 @@ export default async function NextArtistPage(
           and post updates to your fans.
         </p>
       ) : null}
+      </ArtistTabPanel>
 
+      <ArtistTabPanel tab="overview">
       {signalCopy && (
         <div
           className="flex items-center gap-3.5 px-5 py-4 rounded-2xl border"
@@ -259,7 +299,7 @@ export default async function NextArtistPage(
 
       {foundingRecord && (
         <div
-          className="flex items-center gap-4 px-[22px] py-[18px] rounded-2xl border"
+          className="flex flex-wrap sm:flex-nowrap items-center gap-4 px-[18px] sm:px-[22px] py-[18px] rounded-2xl border"
           style={{ background: 'linear-gradient(120deg, var(--gold-dim), transparent 70%), var(--surface)', borderColor: 'var(--gold-line)' }}
         >
           <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style={{ background: 'var(--gold-dim)', border: '1px solid var(--gold-line)' }}>
@@ -279,17 +319,18 @@ export default async function NextArtistPage(
           </div>
           <Link
             href={`/next/artists/${id}/founding-believer`}
-            className="next-btn-primary text-xs px-3.5 py-2 rounded-lg shrink-0 whitespace-nowrap"
+            className="next-btn-primary text-xs px-3.5 py-2 rounded-lg shrink-0 whitespace-nowrap ml-[60px] sm:ml-0"
             style={{ background: 'var(--gold)', color: 'oklch(15% 0.02 90)' }}
           >
             View receipt
           </Link>
         </div>
       )}
+      </ArtistTabPanel>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-6 items-start">
-        <div className="flex flex-col gap-5">
-          <div className="next-card p-6">
+      <div className="contents lg:grid lg:grid-cols-[2fr_1fr] gap-6 items-start">
+        <div className="contents lg:flex lg:flex-col gap-5">
+          <div className="next-card p-4 sm:p-6 order-1 lg:order-none">
             <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
               <div className="text-xs uppercase tracking-[0.06em] font-mono flex items-center gap-1.5" style={{ color: 'var(--text-faint)' }}>
                 NEXT Price
@@ -304,7 +345,10 @@ export default async function NextArtistPage(
             )}
           </div>
 
-          <div className="next-card p-6">
+          <ArtistTabList />
+
+          <ArtistTabPanel tab="score" first>
+          <div className="next-card p-5 sm:p-6">
             <div className="text-xs uppercase tracking-[0.06em] font-mono mb-1.5" style={{ color: 'var(--text-faint)' }}>NEXT Score</div>
             {rawArtist.score_source === 'data_draft' && (
               <p className="m-0 mb-3 text-[13px]" style={{ color: 'var(--text-muted)' }}>
@@ -321,8 +365,10 @@ export default async function NextArtistPage(
               <ScoreExplainer ratings={rawArtist} rationale={rawArtist.score_rationale} scoredAt={rawArtist.scored_at} changes={scoreChanges} />
             </div>
           </div>
+          </ArtistTabPanel>
 
-          <div className="next-card p-6">
+          <ArtistTabPanel tab="overview">
+          <div className="next-card p-5 sm:p-6">
             <div className="flex items-center justify-between flex-wrap gap-2 mb-[18px]">
               <h2 className="font-display font-bold text-[17px] m-0">Activity on NEXT</h2>
               <span className="text-[11.5px]" style={{ color: 'var(--text-faint)' }}>Players on NEXT, right now</span>
@@ -371,7 +417,7 @@ export default async function NextArtistPage(
               Score and the game's Price. There is no licensed source of
               verified streaming/social growth yet, so say so instead of
               showing nothing (or something that isn't verified). */}
-          <section aria-labelledby="verified-momentum" className="next-card p-6 flex flex-col gap-2">
+          <section aria-labelledby="verified-momentum" className="next-card p-5 sm:p-6 flex flex-col gap-2">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h2 id="verified-momentum" className="font-display font-bold text-[17px] m-0">Verified Momentum</h2>
               <span className="text-[11.5px] px-2.5 py-1 rounded-full border" style={{ color: 'var(--text-faint)', borderColor: 'var(--border-soft)' }}>Not available yet</span>
@@ -382,18 +428,22 @@ export default async function NextArtistPage(
               The Score above is a Scout&apos;s rating, and the Price comes from players trading virtual credits.
             </p>
           </section>
+          </ArtistTabPanel>
 
+          <ArtistTabPanel tab="trades" first>
           <TradeTape trades={tape} />
+          </ArtistTabPanel>
         </div>
 
         {!user ? (
-          <GuestBackPanel artistId={id} artistName={artist.name} priceCents={priceCents} />
+          <div className="order-1 lg:contents"><GuestBackPanel artistId={id} artistName={artist.name} priceCents={priceCents} /></div>
         ) : tradeBlocked && !(holding && holding.shares > 0) ? (
-          <section id="trade-panel" className="next-card p-6 flex flex-col gap-2 self-start" data-testid="no-trade-panel">
+          <section id="trade-panel" className="next-card p-6 flex flex-col gap-2 self-start order-1 lg:order-none" data-testid="no-trade-panel">
             <h2 className="font-display font-bold text-[18px] m-0">{tradeBlocked.startsWith('Choose') ? 'Choose your account type' : 'Your account doesn’t trade'}</h2>
             <p className="text-sm m-0" style={{ color: 'var(--text-muted)' }}>{tradeBlocked}</p>
           </section>
         ) : (
+        <TradeDock artistName={artist.name} priceCents={priceCents} canBuy={!tradeBlocked && !delisted} canSell={Boolean(holding && holding.shares > 0)}>
         <TradePanel
           artistId={id}
           artistName={artist.name}
@@ -410,9 +460,11 @@ export default async function NextArtistPage(
           delisted={delisted}
           sellOnlyNote={tradeBlocked ?? undefined}
         />
+        </TradeDock>
         )}
       </div>
 
+      <ArtistTabPanel tab="more">
       <details className="next-card px-5 py-4 text-sm">
         <summary className="cursor-pointer" style={{ color: 'var(--text-faint)' }}>Report a problem with this profile</summary>
         <div className="mt-4">
@@ -443,8 +495,10 @@ export default async function NextArtistPage(
           )}
         </div>
       </details>
+      </ArtistTabPanel>
 
-      {!(user && tradeBlocked && !(holding && holding.shares > 0)) && <MobileTradeBar artistName={artist.name} priceCents={priceCents} changePct={todayChangePct} />}
+      {!user && <MobileTradeBar artistName={artist.name} priceCents={priceCents} changePct={todayChangePct} />}
     </div>
+    </ArtistTabsProvider>
   );
 }

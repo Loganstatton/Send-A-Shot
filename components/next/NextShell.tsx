@@ -1,4 +1,4 @@
-import { Bricolage_Grotesque, IBM_Plex_Sans, IBM_Plex_Mono } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import '@/app/next/next-theme.css';
 import { getSessionUser } from '@/lib/auth';
 import { getArtistsClaimedByUser } from '@/lib/db';
@@ -7,6 +7,7 @@ import { getNotificationsForUser } from '@/lib/notifications';
 import NextHeader from '@/components/next/NextHeader';
 import NextOnboarding from '@/components/next/NextOnboarding';
 import NextFooter from '@/components/next/NextFooter';
+import MobileTabBar from '@/components/next/MobileTabBar';
 import { ViewerProvider } from '@/lib/viewer-context';
 import { getGenreOptions } from '@/lib/genre-prefs';
 import AccountTypeChooser from '@/components/next/AccountTypeChooser';
@@ -15,9 +16,9 @@ import { getClaimableArtists, getLatestApplicationForUser } from '@/lib/account-
 import { canTrade } from '@/lib/trade-eligibility';
 
 // Self-hosted via next/font (no runtime <link> tag, no layout shift).
-const display = Bricolage_Grotesque({ subsets: ['latin'], weight: ['500', '600', '700', '800'], variable: '--font-display' });
-const body = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-body' });
-const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono' });
+// One family for everything — headings, text and numbers (tabular, so prices line up) — for a clean, fintech-app
+// look. The three CSS variables the rest of NEXT uses all point at it.
+const inter = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700', '800'], variable: '--font-inter' });
 
 // NEXT's look and chrome (header, footer, first-visit onboarding): every /next/* page, plus the pages a player
 // reaches from NEXT that live outside it — log in, sign up, password reset, email verification and Settings — so
@@ -41,8 +42,12 @@ export default async function NextShell({ children, onboarding = true }: { child
 
   return (
     <div
-      className={`next-theme next-fullbleed ${display.variable} ${body.variable} ${mono.variable}`}
+      className={`next-theme next-fullbleed ${inter.variable}`}
       style={{
+        // The names the rest of NEXT uses (font-display, .num/font-mono, body) all resolve to Inter.
+        ['--font-display' as string]: 'var(--font-inter), system-ui, sans-serif',
+        ['--font-body' as string]: 'var(--font-inter), system-ui, sans-serif',
+        ['--font-mono' as string]: 'var(--font-inter), system-ui, sans-serif',
         fontFamily: 'var(--font-body)',
         minHeight: '100vh',
         background:
@@ -59,9 +64,16 @@ export default async function NextShell({ children, onboarding = true }: { child
         <AccountStatusBanner kind={openApplication.kind} status={user.account_status} note={user.account_status === 'rejected' ? openApplication.review_note : null} />
       )}
       <ViewerProvider guest={!user}>
-        <main id="main-content" tabIndex={-1} className="max-w-[1280px] mx-auto px-5 sm:px-8 md:px-12 py-8 sm:py-14 outline-none">{children}</main>
+        <main id="main-content" tabIndex={-1} className="max-w-[1280px] mx-auto px-5 sm:px-8 md:px-12 pt-5 pb-8 sm:py-14 outline-none">{children}</main>
       </ViewerProvider>
       <NextFooter signedIn={!!user} />
+      {user && (
+        <>
+          {/* Room so the last of the page isn't under the phone's tab bar. */}
+          <div className="lg:hidden h-[76px]" aria-hidden="true" />
+          <MobileTabBar unreadNotifications={unreadNotifications} />
+        </>
+      )}
     </div>
   );
 }

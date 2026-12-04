@@ -113,12 +113,17 @@ export default async function NextMarketPage(props: { searchParams: Promise<{ so
   }
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex flex-col gap-6 md:gap-10">
       <div className="flex flex-col gap-5 max-w-[760px]">
-        <h1 className="font-display font-bold text-[32px] sm:text-[40px] lg:text-[46px] leading-[1.08] lg:leading-[1.05] tracking-[-0.015em] m-0" style={{ textWrap: 'balance' } as React.CSSProperties}>
-          Discover tomorrow&apos;s biggest artists. <span style={{ color: 'var(--ember)' }}>Prove you found them first.</span>
+        <h1 className="font-display font-bold text-[26px] sm:text-[40px] lg:text-[46px] leading-[1.08] lg:leading-[1.05] tracking-[-0.015em] m-0" style={{ textWrap: 'balance' } as React.CSSProperties}>
+          <span className="hidden sm:inline">Discover tomorrow&apos;s biggest artists. <span style={{ color: 'var(--ember)' }}>Prove you found them first.</span></span>
+          <span className="sm:hidden">Find them first.</span>
         </h1>
-        <p className="text-base leading-relaxed m-0 max-w-[60ch]" style={{ color: 'var(--text-muted)' }}>
+        {/* Phones: one short line; the artists come straight after. */}
+        <p className="sm:hidden text-[14px] m-0 -mt-3" style={{ color: 'var(--text-muted)' }}>
+          Back emerging artists with free virtual credits. <Link href="/next/how-it-works" className="underline underline-offset-2" style={{ color: 'var(--text)' }}>How it works</Link>
+        </p>
+        <p className="hidden sm:block text-base leading-relaxed m-0 max-w-[60ch]" style={{ color: 'var(--text-muted)' }}>
           Listen to emerging musicians our Scouts are tracking, back the ones you believe in with free virtual
           credits, and get a permanent, dated record that you were early.{' '}
           <Link href="/next/how-it-works" className="underline underline-offset-2" style={{ color: 'var(--text)' }}>How scoring works</Link>
@@ -159,11 +164,11 @@ export default async function NextMarketPage(props: { searchParams: Promise<{ so
         </section>
       )}
 
-      {challenges && <ChallengesCard week={challenges} />}
+      {challenges && <div className="hidden md:block"><ChallengesCard week={challenges} /></div>}
 
       {stats.length > 0 && (
         <div
-          className={`grid grid-cols-1 sm:grid-cols-2 ${stats.length >= 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-px rounded-2xl overflow-hidden border`}
+          className={`hidden sm:grid grid-cols-1 sm:grid-cols-2 ${stats.length >= 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-px rounded-2xl overflow-hidden border`}
           style={{ background: 'var(--border-soft)', borderColor: 'var(--border-soft)' }}
         >
           {stats.map((s) => <NextStatTile key={s.label} {...s} />)}
@@ -181,8 +186,8 @@ export default async function NextMarketPage(props: { searchParams: Promise<{ so
           </Link>
         </div>
       ) : (
-        <div id="artists" className="flex flex-col gap-10 scroll-mt-6">
-          {featured && <FeaturedArtist row={featured} />}
+        <div id="artists" className="flex flex-col gap-5 md:gap-10 scroll-mt-6">
+          {featured && <div className="hidden md:block"><FeaturedArtist row={featured} /></div>}
           {collections.length > 0 && (
             <section aria-labelledby="collections" className="flex flex-col gap-3">
               <h2 id="collections" className="text-xs uppercase tracking-[0.08em] font-mono m-0" style={{ color: 'var(--text-faint)' }}>Collections from our Scouts</h2>
@@ -200,7 +205,7 @@ export default async function NextMarketPage(props: { searchParams: Promise<{ so
             </section>
           )}
           {newArtists.length > 0 && rows.some((r) => r.artist.created_at < newCutoff) && (
-            <section aria-labelledby="new-on-next" className="flex flex-col gap-3">
+            <section aria-labelledby="new-on-next" className="hidden md:flex flex-col gap-3">
               <h2 id="new-on-next" className="text-xs uppercase tracking-[0.08em] font-mono m-0" style={{ color: 'var(--text-faint)' }}>New on NEXT</h2>
               <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 list-none p-0 m-0">
                 {newArtists.map((r) => (
@@ -223,7 +228,7 @@ export default async function NextMarketPage(props: { searchParams: Promise<{ so
               after onboarding saves them (it was already mounted behind
               the dialog, with no picks yet). */}
           {genreHubs.length > 1 && (
-            <nav aria-label="Browse by genre" className="flex items-center gap-2 flex-wrap text-[13px]">
+            <nav aria-label="Browse by genre" className="hidden md:flex items-center gap-2 flex-wrap text-[13px]">
               <span style={{ color: 'var(--text-faint)' }}>Browse by genre:</span>
               {genreHubs.map((h) => (
                 <Link key={h.slug} href={`/next/genres/${h.slug}`} className="next-pill">{h.label}</Link>

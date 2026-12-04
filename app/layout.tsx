@@ -1,4 +1,4 @@
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import { getOpenRequestCount } from '@/lib/artist-requests';
 import './globals.css';
 import Header from '@/components/Header';
@@ -6,12 +6,11 @@ import { getSessionUser } from '@/lib/auth';
 import { getNewDiscoveryCandidateCount, getPendingArtistClaimCount } from '@/lib/db';
 import type { Metadata } from 'next';
 
-// Scout's own typography — a plain, dense grotesk plus a mono for every
-// number on screen, the "research terminal" half of the NEXT/Scout split.
+// Scout's typography — Inter for text and numbers alike (tabular digits, see
+// .num in globals.css), the same family NEXT uses.
 // Scoped to the body's CSS vars, so /next's own next/font vars (set on its
 // own nested wrapper in app/next/layout.tsx) still take precedence there.
 const sans = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-scout-sans' });
-const mono = JetBrains_Mono({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-scout-mono' });
 
 export const metadata: Metadata = {
   // Makes relative preview-image paths (e.g. an early-proof card) absolute
@@ -43,7 +42,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const openArtistRequestCount = isInternal ? await getOpenRequestCount() : 0;
   return (
     <html lang="en">
-      <body className={`${sans.variable} ${mono.variable}`}>
+      <body className={sans.variable}>
         <Header user={user} newCandidateCount={newCandidateCount} pendingArtistClaimCount={pendingArtistClaimCount} openArtistRequestCount={openArtistRequestCount} />
         <main className="container py-6">{children}</main>
       </body>
