@@ -69,6 +69,8 @@ files = sorted(glob.glob(os.path.join(IN, 'f*.hdr')))
 for p in files:
     f = int(re.search(r'f(\d+)', os.path.basename(p)).group(1))
     lin = cv2.imread(p, cv2.IMREAD_UNCHANGED)[:, :, ::-1].astype(np.float32)      # BGR -> RGB
+    if arg('--width', None):                     # a fast low-res render: upscale before grading so bloom and type are full-res
+        tw = int(arg('--width', '1080')); lin = cv2.resize(lin, (tw, round(lin.shape[0] * tw / lin.shape[1])), interpolation=cv2.INTER_LANCZOS4)
     H, W = lin.shape[:2]
     k = flash(f)
     x = bloom(lin, 0.8 + 0.6 * k) * (1.0 + 0.6 * k)
