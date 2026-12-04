@@ -3,7 +3,7 @@ import { formatCents } from '@/lib/format';
 import { NEXT_STARTING_CREDITS_CENTS } from '@/lib/next-market';
 
 // Stands in for the trade panel when nobody is signed in: same place on the
-// page (and the same #trade-panel anchor the mobile "Back" bar scrolls to),
+// page (and the same #trade-panel anchor),
 // but instead of a form that would be refused, a plain explanation of what
 // backing is and a way in that returns here afterwards.
 export default function GuestBackPanel({ artistId, artistName, priceCents }: { artistId: number; artistName: string; priceCents: number }) {

@@ -34,7 +34,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
   check('signed-out visitor at / lands on NEXT, not a login form', page.url() === `${BASE}/next`, page.url());
   let body = await page.locator('body').innerText();
   check('empty market shows a useful empty state, not zeros', body.includes('The first artists are on their way') && !/Total backers\s*0/.test(body));
-  check('pitch headline shown', body.includes("Discover tomorrow's biggest artists"));
+  check('pitch headline shown (the short one on a phone)', body.includes('Find them first.') && (await page.locator('h1').innerText()).length < 40);
   await page.screenshot({ path: `${SHOTS}/guest-empty-mobile.png`, fullPage: true });
 
   // Admin adds artists.

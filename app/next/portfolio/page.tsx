@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { getPortfolioValue, getPortfolioValueHistory, getUserHoldings, getUserTransactions } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
 import { tradeBlockedReason } from '@/lib/trade-eligibility';
-import { formatCents, formatPct, signTone } from '@/lib/format';
+import { formatCents, formatPct, pctTone, signTone, toneColor } from '@/lib/format';
 import LiveMarket from '@/components/next/LiveMarket';
 import { getMarketPulse } from '@/lib/market-events';
 import ArtistAvatar from '@/components/ArtistAvatar';
@@ -111,35 +111,59 @@ export default async function NextPortfolioPage() {
       : []),
   ];
 
+  // On a phone: the total in big type with its change, the chart, Cash and Invested, then Holdings — the full stat
+  // grid, allocation and history follow below (CSS order); from sm up, the page as before.
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6 sm:gap-8">
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h1 className="font-display font-bold text-[34px] m-0 tracking-[-0.01em]">Your Portfolio</h1>
-          <p className="mt-1 mb-0 text-sm" style={{ color: 'var(--text-faint)' }}>Paper trading — NEXT Credits have no real monetary value.</p>
+          <h1 className="font-display font-bold text-[26px] sm:text-[34px] m-0 tracking-[-0.01em]">Your Portfolio</h1>
+          <p className="mt-1 mb-0 text-[13px] sm:text-sm" style={{ color: 'var(--text-faint)' }}>Paper trading — NEXT Credits have no real monetary value.</p>
           <div className="mt-1.5"><LiveMarket initialFingerprint={(await getMarketPulse()).fingerprint} intervalMs={Number(process.env.NEXT_MARKET_POLL_MS) || 7000} /></div>
         </div>
-        <Link href={`/next/profile/${user.id}`} className="next-btn-ghost text-sm px-4 py-2 rounded-[10px]">View your profile</Link>
+        <Link href={`/next/profile/${user.id}`} className="next-btn-ghost text-sm px-4 py-2 rounded-[10px] hidden sm:inline-flex">View your profile</Link>
+      </div>
+
+      <div className="sm:hidden flex flex-col gap-4" data-testid="portfolio-summary">
+        <div>
+          <div className="text-[11px] tracking-[0.08em]" style={{ color: 'var(--text-faint)' }}>TOTAL VALUE</div>
+          <div className="num font-semibold text-[36px] leading-tight tracking-[-0.02em]">{formatCents(portfolio.totalValueCents)}</div>
+          <div className="num text-[13px]" style={{ color: toneColor(pctTone(portfolio.totalReturnCents)) }}>
+            {portfolio.totalReturnCents > 0 ? '+' : ''}{formatCents(portfolio.totalReturnCents)} ({formatPct(portfolio.totalReturnPct)}) all time
+            <span style={{ color: 'var(--text-faint)' }}> · </span>
+            <span style={{ color: toneColor(pctTone(dailyReturnCents)) }}>{dailyReturnCents > 0 ? '+' : ''}{formatCents(dailyReturnCents)} today</span>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="next-card px-3.5 py-3 !rounded-[14px]">
+            <div className="text-[12px]" style={{ color: 'var(--text-faint)' }}>Cash</div>
+            <div className="num font-semibold text-[17px] mt-0.5">{formatCents(user.next_credits_cents)}</div>
+          </div>
+          <div className="next-card px-3.5 py-3 !rounded-[14px]">
+            <div className="text-[12px]" style={{ color: 'var(--text-faint)' }}>Invested</div>
+            <div className="num font-semibold text-[17px] mt-0.5">{formatCents(investedValueCents)}</div>
+          </div>
+        </div>
       </div>
 
       <div
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px rounded-2xl overflow-hidden border"
+        className="order-2 sm:order-none grid grid-cols-2 lg:grid-cols-3 gap-px rounded-2xl overflow-hidden border"
         style={{ background: 'var(--border-soft)', borderColor: 'var(--border-soft)' }}
       >
         {stats.map((s) => <NextStatTile key={s.label} {...s} />)}
       </div>
 
       {transactions.length > 0 && (
-        <div className="next-card p-6">
+        <div className="next-card p-4 sm:p-6">
           <PriceChart points={chartPoints} format="cents" minSpanPct={4} />
         </div>
       )}
 
       {holdingsWithValue.length > 0 && (
-        <AllocationBreakdown holdings={holdingsWithValue} totalValueCents={portfolio.totalValueCents} />
+        <div className="order-2 sm:order-none"><AllocationBreakdown holdings={holdingsWithValue} totalValueCents={portfolio.totalValueCents} /></div>
       )}
 
-      <div className="flex flex-col gap-3">
+      <div className="order-1 sm:order-none flex flex-col gap-3">
         <h2 className="font-display font-bold text-lg m-0">Holdings</h2>
         {holdingsWithValue.length === 0 && (
           <div className="next-card text-center py-10">
@@ -154,7 +178,7 @@ export default async function NextPortfolioPage() {
           {holdingsWithValue.map((h) => {
             const up = h.unrealizedPnlCents >= 0;
             return (
-              <Link key={h.id} href={`/next/artists/${h.artist_id}`} className="next-card next-card-hover flex flex-col gap-1.5 px-5 py-4">
+              <Link key={h.id} href={`/next/artists/${h.artist_id}`} className="next-card next-card-hover flex flex-col gap-1.5 px-4 sm:px-5 py-3.5 sm:py-4">
                 <div className="flex items-center gap-4">
                   <ArtistAvatar name={h.artist_name} photoUrl={h.artist_photo_url} />
                   <div className="min-w-0 flex-1">
@@ -177,7 +201,7 @@ export default async function NextPortfolioPage() {
         </div>
       </div>
 
-      {transactions.length > 0 && <TransactionHistory transactions={transactions} />}
+      {transactions.length > 0 && <div className="order-2 sm:order-none"><TransactionHistory transactions={transactions} /></div>}
     </div>
   );
 }

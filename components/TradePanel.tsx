@@ -74,6 +74,21 @@ export default function TradePanel({
   // go back to the review with a note, so nobody confirms numbers that are no longer current.
   const [priceMoved, setPriceMoved] = useState(false);
   const confirmPrice = useRef<number | null>(null);
+  // On a phone the panel opens as a bottom sheet from a Buy or Sell button (components/next/TradeDock) — start in
+  // the mode that was tapped.
+  useEffect(() => {
+    const onMode = (e: Event) => {
+      const m = (e as CustomEvent).detail;
+      if (m !== 'buy' && m !== 'sell') return;
+      if (m === 'buy' && sellOnly) return;
+      setMode(m);
+      setConfirming(false);
+      setError(null);
+      setSellAllIntent(false);
+    };
+    window.addEventListener('next:trade-mode', onMode);
+    return () => window.removeEventListener('next:trade-mode', onMode);
+  }, [sellOnly]);
   useEffect(() => {
     if (confirming && confirmPrice.current != null && priceCents !== confirmPrice.current) {
       setConfirming(false);
@@ -198,7 +213,7 @@ export default function TradePanel({
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5 text-[12px]" style={{ color: 'var(--text-faint)' }}>
+      <div className="grid grid-cols-2 gap-2.5 text-[12px]" style={{ color: 'var(--text-faint)' }} data-sheet-hide>
         <div className="rounded-lg px-3 py-2" style={{ background: 'var(--surface-2)' }}>
           <div>24h volume</div>
           <div className="num text-[14px] font-bold mt-0.5" style={{ color: 'var(--text)' }}>{formatCents(volumeCents24h)}</div>

@@ -5,6 +5,7 @@ import { changePctForWindow as sharedChangePctForWindow, changePctSinceListing, 
 import { track } from '@/lib/track';
 import { matchesGenrePrefs } from '@/lib/genre-match';
 import ArtistCard, { SinceWatched } from '@/components/next/ArtistCard';
+import ArtistRow from '@/components/next/ArtistRow';
 
 export type SortMode = 'score' | 'gain' | 'loss' | 'new' | 'gap' | 'watched' | 'backed' | 'fewest' | 'trending' | 'momentum';
 
@@ -185,7 +186,7 @@ export default function DiscoverGrid({
         </select>
       </div>
 
-      <div className="flex items-center gap-2.5 flex-wrap">
+      <div className="next-chip-row flex items-center gap-2.5 md:flex-wrap -mx-5 px-5 sm:mx-0 sm:px-0">
         <button type="button" aria-pressed={genre === null} onClick={() => setGenre(null)} className={chip(genre === null)}>All</button>
         {forYouCount > 0 && (
           <button
@@ -248,7 +249,12 @@ export default function DiscoverGrid({
           {emptyMessage}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <>
+        {/* Phones: compact rows. Wider screens: the cards. */}
+        <ul className="md:hidden list-none p-0 -mx-2 m-0 flex flex-col" aria-label="Artists">
+          {visible.map((row) => <li key={row.artist.id}><ArtistRow row={row} /></li>)}
+        </ul>
+        <div className="hidden md:grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {visible.map((row) => (
             <ArtistCard
               key={row.artist.id}
@@ -259,6 +265,7 @@ export default function DiscoverGrid({
             />
           ))}
         </div>
+        </>
       )}
     </div>
   );
