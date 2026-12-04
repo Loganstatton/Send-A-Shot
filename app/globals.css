@@ -114,3 +114,5 @@ a { color: var(--accent); }
   .scout-main .card { padding-left: 14px; padding-right: 14px; }
   .scout-main table { display: block; max-width: 100%; overflow-x: auto; }
 }
+/* Scroll boxes hold their absolutely positioned bits (screen-reader-only labels) so those can't widen the page. */
+.scout-main .overflow-x-auto, .scout-main table { position: relative; }
