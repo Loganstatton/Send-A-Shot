@@ -31,6 +31,7 @@ const results = []; const check = (n, c, d = '') => { results.push(!!c); console
 
     // A fan reports impersonation from the public artist page.
     await fan.page.goto(`${BASE}/next/artists/${id}`, { waitUntil: 'networkidle' });
+    await fan.page.getByRole('tab', { name: 'More' }).click(); // on a phone it's under the More tab
     await fan.page.getByText('Report a problem with this profile').click();
     await fan.page.getByLabel('What is this about?').selectOption('impersonation');
     await fan.page.getByLabel('Details').fill('The Instagram link goes to a fan account, not the artist.');
