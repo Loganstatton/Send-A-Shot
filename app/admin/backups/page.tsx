@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { requireAdmin } from '@/lib/auth';
 import { BACKUP_RETENTION_COUNT, listBackups } from '@/lib/db-backup';
-import AdminTabs from '@/components/AdminTabs';
 import BackupNowButton from '@/components/BackupNowButton';
 import RestoreBackupButton from '@/components/RestoreBackupButton';
 
@@ -20,7 +19,6 @@ export default async function AdminBackupsPage() {
 
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold">Backups</h1>

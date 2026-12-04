@@ -4,7 +4,6 @@ import { requireAdmin } from '@/lib/auth';
 import { formatCents } from '@/lib/format';
 import { getDepthChanges, getLastReconciliation, getMarketOverview, getMaxAllowedDepths, verifyMarketMigration } from '@/lib/market-ledger';
 import { BUY_FEE_BPS, DEPTH_MAX_STEP, DEPTH_STEP_WINDOW_DAYS } from '@/lib/next-market';
-import AdminTabs from '@/components/AdminTabs';
 import { DepthControl, HaltControl, ReconcileButton } from '@/components/admin/MarketControls';
 
 export const metadata: Metadata = { title: { absolute: 'Market maker — Scout' } };
@@ -24,7 +23,6 @@ export default async function AdminMarketPage() {
 
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">Market maker</h1>
         <p className="text-sm" style={{ color: 'var(--text-faint)' }}>

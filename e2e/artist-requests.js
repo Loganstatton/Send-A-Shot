@@ -59,7 +59,7 @@ const results = []; const check = (n, c, d = '') => { results.push(!!c); console
     await staff.page.goto(`${BASE}/artist-requests`, { waitUntil: 'networkidle' });
     body = await staff.page.locator('body').innerText();
     check('staff queue lists both requests', /Waiting \(2\)/.test(body) && body.includes('Impersonation') && body.includes('Review my rating') && body.includes('from the verified artist'));
-    check('Scout header shows the open count', /Requests\s*2/.test(body));
+    check('SCOUT\'s menu shows the open count', /Artist requests[\s,]*2/.test(body));
     const item = staff.page.locator('li.card', { hasText: 'Review my rating' });
     await item.getByLabel('Note to the requester (required)').fill('Re-listened: Music / Talent raised, Score updated.');
     await item.getByRole('button', { name: 'Resolve' }).click();

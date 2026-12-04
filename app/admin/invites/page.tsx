@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { requireAdmin } from '@/lib/auth';
-import AdminTabs from '@/components/AdminTabs';
 import InvitesAdmin from '@/components/InvitesAdmin';
 import { inviteSummary, listInvites } from '@/lib/invites';
 
@@ -15,7 +14,6 @@ export default async function AdminInvitesPage() {
 
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">Beta invites</h1>
         <p className="text-sm" style={{ color: 'var(--text-faint)' }}>

@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import { requireAdmin } from '@/lib/auth';
 import { getFeedback, getFeedbackSummary } from '@/lib/feedback';
 import { getProInterestSummary, PRO_FEATURES, PRO_INTENT, PRO_PRICE_IDEA_CENTS, type ProFeature, type ProIntent } from '@/lib/pro-interest';
-import AdminTabs from '@/components/AdminTabs';
 
 export const metadata: Metadata = { title: { absolute: 'Beta feedback — Scout' } };
 export const dynamic = 'force-dynamic';
@@ -13,7 +12,6 @@ export default async function FeedbackAdminPage() {
   const usd = (c: number | null) => (c == null ? '-' : `$${(c / 100).toFixed(2)}`);
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">Beta feedback</h1>
         <p className="text-sm" style={{ color: 'var(--text-faint)' }}>From /next/feedback. Newest first.</p>

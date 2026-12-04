@@ -4,7 +4,6 @@ import {
   getDiscoveryCandidateCountsByGenre, getDiscoveryCandidateCountsByStatus, getRecentDiscoveryReviewDecisions,
   getRecentDiscoveryRunsWithCandidateCounts, YOUTUBE_GENRE_LABELS,
 } from '@/lib/db';
-import AdminTabs from '@/components/AdminTabs';
 import { DiscoveryRun, DiscoverySourceKey } from '@/lib/types';
 
 export const metadata: Metadata = { title: { absolute: 'Discovery — Scout' } };
@@ -79,7 +78,6 @@ export default async function AdminDiscoveryPage() {
 
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">Discovery</h1>
         <p className="text-sm" style={{ color: 'var(--text-faint)' }}>

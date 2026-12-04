@@ -4,7 +4,6 @@ import { requireAdmin } from '@/lib/auth';
 import { getPumpPatternReport, getRoundingExploitAudit, getSuspiciousTradingFlags } from '@/lib/db';
 import { formatCents } from '@/lib/format';
 import { COORDINATED_PAIR_WINDOW_MINUTES, PUMP_WINDOW_HOURS, RAPID_TRADE_WINDOW_MINUTES, THIN_ACCOUNT_DAYS } from '@/lib/market-integrity';
-import AdminTabs from '@/components/AdminTabs';
 
 export const metadata: Metadata = { title: { absolute: 'Market integrity — Scout' } };
 export const dynamic = 'force-dynamic';
@@ -22,7 +21,6 @@ export default async function AdminMarketIntegrityPage() {
 
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">Market integrity</h1>
         <p className="text-sm" style={{ color: 'var(--text-faint)' }}>

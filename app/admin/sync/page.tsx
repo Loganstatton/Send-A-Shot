@@ -5,7 +5,6 @@ import {
   getArtistsWithSoundchartsLink, getLatestSyncRun, getMissingPlatformLinksImpact, getRecentSyncFailures,
   getUnverifiedVideoMatchCount,
 } from '@/lib/db';
-import AdminTabs from '@/components/AdminTabs';
 import { SyncRun } from '@/lib/types';
 import { getYoutubeQuotaStatus, youtubeConfigured } from '@/lib/youtube';
 
@@ -62,7 +61,6 @@ export default async function AdminSyncPage() {
 
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">Sync health</h1>
         <p className="text-sm" style={{ color: 'var(--text-faint)' }}>

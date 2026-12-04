@@ -14,6 +14,7 @@ export default function DiscoveryQueue({ initial }: { initial: DiscoveryCandidat
   const [items, setItems] = useState(initial);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [ratingId, setRatingId] = useState<number | null>(null);   // the candidate whose approval form is open
+  const [listenId, setListenId] = useState<number | null>(null);   // the candidate whose video is playing here
 
   async function act(candidate: DiscoveryCandidate, action: 'watch' | 'pass' | 'approve', ratings?: ScoreInputs, dataOnly = false) {
     setBusyId(candidate.id);
@@ -74,6 +75,30 @@ export default function DiscoveryQueue({ initial }: { initial: DiscoveryCandidat
                 </p>
               )}
               <p className="text-sm mt-1" style={{ color: 'var(--accent)' }}>{c.flagged_reason}</p>
+              {c.yt_video_id && (
+                // Listen here before deciding: the video plays in the card (loaded only when asked for), with links
+                // to the video and the whole channel, where fan pages, reposts and AI channels give themselves away.
+                <div className="mt-2 flex flex-col gap-2">
+                  <div className="flex items-center gap-3 flex-wrap text-sm">
+                    <button type="button" className="btn btn-primary text-sm" data-testid="listen" onClick={() => setListenId(listenId === c.id ? null : c.id)}>
+                      {listenId === c.id ? 'Hide video' : '▶ Listen'}
+                    </button>
+                    <a href={`https://www.youtube.com/watch?v=${c.yt_video_id}`} target="_blank" rel="noreferrer" className="underline">Open on YouTube</a>
+                    {c.yt_channel_id && (
+                      <a href={`https://www.youtube.com/channel/${c.yt_channel_id}`} target="_blank" rel="noreferrer" className="underline">Their channel</a>
+                    )}
+                  </div>
+                  {listenId === c.id && (
+                    <iframe
+                      title={`${c.name} on YouTube`}
+                      src={`https://www.youtube-nocookie.com/embed/${c.yt_video_id}?autoplay=1&rel=0`}
+                      className="w-full max-w-[560px] aspect-video rounded-lg border-0"
+                      allow="autoplay; encrypted-media; picture-in-picture"
+                      allowFullScreen
+                    />
+                  )}
+                </div>
+              )}
               {c.yt_example_comment_2 && (
                 <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                   💬 &ldquo;{c.yt_example_comment_2}&rdquo; ({c.yt_example_comment_2_likes ?? 0} like{c.yt_example_comment_2_likes === 1 ? '' : 's'})
