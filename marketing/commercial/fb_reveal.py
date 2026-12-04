@@ -42,7 +42,7 @@ face_img = load_image(S('fb-face.png')); back_img = load_image(S('fb-back.png'))
 CW = 0.9; CH = CW * face_img.size[1] / face_img.size[0]
 root = link(bpy.data.objects.new('CardRoot', None))
 tilt = link(bpy.data.objects.new('CardTilt', None)); tilt.parent = root; tilt.rotation_euler = (math.radians(90), 0, 0)
-gold_edge = principled('GoldEdge', (1.0, 0.72, 0.38), metallic=1.0, rough=0.13, aniso=0.5)
+gold_edge = principled('Chrome', (0.93, 0.9, 0.87), metallic=1.0, rough=0.11, aniso=0.4)   # the commercial's card edge
 THK, BEV = 0.012, 0.008
 body = rounded_slab('CardBody', CW + 0.02, CH + 0.02, 0.06, depth=THK, bevel=BEV, mat=gold_edge); body.parent = tilt
 body.data.bevel_resolution = 6
@@ -77,14 +77,14 @@ def holo_face(name, img, holo=0.03, glow_keys=()):
     fn.links.new(amt.outputs[0], sock(mix.inputs, 'Factor', 'VALUE'))
     fn.links.new(tex.outputs['Color'], sock(mix.inputs, 'A', 'RGBA')); fn.links.new(ramp.outputs['Color'], sock(mix.inputs, 'B', 'RGBA'))
     fn.links.new(sock(mix.outputs, 'Result', 'RGBA'), fb.inputs['Emission Color'])
-    fn.links.new(tex.outputs['Color'], fb.inputs['Base Color'])
-    fb.inputs['Roughness'].default_value = 0.18
+    fb.inputs['Base Color'].default_value = (0, 0, 0, 1)
+    fb.inputs['Roughness'].default_value = 0.05
     fb.inputs['Coat Weight'].default_value = 1.0; fb.inputs['Coat Roughness'].default_value = 0.02
     keyed(fb.inputs['Emission Strength'], glow_keys or ((1, 0.55),))
     return m
 
-face_m = holo_face('CardFace', face_img, 0.035, ((1, 0.25), (HIT - 1, 0.35), (HIT, 1.5), (HIT + 12, 0.95), (END, 0.95)))
-back_m = holo_face('CardBackFace', back_img, 0.02, ((1, 0.55),))
+face_m = holo_face('CardFace', face_img, 0.022, ((1, 0.3), (HIT - 1, 0.4), (HIT, 1.35), (HIT + 10, 1.0), (END, 1.0)))
+back_m = holo_face('CardBackFace', back_img, 0.02, ((1, 0.9),))
 face = rounded_mesh('CardFace', CW, CH, 0.05, mat=face_m); face.parent = tilt; face.location.z = THK + BEV + 0.0012
 back = rounded_mesh('CardBack', CW, CH, 0.05, mat=back_m); back.parent = tilt; back.location.z = -(THK + BEV + 0.0012); back.rotation_euler.y = math.pi
 
@@ -206,7 +206,7 @@ def rim_curve(name, strength_keys, mat_color=EMBER_HOT, radius=0.0045):
     keyed(e.inputs['Strength'], strength_keys)
     return ob, c
 for k in range(2):
-    comet, cc = rim_curve(f'Comet{k}', [(HIT, 0.0), (HIT + 6, 24.0), (END - 4, 24.0), (END, 10.0)], GOLD, 0.007)
+    comet, cc = rim_curve(f'Comet{k}', [(HIT, 0.0), (HIT + 6, 22.0), (END - 4, 22.0), (END, 10.0)], (1.0, 0.62, 0.3), 0.007)
     cc.bevel_factor_start = 0.0; cc.keyframe_insert('bevel_factor_start', frame=HIT)
     cc.bevel_factor_end = 0.1; cc.keyframe_insert('bevel_factor_end', frame=HIT)
     cc.bevel_factor_start = 0.86; cc.keyframe_insert('bevel_factor_start', frame=END)
@@ -216,7 +216,7 @@ for k in range(2):
     visible(comet, [(HIT, END)])
 bpy.ops.mesh.primitive_torus_add(major_radius=0.62, minor_radius=0.009, major_segments=128, minor_segments=8)
 halo = bpy.context.active_object; halo.rotation_euler = (math.radians(90), 0, 0); halo.location = (0, 0.7, 0.14)
-hm, he = glow_material('HaloM', GOLD, 0.0); halo.data.materials.append(hm)
+hm, he = glow_material('HaloM', EMBER_HOT, 0.0); halo.data.materials.append(hm)
 for f, s_, st in ((HIT - 1, 0.7, 0.0), (HIT, 0.85, 16.0), (HIT + 14, 1.2, 3.0), (END, 1.32, 2.0)):
     halo.scale = (s_, s_, s_); halo.keyframe_insert('scale', frame=f)
     he.inputs['Strength'].default_value = st; he.inputs['Strength'].keyframe_insert('default_value', frame=f)
@@ -320,7 +320,7 @@ cam.key(34, (0.12, -4.6, 0.02), (0, 0, PACK_Z), (0, 0, PACK_Z))
 cam.key(RIP - 1, (0.05, -4.05, 0.0), (0, 0, PACK_Z + 0.05), (0, 0, PACK_Z))
 cam.key(RIP + 10, (0.0, -4.7, 0.25), (0, 0, 0.35), (0, -0.05, 0.5))
 cam.key(HIT, (0.08, -4.5, 0.12), (0, 0, 0.12), (0, 0, 0.12))
-cam.key(END, (-0.18, -3.85, 0.18), (0, 0, 0.14), (0, 0, 0.14))
+cam.key(END, (-0.16, -4.15, 0.0), (0, 0, -0.06), (0, 0, 0.14))
 cam.smooth()
 def lerp(a_, b_, t): return a_ + (b_ - a_) * t
 for f, (dx, dz) in ((HIT + 1, (0.018, -0.014)), (HIT + 3, (-0.012, 0.01)), (HIT + 5, (0.006, -0.005)), (HIT + 7, (-0.002, 0.002))):

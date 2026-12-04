@@ -1238,14 +1238,15 @@ export async function getScoreChanges(): Promise<Record<number, ScoreChange>> {
 // buys into an artist. UNIQUE(user_id, artist_id) makes this idempotent —
 // safe to call on every buy — and the row is never updated or deleted after
 // insert, including when the position is later sold down to zero.
-async function recordFoundingBelieverIfFirstBuy(userId: number, artistId: number, artist: Artist, score: number, priceCents: number, now: string) {
+async function recordFoundingBelieverIfFirstBuy(userId: number, artistId: number, artist: Artist, score: number, priceCents: number, now: string): Promise<boolean> {
   const { rank } = await db.prepare('SELECT COUNT(*) AS rank FROM next_founding_believers WHERE artist_id = ?').get(artistId) as { rank: number };
-  await db.prepare(`
+  const info = await db.prepare(`
     INSERT INTO next_founding_believers
       (user_id, artist_id, purchased_at, followers_count, monthly_listeners, next_score, next_price_cents, discovery_rank)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT DO NOTHING
   `).run(userId, artistId, now, artist.followers_count ?? null, artist.monthly_listeners ?? null, score, priceCents, rank + 1);
+  return info.changes > 0;
 }
 
 export async function getFoundingBelieverRecord(userId: number, artistId: number): Promise<FoundingBelieverRecord | undefined> {
@@ -1448,7 +1449,9 @@ export async function getNewArtistsThisWeek(days = 7): Promise<Artist[]> {
 }
 
 export type TradeResult =
-  | { ok: true; shares: number; priceCents: number; feeCents?: number; newBalanceCents: number; realizedPnlCents?: number }
+  | { ok: true; shares: number; priceCents: number; feeCents?: number; newBalanceCents: number; realizedPnlCents?: number;
+      // true when this buy was the player's first-ever buy of the artist and made their Founding Believer record
+      foundingBeliever?: boolean }
   | { ok: false; error: string };
 
 // Thrown inside the trade transaction to roll it back when the debit's own
@@ -1611,9 +1614,9 @@ export async function executeTrade(
         await recordMarketEvent({ artistId, kind: 'trade', createdAt: now, side: 'buy', creditsCents: amountCents, feeCents, shares: String(shares),
           fillPriceCents: executionCents, priceAfterCents: postPriceCents, depthCents, transactionId: tx.lastInsertRowid as number });
 
-        await recordFoundingBelieverIfFirstBuy(userId, artistId, artist, breakoutScore(artist), Math.round(executionCents), now);
+        const foundingBeliever = await recordFoundingBelieverIfFirstBuy(userId, artistId, artist, breakoutScore(artist), Math.round(executionCents), now);
 
-        return { ok: true, shares, priceCents: executionCents, feeCents, newBalanceCents: user.next_credits_cents - amountCents };
+        return { ok: true, shares, priceCents: executionCents, feeCents, newBalanceCents: user.next_credits_cents - amountCents, ...(foundingBeliever ? { foundingBeliever } : {}) };
       }
 
       // sell — never limited, never charged a fee

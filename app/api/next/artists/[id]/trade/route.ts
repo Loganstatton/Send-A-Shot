@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { executeTradeRequest, getFeedEvent, logEvent } from '@/lib/db';
+import { getFoundingCard } from '@/lib/founding-card';
 import { getSessionUser } from '@/lib/auth';
 import { NextTransactionType } from '@/lib/types';
 
@@ -55,7 +56,7 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     ? body.quotedPriceCents : undefined;
   const outcome = await executeTradeRequest(user.id, artistId, body.type, body.credits_amount_cents, idempotencyKey, { quotedPriceCents });
   const { status, body: responseBody, result } = outcome;
-  if (outcome.replayed || !result) return respond(status, responseBody);
+  if (outcome.replayed || !result) return respond(status, await withFoundingCard(user, artistId, responseBody));
 
   if (!result.ok) return respond(status, responseBody);
   await logEvent(user.id, body.type === 'buy' ? 'buy_completed' : 'sell_completed', { artistId, creditsAmountCents: body.credits_amount_cents });
@@ -72,5 +73,15 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     });
   }
 
-  return respond(status, responseBody);
+  return respond(status, await withFoundingCard(user, artistId, responseBody));
 }
+
+// A buy that was the player's first-ever buy of the artist made their Founding Believer record, and says so
+// (foundingBeliever: true): swap in the card so the trade panel can play the reveal. A resent request gets the same
+// answer, card included, since its first response may never have arrived; a later buy never carries the flag.
+async function withFoundingCard(user: { id: number; name: string }, artistId: number, body: unknown): Promise<unknown> {
+  if (!body || typeof body !== 'object' || (body as { foundingBeliever?: unknown }).foundingBeliever !== true) return body;
+  const card = await getFoundingCard(user.id, user.name, artistId);
+  return { ...(body as object), foundingBeliever: card ?? undefined };
+}
+
