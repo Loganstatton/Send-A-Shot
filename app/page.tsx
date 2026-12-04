@@ -10,6 +10,11 @@ import SyncAllButton from '@/components/SyncAllButton';
 import DeezerSyncButton from '@/components/DeezerSyncButton';
 import YoutubeVideoSyncButton from '@/components/YoutubeVideoSyncButton';
 import SoundchartsPhotoBackfillButton from '@/components/SoundchartsPhotoBackfillButton';
+import NeedsYou from '@/components/scout/NeedsYou';
+import { getPendingApplicationCount } from '@/lib/account-types';
+import { getOpenRequestCount } from '@/lib/artist-requests';
+import { getReportedProfileItems } from '@/lib/profile-social';
+import { getErrorReportCount, getPendingArtistClaimCount, getReportedUserTakePosts } from '@/lib/db';
 
 export const metadata: Metadata = { title: { absolute: 'Scout — Early Artist Discovery' } };
 export const dynamic = 'force-dynamic';
@@ -18,7 +23,8 @@ export default async function DashboardPage() {
   // The site's front door: a signed-out visitor sees NEXT (which explains
   // itself and can be browsed without an account), not a login form.
   if (!(await getSessionUser())) redirect('/next');
-  await requireInternal();
+  const me = await requireInternal();
+  const isAdmin = me.role === 'admin';
   const lastActivity = await getArtistLastActivityMap();
   const artists = (await getAllArtists())
     .map((a) => ({ ...a, score: breakoutScore(a), last_activity_at: lastActivity.get(a.id) }))
@@ -36,11 +42,23 @@ export default async function DashboardPage() {
   const fire = active.filter((a) => a.score >= 85).length;
   const watch = active.filter((a) => a.score >= 70 && a.score < 85).length;
 
+  const counts = {
+    candidates: newCandidateCount, claims: await getPendingArtistClaimCount(), requests: await getOpenRequestCount(),
+    applications: isAdmin ? await getPendingApplicationCount() : 0,
+    reports: isAdmin ? (await getReportedProfileItems()).length + (await getReportedUserTakePosts()).length : 0,
+    errors: isAdmin ? await getErrorReportCount(24) : 0,
+  };
+
+  // Today: what's waiting on you first, then the artists. The sync buttons and their last-run notes, which used
+  // to sit above everything, are tucked into "Data sync" (they also run every morning on their own).
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      <h1 className="text-2xl font-bold m-0">Today</h1>
+      <NeedsYou counts={counts} isAdmin={isAdmin} />
+
+      <div className="flex items-center justify-between flex-wrap gap-3 pt-2">
         <div>
-          <h1 className="text-2xl font-bold">Fastest Rising Artists</h1>
+          <h2 className="text-xl font-bold m-0">Fastest Rising Artists</h2>
           <p className="text-sm" style={{ color: 'var(--text-faint)' }}>Sorted by Breakout Score. Get to them before anyone else does.</p>
         </div>
         <div className="flex gap-2">
@@ -54,7 +72,9 @@ export default async function DashboardPage() {
         </div>
       </div>
 
-      <div className="flex items-start justify-between flex-wrap gap-3">
+      <details className="card">
+        <summary className="cursor-pointer text-sm font-semibold">Data sync <span className="font-normal" style={{ color: 'var(--text-faint)' }}>· runs every morning on its own; open to run it now or see the last results</span></summary>
+      <div className="flex items-start justify-between flex-wrap gap-3 mt-4">
         <div className="flex flex-col items-start gap-2">
           <SyncAllButton />
           <DeezerSyncButton />
@@ -132,6 +152,7 @@ export default async function DashboardPage() {
           )}
         </div>
       </div>
+      </details>
 
       {active.length === 0 && (
         <div className="card text-center py-12">

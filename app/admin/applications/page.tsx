@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { requireAdmin } from '@/lib/auth';
 import { getClaimableArtists, getPendingApplications, getRecentlyReviewedApplications } from '@/lib/account-types';
-import AdminTabs from '@/components/AdminTabs';
 import ApplicationReview from '@/components/ApplicationReview';
 import { LocalDateTime } from '@/components/LocalTime';
 
@@ -13,7 +12,6 @@ export default async function ApplicationsPage() {
   const [pending, reviewed, claimable] = await Promise.all([getPendingApplications(), getRecentlyReviewedApplications(), getClaimableArtists()]);
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">Artist &amp; Scout applications</h1>
         <p className="text-sm max-w-3xl" style={{ color: 'var(--text-faint)' }}>

@@ -1,9 +1,11 @@
 import { Inter } from 'next/font/google';
 import { getOpenRequestCount } from '@/lib/artist-requests';
 import './globals.css';
-import Header from '@/components/Header';
+import AppFrame from '@/components/scout/AppFrame';
+import { getPendingApplicationCount } from '@/lib/account-types';
+import { getReportedProfileItems } from '@/lib/profile-social';
 import { getSessionUser } from '@/lib/auth';
-import { getNewDiscoveryCandidateCount, getPendingArtistClaimCount } from '@/lib/db';
+import { getErrorReportCount, getNewDiscoveryCandidateCount, getPendingArtistClaimCount, getReportedUserTakePosts } from '@/lib/db';
 import type { Metadata } from 'next';
 
 // Scout's typography — Inter for text and numbers alike (tabular digits, see
@@ -37,14 +39,20 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUser();
   const isInternal = user?.role === 'internal' || user?.role === 'admin';
-  const newCandidateCount = isInternal ? await getNewDiscoveryCandidateCount() : 0;
-  const pendingArtistClaimCount = isInternal ? await getPendingArtistClaimCount() : 0;
-  const openArtistRequestCount = isInternal ? await getOpenRequestCount() : 0;
+  const isAdmin = user?.role === 'admin';
+  // What's waiting on staff, for SCOUT's badges (components/scout/ScoutShell.tsx). Admin-only queues are counted for admins only.
+  const counts = {
+    candidates: isInternal ? await getNewDiscoveryCandidateCount() : 0,
+    claims: isInternal ? await getPendingArtistClaimCount() : 0,
+    requests: isInternal ? await getOpenRequestCount() : 0,
+    applications: isAdmin ? await getPendingApplicationCount() : 0,
+    reports: isAdmin ? (await getReportedProfileItems()).length + (await getReportedUserTakePosts()).length : 0,
+    errors: isAdmin ? await getErrorReportCount(24) : 0,
+  };
   return (
     <html lang="en">
       <body className={sans.variable}>
-        <Header user={user} newCandidateCount={newCandidateCount} pendingArtistClaimCount={pendingArtistClaimCount} openArtistRequestCount={openArtistRequestCount} />
-        <main className="container py-6">{children}</main>
+        <AppFrame user={user} counts={counts}>{children}</AppFrame>
       </body>
     </html>
   );

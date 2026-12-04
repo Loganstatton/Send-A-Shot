@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { requireAdmin } from '@/lib/auth';
 import { getNextRoster } from '@/lib/next-roster';
-import AdminTabs from '@/components/AdminTabs';
 import NextRosterManager from '@/components/NextRosterManager';
 
 export const metadata: Metadata = { title: { absolute: 'NEXT roster — Scout' } };
@@ -12,7 +11,6 @@ export default async function NextRosterPage() {
   const roster = await getNextRoster();
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">NEXT roster</h1>
         <p className="text-sm max-w-3xl" style={{ color: 'var(--text-faint)' }}>

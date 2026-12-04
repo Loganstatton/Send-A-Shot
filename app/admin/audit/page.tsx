@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { requireAdmin } from '@/lib/auth';
 import { getAuditLog } from '@/lib/audit';
-import AdminTabs from '@/components/AdminTabs';
 
 export const metadata: Metadata = { title: { absolute: 'Audit log — Scout' } };
 export const dynamic = 'force-dynamic';
@@ -11,7 +10,6 @@ export default async function AuditPage() {
   const entries = await getAuditLog();
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">Audit log</h1>
         <p className="text-sm" style={{ color: 'var(--text-faint)' }}>

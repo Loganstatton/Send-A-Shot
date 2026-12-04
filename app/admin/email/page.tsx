@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { requireAdmin } from '@/lib/auth';
 import { getEmailStats } from '@/lib/email';
-import AdminTabs from '@/components/AdminTabs';
 import SendTestEmailButton from '@/components/SendTestEmailButton';
 import { LocalDateTime } from '@/components/LocalTime';
 
@@ -23,7 +22,6 @@ export default async function AdminEmailPage() {
 
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">Email</h1>
         <p className="text-sm" style={{ color: 'var(--text-faint)' }}>

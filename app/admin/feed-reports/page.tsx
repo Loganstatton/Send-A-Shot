@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { requireAdmin } from '@/lib/auth';
 import { getReportedUserTakePosts } from '@/lib/db';
-import AdminTabs from '@/components/AdminTabs';
 import FeedReportsList from '@/components/FeedReportsList';
 import ProfileReportsList from '@/components/ProfileReportsList';
 import { getReportedProfileItems } from '@/lib/profile-social';
@@ -22,7 +21,6 @@ export default async function FeedReportsPage() {
 
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">Feed reports</h1>
         <p className="text-sm" style={{ color: 'var(--text-faint)' }}>

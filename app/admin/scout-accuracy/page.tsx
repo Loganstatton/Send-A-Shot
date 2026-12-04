@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import { getScoutAccuracyRows, getScoutAccuracySummary, interpretCorrelation, MIN_DAYS_FOR_ACCURACY_ROW } from '@/lib/scout-accuracy';
-import AdminTabs from '@/components/AdminTabs';
 
 export const metadata: Metadata = { title: { absolute: 'Scout accuracy — Scout' } };
 export const dynamic = 'force-dynamic';
@@ -15,7 +14,6 @@ export default async function AdminScoutAccuracyPage() {
 
   return (
     <div className="space-y-6">
-      <AdminTabs />
       <div>
         <h1 className="text-2xl font-bold">Was Scout right?</h1>
         <p className="text-sm" style={{ color: 'var(--text-faint)' }}>
