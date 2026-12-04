@@ -286,6 +286,20 @@ async function resolveChannelId(url: string): Promise<YoutubeResult<string | nul
   return { ok: true, data: typeof id === 'string' ? id : null };
 }
 
+// A channel's own title and "About" description, by its URL (@handle, /channel/UC…, /user/…): 1 quota unit
+// (0 extra when the URL already holds the id). Used to check an Artist's verification code is in their bio
+// (lib/artist-signup.ts). null = not a channel URL we can read, or no such channel.
+export async function getChannelAbout(url: string): Promise<YoutubeResult<{ channelId: string; title: string; description: string } | null>> {
+  const parsed = parseChannelUrl(url);
+  if (!parsed) return { ok: true, data: null };
+  const params: Record<string, string> = 'channelId' in parsed ? { id: parsed.channelId } : 'handle' in parsed ? { forHandle: parsed.handle } : { forUsername: parsed.username };
+  const result = await youtubeFetch('/channels', { part: 'snippet', ...params });
+  if (!result.ok) return result;
+  const item = result.data?.items?.[0];
+  if (!item || typeof item.id !== 'string') return { ok: true, data: null };
+  return { ok: true, data: { channelId: item.id, title: String(item.snippet?.title ?? ''), description: String(item.snippet?.description ?? '') } };
+}
+
 // Skip titles that are technically uploads but a poor choice for a hero
 // video — shorts, livestream VODs, trailers/teasers/BTS clips.
 const POOR_HERO_VIDEO_TITLE = /\b(shorts?|live|trailer|teaser|behind the scenes)\b/i;

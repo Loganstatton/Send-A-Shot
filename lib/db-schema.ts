@@ -1115,4 +1115,20 @@ ALTER TABLE artists ADD COLUMN IF NOT EXISTS country_code TEXT COLLATE "C";
     id: '023_artist_ai_flag',
     sql: `ALTER TABLE artists ADD COLUMN IF NOT EXISTS ai_flag TEXT;`,
   },
+  {
+    // Artists join NEXT themselves (lib/artist-signup.ts): an Artist application carries a one-off code the artist
+    // puts in their YouTube or Instagram bio to prove it's them (checked automatically on YouTube, by staff
+    // elsewhere), and the version of the Artist Terms they accepted.
+    id: '024_artist_signup',
+    sql: `
+ALTER TABLE account_applications ADD COLUMN IF NOT EXISTS verification_code TEXT COLLATE "C";
+ALTER TABLE account_applications ADD COLUMN IF NOT EXISTS verification_checked_at TEXT COLLATE "C";
+ALTER TABLE account_applications ADD COLUMN IF NOT EXISTS verification_check_note TEXT COLLATE "C";
+ALTER TABLE account_applications ADD COLUMN IF NOT EXISTS verified_at TEXT COLLATE "C";
+ALTER TABLE account_applications ADD COLUMN IF NOT EXISTS verified_via TEXT COLLATE "C";
+ALTER TABLE account_applications ADD COLUMN IF NOT EXISTS verified_by BIGINT REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE account_applications ADD COLUMN IF NOT EXISTS artist_terms_version TEXT COLLATE "C";
+ALTER TABLE account_applications ADD COLUMN IF NOT EXISTS artist_terms_accepted_at TEXT COLLATE "C";
+`,
+  },
 ];

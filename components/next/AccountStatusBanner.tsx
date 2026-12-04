@@ -1,10 +1,13 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import VerificationCode from './VerificationCode';
 
 // Under the header while an Artist or Scout application is open, or after one was turned down (lib/account-types.ts).
 // A turned-down applicant gets one choice here: become a Trader, which is final too.
-export default function AccountStatusBanner({ kind, status, note }: { kind: 'artist' | 'scout'; status: 'pending' | 'rejected'; note?: string | null }) {
+export default function AccountStatusBanner({ kind, status, note, code, verified = false }: {
+  kind: 'artist' | 'scout'; status: 'pending' | 'rejected'; note?: string | null; code?: string | null; verified?: boolean;
+}) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -25,9 +28,13 @@ export default function AccountStatusBanner({ kind, status, note }: { kind: 'art
       <div className="rounded-[12px] px-4 py-3 text-[13.5px] flex flex-wrap items-center gap-x-4 gap-y-2"
         style={{ background: 'var(--surface-2)', border: '1px solid var(--border-soft)', color: 'var(--text-muted)' }}>
         {status === 'pending' ? (
-          <span>
-            <strong style={{ color: 'var(--text)' }}>Your {label} application is being reviewed.</strong> You can browse and listen meanwhile — {label} accounts don’t trade.
-          </span>
+          <div className="flex flex-col gap-3 w-full">
+            <span>
+              <strong style={{ color: 'var(--text)' }}>Your {label} application is being reviewed.</strong> You can browse and listen meanwhile — {label} accounts don’t trade.
+              {kind === 'artist' && code && !verified && <> First, put your code in your bio:</>}
+            </span>
+            {kind === 'artist' && code && <div className="max-w-[460px]"><VerificationCode code={code} verified={verified} compact /></div>}
+          </div>
         ) : (
           <>
             <span className="flex-1 min-w-[240px]">

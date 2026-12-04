@@ -27,5 +27,5 @@ export async function POST(req: Request) {
   if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
   const r = await applyForAccountType(user.id, type, checked.value);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: 409 });
-  return NextResponse.json({ ok: true, accountType: type, status: 'pending' }, { status: 201 });
+  return NextResponse.json({ ok: true, accountType: type, status: 'pending', verificationCode: r.verificationCode }, { status: 201 });
 }

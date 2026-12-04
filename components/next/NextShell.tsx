@@ -61,7 +61,8 @@ export default async function NextShell({ children, onboarding = true }: { child
       {choosing && <AccountTypeChooser genreOptions={genreOptions} artists={claimable} />}
       {showOnboarding && <NextOnboarding startingCreditsCents={NEXT_STARTING_CREDITS_CENTS} genreOptions={genreOptions} />}
       {user && openApplication && (user.account_status === 'pending' || user.account_status === 'rejected') && (
-        <AccountStatusBanner kind={openApplication.kind} status={user.account_status} note={user.account_status === 'rejected' ? openApplication.review_note : null} />
+        <AccountStatusBanner kind={openApplication.kind} status={user.account_status} note={user.account_status === 'rejected' ? openApplication.review_note : null}
+          code={openApplication.verification_code ?? null} verified={Boolean(openApplication.verified_at)} />
       )}
       <ViewerProvider guest={!user}>
         <main id="main-content" tabIndex={-1} className="max-w-[1280px] mx-auto px-5 sm:px-8 md:px-12 pt-5 pb-8 sm:py-14 outline-none">{children}</main>
