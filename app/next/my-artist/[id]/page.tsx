@@ -10,7 +10,6 @@ import ArtistProfileEditForm from '@/components/next/ArtistProfileEditForm';
 import ArtistPhotoSubmitForm from '@/components/next/ArtistPhotoSubmitForm';
 import ArtistRequestForm from '@/components/next/ArtistRequestForm';
 import { getArtistProfileStats, getOwnerRequests, OWNER_KINDS, REQUEST_KIND_LABELS } from '@/lib/artist-requests';
-import QRCode from 'qrcode';
 import { headers } from 'next/headers';
 import ArtistPromoKit from '@/components/next/ArtistPromoKit';
 import { appBaseUrl, artistShareUrl, FOUNDING_EDITION_SPOTS, foundingSpotsLeft, getArtistLinkStats, promoPosts } from '@/lib/artist-promo';
@@ -64,7 +63,6 @@ export default async function MyArtistDashboardPage(props: { params: Promise<{ i
   const origin = h.get('host') ? `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('host')}` : undefined;
   const link = artistShareUrl(id, appBaseUrl(origin));
   const spotsLeft = foundingSpotsLeft(earlyBackerCount);
-  const qrSvg = await QRCode.toString(link, { type: 'svg', margin: 1, color: { dark: '#120b0a', light: '#f3f2ed' }, errorCorrectionLevel: 'M' });
   const linkStats = await getArtistLinkStats(id, 30);
 
   return (
@@ -90,7 +88,7 @@ export default async function MyArtistDashboardPage(props: { params: Promise<{ i
         </span>
       </div>
 
-      <ArtistPromoKit artistName={artist.name} link={link} qrSvg={qrSvg} imageUrl={`/api/next/artists/${id}/promo-image`} posts={promoPosts(artist.name, link, spotsLeft)} />
+      <ArtistPromoKit artistName={artist.name} link={link} qrUrl={`/api/next/artists/${id}/qr`} imageUrl={`/api/next/artists/${id}/promo-image`} posts={promoPosts(artist.name, link, spotsLeft)} />
 
       <section aria-labelledby="link-stats" className="next-card p-6 flex flex-col gap-4" data-testid="link-stats">
         <h2 id="link-stats" className="font-display font-bold text-lg m-0">What your link brought in — last {linkStats.days} days</h2>

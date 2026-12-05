@@ -147,7 +147,7 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-tA', '-c', `SET search_path T
     dash.on('pageerror', (e) => errors.push(String(e)));
     await dash.goto(`${BASE}/next/my-artist/${artistId}`, { waitUntil: 'networkidle' });
     check('her dashboard has her link (with ?from=artist), the QR code and the story image', (await dash.getByTestId('promo-link').innerText()).endsWith(`/next/artists/${artistId}?from=artist`)
-      && (await dash.locator('[data-testid="promo-qr"] svg').count()) === 1 && (await dash.getByTestId('promo-image').count()) === 1);
+      && (await dash.getByTestId('promo-qr').count()) === 1 && (await dash.getByTestId('promo-image').count()) === 1);
     const postsText = await dash.getByTestId('promo-post-founding').innerText();
     check('…ready-made posts with the spots left and "virtual Credits", and no money talk', /8 spots left/.test(postsText) && /virtual Credits/.test(postsText) && !/money|profit|invest/i.test(postsText.replace('No real money', '')));
     const ls = await dash.getByTestId('link-stats').innerText();
@@ -162,6 +162,12 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-tA', '-c', `SET search_path T
     check('the story image is a 1080×1920 PNG', img.ok && img.headers.get('content-type') === 'image/png' && png.readUInt32BE(16) === 1080 && png.readUInt32BE(20) === 1920);
     const dl = await fetch(`${BASE}/api/next/artists/${artistId}/promo-image?download=1`);
     check('…and downloads as a file', /attachment; filename="lena-vale-on-next.png"/.test(dl.headers.get('content-disposition') ?? ''));
+    const qr = await fetch(`${BASE}/api/next/artists/${artistId}/qr?download=1`);
+    check('…and the QR code is an SVG file of her link', qr.ok && /image\/svg\+xml/.test(qr.headers.get('content-type') ?? '') && /<svg/.test(await qr.text())
+      && /filename="lena-vale-next-qr.svg"/.test(qr.headers.get('content-disposition') ?? ''));
+    await dash.getByTestId('promo-link').scrollIntoViewIfNeeded();
+    await dash.locator('[data-testid="promo-kit"]').getByRole('button', { name: 'Copy' }).first().click();
+    check('Copy always answers (here the test browser blocks the clipboard, so it says so)', await until(async () => /Copied|blocked copying/.test(await dash.getByTestId('promo-kit').innerText())));
     check('the Privacy Policy explains the artist-link cookie', /artist&#x27;s own NEXT link|artist’s own NEXT link|artist's own NEXT link/.test(await (await fetch(`${BASE}/privacy`)).text()));
 
     r = await founder.post('/api/admin/market/reconcile');
