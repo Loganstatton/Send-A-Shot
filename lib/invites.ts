@@ -78,7 +78,7 @@ export async function checkInvite(rawCode: string): Promise<InviteCheck> {
   if (!row || row.revoked_at) return { ok: false, error: 'That invite code is not valid.' };
   if (row.used_at) return { ok: false, error: 'That invite code has already been used.' };
   const { used, cap } = await inviteSummary();
-  if (used >= cap) return { ok: false, error: 'The beta is full right now — thanks for your interest.' };
+  if (used >= cap) return { ok: false, error: 'Sign-ups are full right now — thanks for your interest.' };
   return { ok: true, id: Number(row.id) };
 }
 

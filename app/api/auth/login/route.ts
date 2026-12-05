@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { SUSPENDED_MESSAGE } from '@/lib/suspension';
 import { z } from 'zod';
 import { getUserByEmail, logEvent, recordLogin } from '@/lib/db';
 import { hashPassword, setSessionCookie, verifyPassword } from '@/lib/auth';
@@ -39,6 +40,10 @@ export async function POST(req: Request) {
   if (Math.random() < 0.02) await pruneAttempts();
   if (!user || !ok) {
     return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
+  }
+  // Only said after the right password, so it doesn't reveal which emails have accounts.
+  if (user.suspended_at) {
+    return NextResponse.json({ error: SUSPENDED_MESSAGE }, { status: 403 });
   }
 
   await setSessionCookie(user.id);

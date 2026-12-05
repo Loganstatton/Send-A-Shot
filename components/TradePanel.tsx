@@ -1,5 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
+import { haptic } from '@/lib/native-app';
 import { useEffect, useRef, useState } from 'react';
 import { formatCents } from '@/lib/format';
 import {
@@ -172,6 +173,7 @@ export default function TradePanel({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Trade failed');
+      void haptic(data.foundingBeliever ? 'heavy' : 'success');   // felt in the iPhone app (lib/native-app.ts)
       setSuccess(
         mode === 'buy'
           ? `Bought ${Number(data.shares).toFixed(4)} shares of ${artistName} at ${formatCents(data.priceCents)}${data.feeCents ? ` (fee ${formatCents(data.feeCents)})` : ''}.`

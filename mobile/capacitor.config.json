@@ -1,0 +1,22 @@
+{
+  "appId": "com.sendashot.next",
+  "appName": "NEXT",
+  "webDir": "www",
+  "server": {
+    "url": "https://send-a-shot.onrender.com/next",
+    "allowNavigation": ["send-a-shot.onrender.com"],
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#140c0b",
+    "appendUserAgent": "NEXTApp/1.0",
+    "limitsNavigationsToAppBoundDomains": false,
+    "scrollEnabled": true
+  },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 600, "backgroundColor": "#140c0b", "showSpinner": false },
+    "StatusBar": { "style": "DARK", "overlaysWebView": true },
+    "PushNotifications": { "presentationOptions": ["badge", "sound", "alert"] }
+  }
+}

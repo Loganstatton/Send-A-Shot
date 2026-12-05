@@ -80,7 +80,7 @@ describe('invite-only signup', () => {
     expect((await signUp(r.codes[1])).status).toBe(201);
     const full = await signUp(r.codes[2]);
     expect(full.status).toBe(403);
-    expect((await full.json()).error).toMatch(/beta is full/);
+    expect((await full.json()).error).toMatch(/sign-ups are full/i);
     expect((await inviteSummary()).used).toBe(2);
   });
 

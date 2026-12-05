@@ -1157,4 +1157,42 @@ CREATE TABLE IF NOT EXISTS user_blocks (
 CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked ON user_blocks (blocked_id);
 `,
   },
+  {
+    // Staff can suspend an account that breaks the content rules (lib/suspension.ts; Terms §5): it's signed out,
+    // can't sign in, and everything it posted stops showing. Reversible; every change is in the audit log.
+    // Plus the public Support page's messages.
+    id: '026_suspensions_support',
+    sql: `
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TEXT COLLATE "C";
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
+-- Messages from the public Support page (lib/support.ts): anyone can send one, signed in or not.
+CREATE TABLE IF NOT EXISTS support_requests (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  email TEXT COLLATE "C" NOT NULL,
+  topic TEXT COLLATE "C" NOT NULL,
+  message TEXT NOT NULL,
+  ip_key TEXT COLLATE "C",
+  created_at TEXT COLLATE "C" NOT NULL,
+  handled_at TEXT COLLATE "C",
+  handled_by BIGINT REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_support_requests_open ON support_requests (handled_at, created_at);
+-- An artist retired from NEXT with every holder paid out (lib/artist-retirement.ts). Kept, never deleted.
+ALTER TABLE artists ADD COLUMN IF NOT EXISTS next_retired_at TEXT COLLATE "C";
+-- On NEXT at all (lib/next-listing.ts): off for a retired artist, and for Scout-added artists while NEXT lists only
+-- artists who joined. Everyone already listed stays listed.
+ALTER TABLE artists ADD COLUMN IF NOT EXISTS next_listed BOOLEAN NOT NULL DEFAULT TRUE;
+-- Push notification addresses from the iPhone app (lib/push.ts): one row per device, deleted with the account.
+CREATE TABLE IF NOT EXISTS push_tokens (
+  token TEXT COLLATE "C" PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  platform TEXT COLLATE "C" NOT NULL,
+  created_at TEXT COLLATE "C" NOT NULL,
+  last_seen_at TEXT COLLATE "C" NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_tokens_user ON push_tokens (user_id);
+`,
+  },
 ];

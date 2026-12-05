@@ -97,7 +97,7 @@ export default function AuthForm({ mode, inviteRequired = false, initialInviteCo
           <div>
             <label className="label" htmlFor="auth-invite">Invite code</label>
             <input id="auth-invite" className="input" value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} required={inviteRequired} autoCapitalize="characters" autoComplete="off" />
-            {inviteRequired && <p className="text-xs mt-1.5 text-neutral-400">NEXT is in an invite-only beta. Your code is in the invite you were sent.</p>}
+            {inviteRequired && <p className="text-xs mt-1.5 text-neutral-400">NEXT is invite-only right now. Your code is in the invite you were sent.</p>}
           </div>
         )}
         {mode === 'signup' && (

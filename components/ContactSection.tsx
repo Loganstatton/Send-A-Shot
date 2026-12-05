@@ -11,7 +11,7 @@ export default function ContactSection({ heading = 'Contact us' }: { heading?: s
         Questions, a request about your data (to see, correct or delete it), or something to report? {email ? (
           <>Email us at <a href={`mailto:${email}`} className="underline">{email}</a>, or use </>
         ) : <>Use </>}
-        the <a href="/next/feedback" className="underline">feedback form</a> in NEXT (you&apos;ll need to be logged in). For anything about your
+        the contact form on our <a href="/support#contact" className="underline">Support page</a> (no sign-in needed). For anything about your
         account, include the email address you signed up with. You can also delete your account yourself at any time
         from Settings.
       </p>

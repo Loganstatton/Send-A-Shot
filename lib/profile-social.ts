@@ -1,6 +1,8 @@
 import { db } from './pg';
+import { pushToPlayer } from './push';
 import { logAdminAction } from './audit';
 import type { User } from './types';
+import { checkText } from './content-filter';
 
 // Every player's profile is social: a Trader, or an approved Artist or Scout (lib/account-types.ts), has a photo, a
 // bio and posts; anyone signed in can follow them, like their posts and comment. Moderation is light but real:
@@ -34,6 +36,8 @@ function cleanText(v: unknown, max: number): { ok: true; text: string } | { ok: 
   const text = typeof v === 'string' ? v.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() : '';
   if (!text) return { ok: false, error: 'Write something first.' };
   if (text.length > max) return { ok: false, error: `Keep it under ${max.toLocaleString()} characters.` };
+  const filtered = checkText(text, 'Your post');
+  if (!filtered.ok) return filtered;
   return { ok: true, text };
 }
 function cleanLink(v: unknown): { ok: true; url: string | null } | { ok: false; error: string } {
@@ -86,6 +90,7 @@ export async function getProfilePosts(authorId: number, viewerId: number | null,
       (SELECT COUNT(*) FROM profile_post_comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL AND c.hidden_at IS NULL) AS comment_count
     FROM profile_posts p
     WHERE p.author_id = ? AND p.deleted_at IS NULL AND p.hidden_at IS NULL ${opts.before ? 'AND p.id < ?' : ''}
+      AND NOT EXISTS (SELECT 1 FROM users su WHERE su.id = p.author_id AND su.suspended_at IS NOT NULL)
     ORDER BY p.id DESC LIMIT ${PAGE}
   `).all(viewerId ?? 0, authorId, ...(opts.before ? [opts.before] : []))) as (Omit<ProfilePost, 'comments'> & { liked_by_viewer: boolean | number })[];
   if (rows.length === 0) return [];
@@ -93,7 +98,7 @@ export async function getProfilePosts(authorId: number, viewerId: number | null,
   const comments = (await db.prepare(`
     SELECT c.id, c.post_id, c.user_id, u.name AS user_name, u.avatar_url AS user_avatar, c.body, c.created_at
     FROM profile_post_comments c JOIN users u ON u.id = c.user_id
-    WHERE c.post_id IN (${ids.map(() => '?').join(',')}) AND c.deleted_at IS NULL AND c.hidden_at IS NULL
+    WHERE c.post_id IN (${ids.map(() => '?').join(',')}) AND c.deleted_at IS NULL AND c.hidden_at IS NULL AND u.suspended_at IS NULL
       AND c.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
       AND c.user_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
     ORDER BY c.id ASC
@@ -130,6 +135,10 @@ export async function addComment(user: Who, postId: number, body: unknown): Prom
   const recent = Number(((await db.prepare('SELECT COUNT(*) AS c FROM profile_post_comments WHERE user_id = ? AND created_at >= ?').get(user.id, since(10 * 60_000))) as { c: number }).c);
   if (recent >= COMMENTS_PER_10_MIN) return { ok: false, error: 'You’re commenting very fast — wait a few minutes.', status: 429 };
   const info = await db.prepare('INSERT INTO profile_post_comments (post_id, user_id, body, created_at) VALUES (?, ?, ?, ?)').run(postId, user.id, t.text, now());
+  if (post.author_id !== user.id) {
+    const who = ((await db.prepare('SELECT name FROM users WHERE id = ?').get(user.id)) as { name: string } | undefined)?.name ?? 'Someone';
+    pushToPlayer(post.author_id, 'social', { title: `${who} commented on your post`, body: t.text, url: `/next/profile/${post.author_id}` });
+  }
   return { ok: true, id: info.lastInsertRowid as number };
 }
 
@@ -156,7 +165,13 @@ export async function setFollow(user: Who, followeeId: number, follow: boolean):
   const target = (await db.prepare('SELECT account_type, account_status FROM users WHERE id = ?').get(followeeId)) as Pick<User, 'account_type' | 'account_status'> | undefined;
   if (!target || !hasSocialProfile(target)) return { ok: false, error: 'That profile can’t be followed yet.', status: 404 };
   if (follow && (await isBlockedEitherWay(user.id, followeeId))) return { ok: false, error: 'You can’t follow this profile.', status: 403 };
-  if (follow) await db.prepare('INSERT INTO profile_follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(user.id, followeeId, now());
+  if (follow) {
+    const added = await db.prepare('INSERT INTO profile_follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING RETURNING follower_id').run(user.id, followeeId, now());
+    if (added.changes > 0) {
+      const who = ((await db.prepare('SELECT name FROM users WHERE id = ?').get(user.id)) as { name: string } | undefined)?.name ?? 'Someone';
+      pushToPlayer(followeeId, 'social', { title: 'New follower', body: `${who} followed you on NEXT.`, url: `/next/profile/${user.id}` });
+    }
+  }
   else await db.prepare('DELETE FROM profile_follows WHERE follower_id = ? AND followee_id = ?').run(user.id, followeeId);
   return { ok: true, followers: (await getFollowCounts(followeeId)).followers };
 }
@@ -235,18 +250,18 @@ export async function getSocialActivityFor(userId: number, sinceIso: string) {
     db.prepare(`
       SELECT c.id, c.post_id, c.created_at, u.name AS user_name FROM profile_post_comments c
       JOIN profile_posts p ON p.id = c.post_id JOIN users u ON u.id = c.user_id
-      WHERE p.author_id = ? AND c.user_id <> ? AND c.created_at >= ? AND c.deleted_at IS NULL AND c.hidden_at IS NULL
+      WHERE p.author_id = ? AND c.user_id <> ? AND c.created_at >= ? AND c.deleted_at IS NULL AND c.hidden_at IS NULL AND u.suspended_at IS NULL
         AND c.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
       ORDER BY c.id DESC LIMIT 30`).all(userId, userId, sinceIso, userId),
     db.prepare(`
       SELECT f.follower_id, f.created_at, u.name AS user_name FROM profile_follows f JOIN users u ON u.id = f.follower_id
-      WHERE f.followee_id = ? AND f.created_at >= ?
+      WHERE f.followee_id = ? AND f.created_at >= ? AND u.suspended_at IS NULL
         AND f.follower_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
       ORDER BY f.created_at DESC LIMIT 30`).all(userId, sinceIso, userId),
     db.prepare(`
       SELECT p.id, p.author_id, p.created_at, u.name AS author_name, u.account_type FROM profile_posts p
       JOIN profile_follows f ON f.followee_id = p.author_id AND f.follower_id = ? JOIN users u ON u.id = p.author_id
-      WHERE p.created_at >= ? AND p.deleted_at IS NULL AND p.hidden_at IS NULL ORDER BY p.id DESC LIMIT 30`).all(userId, sinceIso),
+      WHERE p.created_at >= ? AND p.deleted_at IS NULL AND p.hidden_at IS NULL AND u.suspended_at IS NULL ORDER BY p.id DESC LIMIT 30`).all(userId, sinceIso),
   ]);
   return {
     comments: comments as { id: number; post_id: number; created_at: string; user_name: string }[],
@@ -259,6 +274,8 @@ export async function getSocialActivityFor(userId: number, sinceIso: string) {
 export async function setBio(userId: number, raw: unknown): Promise<Result<{ bio: string | null }>> {
   const bio = typeof raw === 'string' ? raw.replace(/\s*\n\s*/g, ' ').trim() : '';
   if (bio.length > BIO_MAX) return { ok: false, error: `Keep your bio under ${BIO_MAX} characters.` };
+  const filtered = checkText(bio, 'Your bio');
+  if (!filtered.ok) return filtered;
   await db.prepare('UPDATE users SET bio = ? WHERE id = ?').run(bio || null, userId);
   return { ok: true, bio: bio || null };
 }

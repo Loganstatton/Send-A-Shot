@@ -5,7 +5,8 @@
 //   user:<id>         a player's Credits                       reserve:<artist id>  what that artist's market maker holds
 //   fees              the 0.5% buy-fee pool                    issuance             Credits given to players (negative)
 //   opening_reserve   virtual Credits that funded reserves at migration (negative)
-//   liquidity         virtual Credits added by approved depth increases (negative)
+//   liquidity         virtual Credits added by approved depth increases, and NEXT's top-up when an artist is
+//                     retired and its holders are paid out (lib/artist-retirement.ts) (negative)
 //   retired           Credits of deleted accounts / artists
 // Every entry's rows sum to zero, so Credits are never created or destroyed except through the three
 // disclosed sources (issuance, opening_reserve, liquidity), and reconciliation proves it.
@@ -27,7 +28,7 @@ export const reserveAccount = (artistId: number) => `reserve:${artistId}`;
 
 export type LedgerKind =
   | 'opening_balance' | 'opening_reserve' | 'signup_grant' | 'buy' | 'sell' | 'depth_topup' | 'account_deleted' | 'artist_deleted'
-  | 'owner_adjustment';
+  | 'owner_adjustment' | 'artist_retired';
 export type LedgerLeg = { account: string; amountCents: number; userId?: number | null; artistId?: number | null };
 
 // Writes one balanced entry. Must run inside the same db.transaction() as the balance changes it records.

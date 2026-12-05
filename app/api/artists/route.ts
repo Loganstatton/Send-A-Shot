@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { applyListingPolicyToNewArtist } from '@/lib/next-listing';
 import { createArtist, findArtistsByName, getAllArtists, setFeaturedVideoMatchType, stampSourceSyncedAt, stampYoutubeNoMatch, updateArtist } from '@/lib/db';
 import { getInternalUser } from '@/lib/auth';
 import { isUniqueViolation } from '@/lib/pg';
@@ -34,6 +35,7 @@ export async function POST(req: Request) {
   let artist: Artist;
   try {
     artist = await createArtist(body, user);
+    await applyListingPolicyToNewArtist(artist.id);   // lib/next-listing.ts
   } catch (err: any) {
     // The one case that IS blocked: the same Soundcharts identity linked
     // twice (see the unique index in lib/db.ts) — that's not "two artists

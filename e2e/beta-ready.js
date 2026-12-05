@@ -158,7 +158,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     check('the share preview image renders (1200×630 PNG)', card.ok && card.headers.get('content-type') === 'image/png');
     check('every page carries a share preview (title and image)', /<meta property="og:image" content="[^"]*\/api\/share-card/.test(home) && /<meta name="twitter:card" content="summary_large_image"/.test(home));
     const inviteHtml = await fetch(`${BASE}/signup?invite=${code}`).then((x) => x.text());
-    check('an invite link previews as an invitation', /<meta property="og:title" content="You&#x27;re invited to the NEXT beta"/.test(inviteHtml) && /share-card\?v=invite/.test(inviteHtml));
+    check('an invite link previews as an invitation', /<meta property="og:title" content="You&#x27;re invited to NEXT"/.test(inviteHtml) && /share-card\?v=invite/.test(inviteHtml));
     const usedHtml = await fetch(`${BASE}/signup?invite=${code}`).then((x) => x.text());
     check('a used invite says so before the form is filled', /already been used/.test(usedHtml));
     const manifest = await fetch(`${BASE}/manifest.webmanifest`);
@@ -169,7 +169,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
       check(`${path} is in NEXT's look with a contact section`, await isNextShell() && (await page.locator('#contact').count()) === 1
         && /feedback form/.test(await page.locator('#contact').innerText()));
     }
-    check('the footer has a Contact link', (await page.locator('footer a[href="/privacy#contact"]').count()) === 1);
+    check('the footer has a Help & support link', (await page.locator('footer a[href="/support"]').count()) === 1);
     check('no page errors', errors.length === 0, errors.join(' | '));
   } catch (e) {
     check('suite ran without errors', false, String((e && e.stack) || e) + '\n' + log.slice(-2000));

@@ -1,3 +1,4 @@
+import { isListedOnNext } from '@/lib/next-listing';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
@@ -14,7 +15,7 @@ export default async function EditCollectionPage(props: { params: Promise<{ id: 
   const id = Number((await props.params).id);
   const collection = Number.isInteger(id) ? await getCollectionById(id) : undefined;
   if (!collection) notFound();
-  const roster = (await getAllArtists()).filter((a) => a.stage !== 'passed').sort((a, b) => a.name.localeCompare(b.name));
+  const roster = (await getAllArtists()).filter(isListedOnNext).sort((a, b) => a.name.localeCompare(b.name));
   const nameById = new Map(roster.map((a) => [a.id, a.name]));
   return (
     <div className="space-y-6 max-w-3xl">

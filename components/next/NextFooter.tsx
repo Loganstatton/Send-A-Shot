@@ -3,8 +3,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 // Quiet footer on every NEXT page: what NEXT is (and isn't), the legal
-// pages, and — while in beta — a way to send feedback from wherever the
-// player is.
+// pages, help, and a way to send feedback from wherever the player is.
 export default function NextFooter({ signedIn }: { signedIn: boolean }) {
   const pathname = usePathname() ?? '/next';
   const feedbackHref = signedIn
@@ -21,9 +20,9 @@ export default function NextFooter({ signedIn }: { signedIn: boolean }) {
           <Link href="/next/how-it-works" className="hover:underline">How it works</Link>
           <Link href="/terms" className="hover:underline">Terms</Link>
           <Link href="/privacy" className="hover:underline">Privacy</Link>
-          <Link href="/privacy#contact" className="hover:underline">Contact</Link>
+          <Link href="/support" className="hover:underline">Help &amp; support</Link>
           {signedIn && <Link href="/next/pro" className="hover:underline">NEXT Pro survey</Link>}
-          <Link href={feedbackHref} className="hover:underline" style={{ color: 'var(--ember)' }}>Send feedback (beta)</Link>
+          <Link href={feedbackHref} className="hover:underline" style={{ color: 'var(--ember)' }}>Send feedback</Link>
         </nav>
       </div>
     </footer>

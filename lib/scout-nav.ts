@@ -6,7 +6,7 @@
 // everyone else anyway); `badge` names a count from ScoutCounts.
 
 export type ScoutCounts = {
-  candidates: number; applications: number; claims: number; requests: number; reports: number; errors: number;
+  candidates: number; applications: number; claims: number; requests: number; reports: number; support: number; errors: number;
 };
 
 export type ScoutNavItem = { href: string; label: string; admin?: boolean; badge?: keyof ScoutCounts; hint?: string };
@@ -18,8 +18,9 @@ export const SCOUT_NAV: ScoutNavGroup[] = [
     { href: '/admin/applications', label: 'Applications', admin: true, badge: 'applications', hint: 'People asking to be an Artist or Scout' },
     { href: '/artist-claims', label: 'Artist claims', badge: 'claims', hint: 'Artists claiming their profile' },
     { href: '/artist-requests', label: 'Artist requests', badge: 'requests', hint: 'Corrections, impersonation and removal requests' },
-    { href: '/admin/feed-reports', label: 'Reports', admin: true, badge: 'reports', hint: 'Posts and comments players reported' },
-    { href: '/admin/feedback', label: 'Beta feedback', admin: true },
+    { href: '/admin/feed-reports', label: 'Reports', admin: true, badge: 'reports', hint: 'Posts, comments and profiles players reported — act within 24 hours' },
+    { href: '/admin/support', label: 'Support', admin: true, badge: 'support', hint: 'Messages from the Support page — answer within 24 hours' },
+    { href: '/admin/feedback', label: 'Feedback', admin: true },
   ] },
   { title: 'Artists', items: [
     { href: '/screener', label: 'Screener' },
@@ -63,5 +64,5 @@ export function activeScoutItem(pathname: string, isAdmin: boolean): ScoutNavIte
 
 // What's waiting on a person, for the Review badge and the Today page.
 export function reviewTotal(c: ScoutCounts, isAdmin: boolean): number {
-  return c.candidates + c.claims + c.requests + (isAdmin ? c.applications + c.reports : 0);
+  return c.candidates + c.claims + c.requests + (isAdmin ? c.applications + c.reports + c.support : 0);
 }

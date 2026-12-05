@@ -43,7 +43,7 @@ export default function NextHeader({
   ];
 
   return (
-    <div className="relative border-b border-[var(--border-soft)]">
+    <div className="relative border-b border-[var(--border-soft)]" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
       <div className="flex items-center justify-between px-4 sm:px-6 md:px-12 py-3 lg:py-5">
         <div className="flex items-center gap-10">
           <Link href="/next" className="flex items-baseline gap-0.5 font-display font-extrabold text-[22px] tracking-[-0.01em]">

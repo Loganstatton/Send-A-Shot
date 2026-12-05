@@ -192,7 +192,7 @@ describe('Money glitches — timing and replays', () => {
 });
 
 describe('Money glitches — no other source of Credits', () => {
-  it('the only statements that change a balance are the signup grant, a buy, a sell, deleting an account and the owner\'s edit', async () => {
+  it('the only statements that change a balance are the signup grant, a buy, a sell, deleting an account, the owner\'s edit and an artist\'s retirement payout', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
     const roots = ['lib', 'app', 'components', 'scripts'];
@@ -207,8 +207,10 @@ describe('Money glitches — no other source of Credits', () => {
       }
     };
     for (const r of roots) walk(r);
-    // createUser's INSERT, the buy debit and the sell credit (lib/db.ts), and the owner's edit (lib/credit-adjust.ts).
-    expect(hits.length).toBe(4);
+    // createUser's INSERT, the buy debit and the sell credit (lib/db.ts), the owner's edit (lib/credit-adjust.ts), and the
+    // buy-back when an artist is retired (lib/artist-retirement.ts — paid from the reserve, ledger-backed, reconciled).
+    expect(hits.length).toBe(5);
+    expect(hits.filter((h) => h.startsWith(path.join('lib', 'artist-retirement.ts')))).toHaveLength(1);
     expect(hits.filter((h) => h.startsWith(path.join('lib', 'db.ts')))).toHaveLength(3);
     expect(hits.filter((h) => h.startsWith(path.join('lib', 'credit-adjust.ts')))).toHaveLength(1);
   });

@@ -1,3 +1,4 @@
+import { isListedOnNext } from '@/lib/next-listing';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
@@ -107,7 +108,7 @@ export default async function NextArtistPage(
   const tradeBlocked = user ? (isOwner ? 'This is your stock. Artists don’t trade — share your page so fans can back you.' : tradeBlockedReason(user)) : null;
   // Taken off NEXT (stage 'passed': an opt-out, or hidden from the roster by an admin): the page is gone, except
   // for a player who still holds shares, who keeps it to sell out. Buying is refused either way (executeTrade).
-  const delisted = rawArtist.stage === 'passed';
+  const delisted = !isListedOnNext(rawArtist);
   if (delisted && !(holding && Number(holding.shares) > 0)) notFound();
   const scoreHistory = await getScoreHistory(id);
   const foundingRecord = user ? await getFoundingBelieverRecord(user.id, id) : undefined;

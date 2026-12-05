@@ -1,3 +1,5 @@
+import { isListedOnNext } from './next-listing';
+import type { Stage } from './types';
 import { db, isUniqueViolation } from './pg';
 
 // Editorial collections — see migration 007. Staff (internal/admin) curate;
@@ -108,8 +110,8 @@ export async function addCollectionItem(collectionId: number, artistId: number, 
   return await db.transaction(async (): Promise<Result> => {
     const c = await db.prepare('SELECT id FROM next_collections WHERE id = ? FOR UPDATE').get(collectionId);
     if (!c) return { ok: false, status: 404, error: 'Collection not found.' };
-    const artist = (await db.prepare('SELECT id, stage FROM artists WHERE id = ?').get(artistId)) as { id: number; stage: string } | undefined;
-    if (!artist || artist.stage === 'passed') return { ok: false, status: 400, error: 'That artist is not on NEXT.' };
+    const artist = (await db.prepare('SELECT id, stage, next_listed FROM artists WHERE id = ?').get(artistId)) as { id: number; stage: Stage; next_listed: boolean } | undefined;
+    if (!artist || !isListedOnNext(artist)) return { ok: false, status: 400, error: 'That artist is not on NEXT.' };
     const count = ((await db.prepare('SELECT COUNT(*) AS c, COALESCE(MAX(position), 0) AS maxpos FROM next_collection_items WHERE collection_id = ?').get(collectionId)) as { c: number; maxpos: number });
     if (count.c >= COLLECTION_MAX_ITEMS) return { ok: false, status: 400, error: `A collection holds at most ${COLLECTION_MAX_ITEMS} artists.` };
     const info = await db.prepare('INSERT INTO next_collection_items (collection_id, artist_id, position, note) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING')

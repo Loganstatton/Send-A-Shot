@@ -2,6 +2,7 @@
 import { LocalDateTime } from '@/components/LocalTime';
 import { useState } from 'react';
 import Link from 'next/link';
+import SuspendButton from '@/components/SuspendButton';
 
 type ReportedPost = {
   postId: number;
@@ -61,6 +62,7 @@ export default function FeedReportsList({ initial }: { initial: ReportedPost[] }
           >
             {pendingId === p.postId ? 'Working…' : p.hidden ? 'Unhide' : 'Hide'}
           </button>
+          <SuspendButton userId={p.authorId} name={p.authorName} suspended={false} className="btn text-sm shrink-0" />
         </div>
       ))}
     </div>

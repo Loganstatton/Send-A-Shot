@@ -26,12 +26,13 @@ import { emailConfigured, sendEmail } from './email';
 import { db } from './pg';
 import { getWeeklyChallenges, STREAK_MIN, weekStartUtc } from './challenges';
 import { getSocialActivityFor } from './profile-social';
+import { getRetirementPayoutsFor } from './artist-retirement';
 
 export type NotificationKind =
   | 'watchlist_score' | 'watchlist_price' | 'watchlist_growth' | 'watchlist_sentiment' | 'watchlist_trending'
   | 'new_artist_genre' | 'founding_believer_milestone' | 'portfolio_milestone' | 'leaderboard_rank'
   | 'league_joined' | 'artist_update' | 'challenge_week' | 'challenge_streak'
-  | 'profile_comment' | 'profile_follower' | 'profile_post';
+  | 'profile_comment' | 'profile_follower' | 'profile_post' | 'artist_retired';
 
 export type NotificationCategory =
   | 'watchlist_moves' | 'new_artists' | 'founding_believer' | 'portfolio_milestones' | 'leaderboard_rank' | 'social' | 'challenges';
@@ -53,6 +54,7 @@ const CATEGORY_BY_KIND: Record<NotificationKind, NotificationCategory> = {
   profile_comment: 'social',
   profile_follower: 'social',
   profile_post: 'social',
+  artist_retired: 'portfolio_milestones',
 };
 
 export type Notification = {
@@ -368,6 +370,14 @@ export async function getNotificationsForUser(user: User): Promise<Notification[
     all = all.concat(await leagueJoinNotifications(user.id), await artistUpdateNotifications(user.id), await profileNotifications(user.id));
   }
   if (user.notify_challenges !== false) all = all.concat(await challengeNotifications(user.id));
+  // Always shown, whatever the settings: it's a change to their Credits (lib/artist-retirement.ts).
+  for (const r of await getRetirementPayoutsFor(user.id)) {
+    all.push({
+      key: `artist_retired:${r.artist_id}`, kind: 'artist_retired', category: 'portfolio_milestones', artistId: r.artist_id, href: '/next/portfolio',
+      message: `${r.artist_name} has left NEXT (only artists who join NEXT themselves are listed now). Your shares were bought back at their full current value: ${(r.amount_cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Credits are back in your balance.`,
+      occurredAt: r.created_at, read: false,
+    });
+  }
 
   const readKeys = await getReadNotificationKeys(user.id);
   all.forEach((n) => { n.read = readKeys.has(n.key); });

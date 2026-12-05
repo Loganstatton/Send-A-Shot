@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { checkText } from '@/lib/content-filter';
 import { z } from 'zod';
 import { createUser, findUserByNormalizedEmail, getUserByEmail, logEvent } from '@/lib/db';
 import { createActionToken, hashPassword, setSessionCookie } from '@/lib/auth';
@@ -39,6 +40,8 @@ export async function POST(req: Request) {
     );
   }
   const { name, email, password, inviteCode, returnTo } = parsed.data;
+  const nameCheck = checkText(name, 'That name');
+  if (!nameCheck.ok) return NextResponse.json({ error: nameCheck.error }, { status: 400 });
 
   // Invite-only beta (lib/invites.ts): SIGNUP_MODE=invite requires a
   // per-person invite code. The older single shared code (SIGNUP_INVITE_CODE,
@@ -83,7 +86,7 @@ export async function POST(req: Request) {
     });
   } catch (err) {
     if (err instanceof InviteTakenError) {
-      return NextResponse.json({ error: 'That invite code was just used, or the beta is full.' }, { status: 403 });
+      return NextResponse.json({ error: 'That invite code was just used, or sign-ups are full right now.' }, { status: 403 });
     }
     // Two signups for the same address arriving together both pass the
     // checks above; the unique index on email lets exactly one through.

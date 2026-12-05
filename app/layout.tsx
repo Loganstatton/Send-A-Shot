@@ -1,18 +1,20 @@
 import { Inter } from 'next/font/google';
-import { getOpenRequestCount } from '@/lib/artist-requests';
 import './globals.css';
 import AppFrame from '@/components/scout/AppFrame';
-import { getPendingApplicationCount } from '@/lib/account-types';
-import { getReportedProfileItems } from '@/lib/profile-social';
 import { getSessionUser } from '@/lib/auth';
-import { getErrorReportCount, getNewDiscoveryCandidateCount, getPendingArtistClaimCount, getReportedUserTakePosts } from '@/lib/db';
-import type { Metadata } from 'next';
+import { getScoutCounts } from '@/lib/staff-counts';
+import type { Metadata, Viewport } from 'next';
+import NativeBridge from '@/components/NativeBridge';
 
 // Scout's typography — Inter for text and numbers alike (tabular digits, see
 // .num in globals.css), the same family NEXT uses.
 // Scoped to the body's CSS vars, so /next's own next/font vars (set on its
 // own nested wrapper in app/next/layout.tsx) still take precedence there.
 const sans = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-scout-sans' });
+
+// viewport-fit=cover lets pages draw to the screen edges on phones with a notch or home indicator; the bars that sit
+// there pad themselves with env(safe-area-inset-*). The iPhone app (mobile/) relies on it.
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#140c0b' };
 
 export const metadata: Metadata = {
   // Makes relative preview-image paths (e.g. an early-proof card) absolute
@@ -40,19 +42,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const user = await getSessionUser();
   const isInternal = user?.role === 'internal' || user?.role === 'admin';
   const isAdmin = user?.role === 'admin';
-  // What's waiting on staff, for SCOUT's badges (components/scout/ScoutShell.tsx). Admin-only queues are counted for admins only.
-  const counts = {
-    candidates: isInternal ? await getNewDiscoveryCandidateCount() : 0,
-    claims: isInternal ? await getPendingArtistClaimCount() : 0,
-    requests: isInternal ? await getOpenRequestCount() : 0,
-    applications: isAdmin ? await getPendingApplicationCount() : 0,
-    reports: isAdmin ? (await getReportedProfileItems()).length + (await getReportedUserTakePosts()).length : 0,
-    errors: isAdmin ? await getErrorReportCount(24) : 0,
-  };
+  const counts = await getScoutCounts(user);   // SCOUT's badges (components/scout/ScoutShell.tsx)
   return (
     <html lang="en">
       <body className={sans.variable}>
         <AppFrame user={user} counts={counts}>{children}</AppFrame>
+        <NativeBridge signedIn={!!user} />
       </body>
     </html>
   );

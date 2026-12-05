@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import type { ReportedProfile } from '@/lib/profile-social';
+import SuspendButton from '@/components/SuspendButton';
 
 // Staff: profiles people reported for their photo, name or bio (lib/profile-social.ts). Clear removes the photo and
 // bio (a name is changed under Admin → Users); Dismiss keeps them. Both clear the reports and are audit-logged.
@@ -31,6 +32,7 @@ export default function ReportedProfilesList({ initial }: { initial: ReportedPro
           <div className="flex gap-2">
             <button type="button" className="btn btn-primary" disabled={busy === r.id} onClick={() => act(r.id, 'clear')}>Clear photo &amp; bio</button>
             <button type="button" className="btn" disabled={busy === r.id} onClick={() => act(r.id, 'dismiss')}>Dismiss</button>
+            <SuspendButton userId={r.id} name={r.name} suspended={false} className="btn" onChange={(s) => { if (s) setRows((rs) => rs.filter((x) => x.id !== r.id)); }} />
           </div>
         </li>
       ))}

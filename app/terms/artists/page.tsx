@@ -12,7 +12,7 @@ export default function ArtistTermsPage() {
   return (
     <div className="max-w-2xl mx-auto card space-y-4 text-sm leading-relaxed text-neutral-300" data-testid="artist-terms">
       <h1 className="text-xl font-semibold text-neutral-100">Artist Terms</h1>
-      <p className="text-xs text-neutral-400">Beta version {ARTIST_TERMS_VERSION} — last updated {LAST_UPDATED}. These add to the{' '}
+      <p className="text-xs text-neutral-400">Version {ARTIST_TERMS_VERSION} — last updated {LAST_UPDATED}. These add to the{' '}
         <Link href="/terms" className="underline">Terms of Service</Link>, which still apply to you.</p>
 
       <section className="space-y-2">

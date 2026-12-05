@@ -112,6 +112,8 @@ export type Artist = ScoreInputs & {
   next_listing_rule?: 'score' | 'uniform';
   next_trading_halted_at?: string | null;
   next_trading_halt_reason?: string | null;
+  next_listed?: boolean;          // lib/next-listing.ts
+  next_retired_at?: string | null; // lib/artist-retirement.ts
   photo_url?: string;
   bio?: string;
   top_song_url?: string;
@@ -205,6 +207,7 @@ export type User = {
   next_onboarded_at?: string;
   avatar_url?: string;
   bio?: string | null;          // the player's own line on their profile (lib/profile-social.ts)
+  suspended_at?: string | null; // set by staff (lib/suspension.ts): signed out, can't sign in, posts hidden
   email_verified_at?: string;
   tos_accepted_at?: string;
   privacy_accepted_at?: string;

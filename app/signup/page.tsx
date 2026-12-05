@@ -9,7 +9,7 @@ type Search = { next?: string; invite?: string };
 export async function generateMetadata(props: { searchParams: Promise<Search> }): Promise<Metadata> {
   const { invite } = await props.searchParams;
   if (!invite) return { title: 'Sign up' };
-  const title = "You're invited to the NEXT beta";
+  const title = "You're invited to NEXT";
   const description = "A free game about spotting tomorrow's biggest artists first. Back emerging musicians with virtual credits; no real money, nothing to buy.";
   return {
     title: { absolute: title }, description,
@@ -21,13 +21,13 @@ export async function generateMetadata(props: { searchParams: Promise<Search> })
 export default async function SignupPage(props: { searchParams: Promise<Search> }) {
   const searchParams = await props.searchParams;
   const invite = typeof searchParams.invite === 'string' ? searchParams.invite.slice(0, 40) : '';
-  // Say up front if an invite link can't be used (already used, revoked, beta full), rather than after the form.
+  // Say up front if an invite link can't be used (already used, revoked, sign-ups full), rather than after the form.
   const status = invite && inviteOnly() ? await checkInvite(invite) : null;
   return (
     <div className="flex flex-col gap-5">
       {invite && (
         <section className="max-w-sm mx-auto w-full" aria-labelledby="invite-welcome">
-          <p className="m-0 text-[12px] font-semibold tracking-[0.14em] uppercase" style={{ color: 'var(--ember)' }}>Private beta</p>
+          <p className="m-0 text-[12px] font-semibold tracking-[0.14em] uppercase" style={{ color: 'var(--ember)' }}>Invitation</p>
           <h1 id="invite-welcome" className="font-display font-bold text-[28px] leading-tight m-0 mt-1">You&apos;re invited to NEXT</h1>
           <p className="m-0 mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>
             A free game about spotting tomorrow&apos;s biggest artists before everyone else.
