@@ -9,6 +9,9 @@ import { getChannelAbout } from './youtube';
 // The Artist Terms (app/terms/artists) a new Artist accepts. Change it whenever that text changes.
 export const ARTIST_TERMS_VERSION = '2026-12-04';
 
+// The planned artist share once paid Credits exist (not active: Artist Terms §7). Shown on the Artist dashboard.
+export const ARTIST_EARNINGS_SHARE_PCT = 10;
+
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // no 0/O, 1/I: it's typed by hand
 export function makeVerificationCode(): string {
   let s = '';

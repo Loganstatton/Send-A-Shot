@@ -4,7 +4,7 @@ export const metadata = { title: 'Privacy Policy' };
 
 // A fixed revision date — change it whenever the text changes. (It used
 // to print today's date, so it looked freshly updated every day.)
-const LAST_UPDATED = 'November 12, 2026';
+const LAST_UPDATED = 'December 5, 2026';
 
 export default function PrivacyPage() {
   return (
@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       <section className="space-y-2">
         <h2 className="font-semibold text-neutral-100">What we collect</h2>
         <p>When you create an account, we store your name, email address, and a securely hashed password (we never store your password in plain text). We also store your activity within the app — trades, Watchlist entries, balances, leagues you join, genres you pick, previews you play, and feedback or reports you send — so the product works.</p>
-        <p>We record usage events (for example, which pages were opened) to understand what people use and improve NEXT. When you sign up we note which part of NEXT you signed up from (for example, a league invite) — not who shared it with you.</p>
+        <p>We record usage events (for example, which pages were opened) to understand what people use and improve NEXT. When you sign up we note which part of NEXT you signed up from (for example, a league invite) — not who shared it with you. The one exception is an artist&apos;s own NEXT link: if you open one, a cookie remembers which artist it was for 30 days, so that artist can see how many people their link brought in (visits, sign-ups and first backs) — only the numbers, never who you are.</p>
         <p>To protect accounts from password guessing, we keep a short-lived record of login attempts. The email address and network address in it are stored only as one-way hashes and deleted after about a day.</p>
         <p>We keep a record of each email we send you (the kind of email, its subject, and whether it was delivered) for up to 90 days, so we can tell when account emails fail. If you joined with an invite code, we record which invite you used. If you answer the optional NEXT Pro survey, we store your answers with your account.</p>
         <p>If you apply for an Artist or Scout account, we store what you send us (for example your artist name, links, bio, genres and the artists you pick) and our decision. The note on how to verify you is seen only by our team; the rest is shown on your public profile once you&apos;re approved. We also keep a one-way hash of the network address each account was created from, for about a day, to limit how many accounts can be made at once.</p>

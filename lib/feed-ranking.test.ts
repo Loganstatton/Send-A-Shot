@@ -121,13 +121,16 @@ describe('rankFeedItems', () => {
     // other artist — enough real alternatives that the diversity pass can
     // actually interleave (a single other-artist item wouldn't be enough
     // to break up 5 same-artist items into runs of 3 or fewer).
+    // One fixed timestamp for every item and for "now": items stamped with the live clock get slightly different
+    // ages on a loaded machine, which could reorder them and make this test flaky.
+    const at = '2026-12-01T12:00:00.000Z';
     const sameArtist = Array.from({ length: 5 }, (_, i) =>
-      makeItem({ artist: { id: 1, name: 'Dominant Artist', score: 100 - i, priceCents: 1000, changePct: 0 } })
+      makeItem({ createdAt: at, artist: { id: 1, name: 'Dominant Artist', score: 100 - i, priceCents: 1000, changePct: 0 } })
     );
     const others = Array.from({ length: 5 }, (_, i) =>
-      makeItem({ artist: { id: 2 + i, name: `Other Artist ${i}`, score: 50, priceCents: 1000, changePct: 0 } })
+      makeItem({ createdAt: at, artist: { id: 2 + i, name: `Other Artist ${i}`, score: 50, priceCents: 1000, changePct: 0 } })
     );
-    const ranked = rankFeedItems([...sameArtist, ...others], 'for_you');
+    const ranked = rankFeedItems([...sameArtist, ...others], 'for_you', Date.parse(at) + 60_000);
 
     let run = 1;
     for (let i = 1; i < ranked.length; i++) {

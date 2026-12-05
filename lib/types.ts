@@ -485,6 +485,8 @@ export type AnalyticsEventType =
   | 'buy_started'
   | 'founding_reveal_shown'
   | 'founding_reveal_view_card'
+  // A player's first buy of an artist, arriving from that artist's own share link (lib/artist-promo.ts).
+  | 'artist_link_backer'
   | 'buy_completed'
   | 'sell_completed'
   | 'search_used'
