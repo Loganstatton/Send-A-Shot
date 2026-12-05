@@ -79,6 +79,14 @@ async function main() {
       await ctx.post(`/api/next/profile-posts`, { data: { body: [`New single out Friday. First listen is on NEXT 🎧`, `Thank you to everyone who backed me this week. You found me first.`][i % 2] } });
     }
 
+    // A Scout has listened to each and saved ratings (the same thing staff do after approving), so Scores vary.
+    for (const [i, id] of artistIds.entries()) {
+      const v = (n) => 5 + ((i * 3 + n * 5) % 4);   // 5–8: good, not perfect
+      await sql(`UPDATE artists SET music_talent = $2, growth_velocity = $3, engagement_quality = $4, original_song_response = $5,
+        brand_personality = $6, content_consistency = $7, commercial_potential = $8, professionalism = $9, score_source = NULL WHERE id = $1`,
+        [id, v(1), v(2), v(3), v(4), v(5), v(6), v(7), v(8)]);
+    }
+
     // Players: verified Traders who back artists at different times.
     const players = [];
     for (const [i, name] of PLAYERS.entries()) {

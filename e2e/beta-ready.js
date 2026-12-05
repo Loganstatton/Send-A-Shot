@@ -127,7 +127,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     check('with one holding, the portfolio shows "Your position", not best and worst', /Your position/i.test(text) && !/Worst performer/i.test(text));
     // Admin → NEXT roster: hide an artist; it's gone for everyone except a holder, who can still sell
     await founderPage.goto(`${BASE}/admin/next-roster`);
-    await founderPage.getByLabel('Pct Artist').check();
+    await founderPage.getByRole('checkbox', { name: /^Pct Artist/ }).check();
     await founderPage.getByRole('button', { name: /^Hide 1 from NEXT/ }).click();
     await founderPage.getByText(/Hidden: 1 artist/).waitFor({ timeout: 10000 }).catch(() => {});
     check('an admin hides an artist from Admin → NEXT roster', /Hidden: 1 artist/.test(await founderPage.locator('body').innerText()));
@@ -141,7 +141,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     check('…buying is refused', !r.ok());
     r = await player.post(`/api/next/artists/${artistId}/trade`, { data: { type: 'sell', credits_amount_cents: 999_999_999_999, idempotencyKey: 'pct-3' } });
     check('…and the holder sells out', r.ok());
-    await founderPage.getByLabel('Pct Artist').check();
+    await founderPage.getByRole('checkbox', { name: /^Pct Artist/ }).check();
     await founderPage.getByRole('button', { name: /^Relist 1/ }).click();
     await founderPage.getByText(/Relisted: 1 artist/).waitFor({ timeout: 10000 }).catch(() => {});
     check('relisting brings it back to Discover', (await fetch(`${BASE}/next`).then((x) => x.text())).includes('Pct Artist'));
@@ -167,7 +167,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
     for (const path of ['/privacy', '/terms']) {
       await page.goto(BASE + path);
       check(`${path} is in NEXT's look with a contact section`, await isNextShell() && (await page.locator('#contact').count()) === 1
-        && /feedback form/.test(await page.locator('#contact').innerText()));
+        && /Support page/.test(await page.locator('#contact').innerText()));
     }
     check('the footer has a Help & support link', (await page.locator('footer a[href="/support"]').count()) === 1);
     check('no page errors', errors.length === 0, errors.join(' | '));
