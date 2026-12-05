@@ -33,6 +33,7 @@ jobs:
     defaults:
       run:
         working-directory: mobile
+        shell: bash   # -eo pipefail: an xcodebuild failure piped into tail still fails the step
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
