@@ -18,6 +18,7 @@ export default function NextFooter({ signedIn }: { signedIn: boolean }) {
         </p>
         <nav aria-label="Footer" className="flex gap-4 flex-wrap">
           <Link href="/next/how-it-works" className="hover:underline">How it works</Link>
+          <Link href="/next/for-artists" className="hover:underline">For artists</Link>
           <Link href="/terms" className="hover:underline">Terms</Link>
           <Link href="/privacy" className="hover:underline">Privacy</Link>
           <Link href="/support" className="hover:underline">Help &amp; support</Link>

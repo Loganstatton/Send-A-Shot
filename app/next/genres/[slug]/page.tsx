@@ -40,14 +40,14 @@ export default async function GenreHubPage(props: { params: Promise<{ slug: stri
         <h1 className="font-display font-bold text-[34px] m-0 tracking-[-0.01em]">{hub.label}</h1>
         <p className="m-0 text-sm" style={{ color: 'var(--text-muted)' }}>
           {rows.length > 0
-            ? `${rows.length} emerging ${hub.label} ${rows.length === 1 ? 'artist' : 'artists'} our Scouts are tracking.`
+            ? `${rows.length} emerging ${hub.label} ${rows.length === 1 ? 'artist' : 'artists'} on NEXT.`
             : `No ${hub.label} artists on NEXT yet.`}
         </p>
       </div>
       {rows.length === 0 ? (
         <div className="next-card text-center py-12 px-6 flex flex-col items-center gap-3">
-          <p className="m-0 text-sm" style={{ color: 'var(--text-muted)' }}>Know a {hub.label} artist who should be here?</p>
-          <Link href={user ? '/next/submit-artist' : '/signup?next=%2Fnext%2Fsubmit-artist'} className="next-btn-primary px-5 py-2.5 rounded-[10px] text-sm font-semibold">Suggest an artist</Link>
+          <p className="m-0 text-sm" style={{ color: 'var(--text-muted)' }}>Are you a {hub.label} artist, or know one who should be first?</p>
+          <Link href="/next/for-artists" className="next-btn-primary px-5 py-2.5 rounded-[10px] text-sm font-semibold">Join as an artist</Link>
         </div>
       ) : (
         <DiscoverGrid rows={rows} watchedIds={watchedIds} watchCounts={watchCounts} backerCounts={backerCounts} scoreChanges={scoreChanges} />

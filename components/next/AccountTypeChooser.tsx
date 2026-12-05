@@ -44,6 +44,8 @@ export default function AccountTypeChooser({ genreOptions, artists }: { genreOpt
   const [ownLink, setOwnLink] = useState('');
 
   useEffect(() => { headingRef.current?.focus(); setError(''); }, [step]);
+  // Arriving from "Join as an artist" (/next/for-artists → /next?join=artist): open the Artist form straight away.
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('join') === 'artist') setStep('artist'); }, []);
 
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key !== 'Tab' || !dialogRef.current) return;

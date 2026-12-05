@@ -33,7 +33,7 @@ const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`
   let resp = await page.goto(BASE + '/', { waitUntil: 'networkidle' });
   check('signed-out visitor at / lands on NEXT, not a login form', page.url() === `${BASE}/next`, page.url());
   let body = await page.locator('body').innerText();
-  check('empty market shows a useful empty state, not zeros', body.includes('The first artists are on their way') && !/Total backers\s*0/.test(body));
+  check('empty market shows a useful empty state, not zeros', body.includes('The first artists are joining now') && !/Total backers\s*0/.test(body));
   check('pitch headline shown (the short one on a phone)', body.includes('Find them first.') && (await page.locator('h1').innerText()).length < 40);
   await page.screenshot({ path: `${SHOTS}/guest-empty-mobile.png`, fullPage: true });
 
