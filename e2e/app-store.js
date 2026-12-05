@@ -35,10 +35,12 @@ const gone = async (page) => (await page.getByRole('heading', { name: 'Page not 
     const anon = await anonCtx.newPage();
     anon.on('pageerror', (e) => errors.push(String(e)));
     let res = await anon.goto(`${BASE}/next`, { waitUntil: 'networkidle' });
+    check('NEXT pages have one main landmark', (await anon.locator('main').count()) === 1);
     check('the footer links to Help & support', (await anon.locator('footer a[href="/support"]').count()) === 1);
     res = await anon.goto(`${BASE}/support`, { waitUntil: 'networkidle' });
     check('/support opens signed out', res.status() === 200 && (await anon.getByRole('heading', { name: 'Help & support' }).isVisible()));
     await anon.getByText('How do I report or block someone?').click();
+    check('/support has NEXT’s header only, and one main landmark', (await anon.locator('main').count()) === 1 && (await anon.getByRole('link', { name: 'Sign up', exact: true }).count()) === 0);
     check('…with answers, e.g. how to report and block', await anon.getByText('We review every report within 24 hours').isVisible());
     await anon.getByLabel('Your name').fill('Jordan');
     await anon.getByLabel('Email we can reply to').fill('jordan@example.com');

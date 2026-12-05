@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { isNextShellPath } from '@/lib/next-shell-paths';
 import { usePathname } from 'next/navigation';
 import { User } from '@/lib/types';
 import LogoutButton from './LogoutButton';
@@ -20,12 +21,9 @@ export default function Header({ user, newCandidateCount = 0, pendingArtistClaim
   const isInternal = user?.role === 'internal' || user?.role === 'admin';
   const isAdmin = user?.role === 'admin';
 
-  // NEXT has its own header (components/next/NextHeader.tsx) with its own
-  // visual identity — never render this Scout/Admin nav on top of it.
-  if (pathname?.startsWith('/next')) return null;
-  // The pages players reach from NEXT (components/next/NextShell.tsx) carry NEXT's header instead.
-  const NEXT_SHELL = ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/privacy'];
-  if (NEXT_SHELL.some((p) => pathname === p || pathname?.startsWith(p + '/'))) return null;
+  // NEXT's pages, and the ones players reach from NEXT, carry NEXT's own header (components/next/NextShell.tsx) —
+  // never render this Scout/Admin nav on top of it. One shared list: lib/next-shell-paths.ts.
+  if (isNextShellPath(pathname)) return null;
   if ((pathname === '/settings' || pathname?.startsWith('/settings/')) && !isInternal) return null;
 
   return (
