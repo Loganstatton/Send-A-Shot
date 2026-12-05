@@ -11,6 +11,7 @@ const BASE = `http://localhost:${PORT}`;
 const SCHEMA = `e2e_profiles_${Date.now()}`;
 const results = [];
 const check = (name, cond, detail = '') => { results.push(!!cond); console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
+const until = async (fn, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (await fn()) return true; } catch {} await new Promise((r) => setTimeout(r, 250)); } return false; };
 const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=${SCHEMA}; ${q}`], { encoding: 'utf8' }).trim();
 
 (async () => {
@@ -79,7 +80,7 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
     await card.getByText('the demo was').waitFor({ timeout: 15000 });
     check('commenting shows the comment under the post', (await card.innerText()).includes('Tess Trader'));
     const fanProfile = await (await fetch(`${BASE}/next/profile/${fan.id}`)).text();
-    check('a Trader\'s own profile has no Follow button or posts', !fanProfile.includes('>Follow<') && !fanProfile.includes('profile-posts-title'));
+    check('a Trader\'s profile is social too: followers and a Posts section', fanProfile.includes('data-testid="follower-count"') && fanProfile.includes('profile-posts-title'));
 
     // The Artist is notified, then removes a comment on their post
     await ari.page.goto(`${BASE}/next/notifications`, { waitUntil: 'networkidle' });
@@ -94,13 +95,15 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
     await ari.page.getByTestId(`profile-comment-${commentId}`).waitFor({ state: 'detached', timeout: 15000 });
     check('the Artist can remove a comment on their own post', sql(`SELECT deleted_at IS NOT NULL FROM profile_post_comments WHERE id = ${commentId}`) === 't');
 
-    // Only Artists and Scouts can post; comments need an account
-    r = await fan.api.post(`${BASE}/api/next/profile-posts`, { data: { body: 'I am not an artist' } });
-    check('a Trader can\'t post on a profile', r.status() === 403);
+    // Every player can post; comments need an account
+    r = await fan.api.post(`${BASE}/api/next/profile-posts`, { data: { body: 'Called Nova early 🔥' } });
+    check('a Trader can post on their own profile', r.status() === 201 || r.ok());
     r = await (await request.newContext({ baseURL: BASE })).post(`/api/next/profile-posts/${postId}/comments`, { data: { body: 'anon' } });
     check('a signed-out visitor can\'t comment', r.status() === 401);
     r = await fan.api.post(`${BASE}/api/next/profile-follow/${fan.id}`, { data: { follow: true } });
-    check('nobody can follow a Trader (or themselves)', r.status() >= 400);
+    check('nobody can follow themselves', r.status() >= 400);
+    r = await ari.api.post(`${BASE}/api/next/profile-follow/${fan.id}`, { data: { follow: true } });
+    check('…but anyone can follow a Trader', r.ok() && (await r.json()).followers === 1);
 
     // Reports: three people hide it, an admin restores it
     for (const n of [1, 2, 3]) {
@@ -118,6 +121,54 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
     await row.waitFor({ state: 'detached', timeout: 15000 });
     check('restoring brings it back', (await (await fetch(`${BASE}/next/profile/${ari.id}`)).text()).includes('Night Bus'));
     check('…and is in the audit log', sql(`SELECT COUNT(*) FROM admin_audit_log WHERE action = 'profile_post_restored'`) === '1');
+
+    // Edit profile: photo upload and bio (a Trader, on a phone)
+    await fan.page.goto(`${BASE}/next/profile/${fan.id}`, { waitUntil: 'networkidle' });
+    await fan.page.getByTestId('edit-profile').click();
+    const editor = fan.page.getByTestId('profile-editor');
+    const pngBytes = await require('sharp')({ create: { width: 640, height: 480, channels: 3, background: '#d2603a' } }).png().toBuffer();
+    await editor.locator('input[type=file]').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: pngBytes });
+    check('a player uploads a profile photo', await until(async () => /^\/api\/images\/\d+$/.test(sql(`SELECT avatar_url FROM users WHERE id = ${fan.id}`))));
+    const avatarUrl = sql(`SELECT avatar_url FROM users WHERE id = ${fan.id}`);
+    const served = await fetch(`${BASE}${avatarUrl}`);
+    const servedBytes = Buffer.from(await served.arrayBuffer());
+    check('…which is served as a re-encoded JPEG', served.ok && served.headers.get('content-type') === 'image/jpeg' && servedBytes[0] === 0xff && servedBytes[1] === 0xd8);
+    await editor.getByLabel('Bio').fill('Found Nova before the Night Bus drop.');
+    await editor.getByRole('button', { name: 'Save bio' }).click();
+    check('…and writes a bio that shows on their profile', await until(async () => (await (await fetch(`${BASE}/next/profile/${fan.id}`)).text()).includes('Found Nova before the Night Bus drop.')));
+    r = await fan.api.post(`${BASE}/api/account/photo`, { multipart: { photo: { name: 'x.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') } } });
+    check('a non-photo upload is refused', r.status() === 415);
+
+    // Blocking: the Artist blocks the Trader
+    await ari.page.goto(`${BASE}/next/profile/${fan.id}`, { waitUntil: 'networkidle' });
+    await ari.page.getByTestId('profile-menu').click();
+    await ari.page.getByRole('menuitem', { name: /^Block/ }).click();
+    await ari.page.getByRole('button', { name: 'Block', exact: true }).click();
+    check('the Artist blocks the Trader from the ··· menu', await until(async () => sql(`SELECT COUNT(*) FROM user_blocks WHERE blocker_id = ${ari.id} AND blocked_id = ${fan.id}`) === '1'));
+    check('…which ends their follows both ways', sql(`SELECT COUNT(*) FROM profile_follows WHERE (follower_id = ${ari.id} AND followee_id = ${fan.id}) OR (follower_id = ${fan.id} AND followee_id = ${ari.id})`) === '0');
+    r = await fan.api.post(`${BASE}/api/next/profile-follow/${ari.id}`, { data: { follow: true } });
+    check('…the blocked Trader can\'t follow back', r.status() === 403);
+    r = await fan.api.post(`${BASE}/api/next/profile-posts/${postId}/comments`, { data: { body: 'still here' } });
+    check('…or comment on the Artist\'s posts', r.status() === 404);
+    await fan.page.goto(`${BASE}/next/profile/${ari.id}`, { waitUntil: 'networkidle' });
+    check('…and sees no posts on the Artist\'s profile', (await fan.page.getByTestId('profile-restricted').count()) === 1 && !(await fan.page.locator('#main-content').innerText()).includes('Night Bus'));
+    await ari.page.goto(`${BASE}/settings`, { waitUntil: 'networkidle' });
+    check('the Artist sees them under Settings → Blocked', (await ari.page.getByTestId('blocked-list').innerText()).includes('Tess Trader'));
+    await ari.page.getByTestId('blocked-list').getByRole('button', { name: 'Unblock' }).click();
+    check('…and can unblock', await until(async () => sql(`SELECT COUNT(*) FROM user_blocks WHERE blocker_id = ${ari.id}`) === '0'));
+
+    // Reporting a profile
+    await fan.page.goto(`${BASE}/next/profile/${ari.id}`, { waitUntil: 'networkidle' });
+    await fan.page.getByTestId('profile-menu').click();
+    await fan.page.getByRole('menuitem', { name: 'Report profile' }).click();
+    await fan.page.getByLabel(/What.s wrong with this profile/).fill('test profile report');
+    await fan.page.getByRole('button', { name: 'Send report' }).click();
+    check('a player reports a profile', await until(async () => sql(`SELECT COUNT(*) FROM profile_reports WHERE target_kind = 'profile' AND target_id = ${ari.id}`) === '1'));
+    await admin.goto(`${BASE}/admin/feed-reports`, { waitUntil: 'networkidle' });
+    const reported = admin.getByTestId(`reported-profile-${ari.id}`);
+    check('…the admin sees it under Reported profiles', (await reported.innerText()).includes('test profile report'));
+    await reported.getByRole('button', { name: 'Dismiss' }).click();
+    check('…and can dismiss it (logged)', await until(async () => sql(`SELECT COUNT(*) FROM admin_audit_log WHERE action = 'profile_reports_dismissed'`) === '1'));
 
     check('no page errors', errors.length === 0, errors.join(' | '));
   } catch (e) {

@@ -300,7 +300,7 @@ async function profileNotifications(userId: number): Promise<Notification[]> {
     })),
     ...posts.map((p) => ({
       key: `profile_post:${p.id}`, kind: 'profile_post' as const, category: 'social' as const,
-      message: `${p.author_name} posted on their ${p.account_type === 'artist' ? 'Artist' : 'Scout'} profile.`,
+      message: `${p.author_name} posted on their ${p.account_type === 'artist' ? 'Artist profile' : p.account_type === 'scout' ? 'Scout profile' : 'profile'}.`,
       href: `/next/profile/${p.author_id}`, occurredAt: p.created_at, read: false,
     })),
   ];

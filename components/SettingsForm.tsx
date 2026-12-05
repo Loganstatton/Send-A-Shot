@@ -32,7 +32,7 @@ export default function SettingsForm({ user, genreOptions, genrePrefs, mutedArti
 
   // Profile
   const [name, setName] = useState(user.name);
-  const [avatarUrl, setAvatarUrl] = useState(user.avatar_url ?? '');
+  const avatarUrl = user.avatar_url ?? '';
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [showPositionsPublicly, setShowPositionsPublicly] = useState(user.show_positions_publicly);
   const [profileSaving, setProfileSaving] = useState(false);
@@ -76,7 +76,7 @@ export default function SettingsForm({ user, genreOptions, genrePrefs, mutedArti
       const res = await fetch('/api/account', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, avatar_url: avatarUrl || null, show_positions_publicly: showPositionsPublicly }),
+        body: JSON.stringify({ name, show_positions_publicly: showPositionsPublicly }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Save failed.');
       setProfileMessage('Saved.');
@@ -183,9 +183,8 @@ export default function SettingsForm({ user, genreOptions, genrePrefs, mutedArti
               {name.trim().charAt(0).toUpperCase() || '?'}
             </div>
           )}
-          <div className="flex-1">
-            <label className="label" htmlFor="settings-avatar">Avatar URL</label>
-            <input id="settings-avatar" type="url" className="input" value={avatarUrl} onChange={(e) => { setAvatarUrl(e.target.value); setAvatarFailed(false); }} placeholder="https://…" />
+          <div className="flex-1 text-sm text-neutral-400">
+            Your photo and bio are edited on <a href={`/next/profile/${user.id}`} className="underline">your profile</a> (Edit profile).
           </div>
         </div>
         <div>

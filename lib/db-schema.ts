@@ -1131,4 +1131,30 @@ ALTER TABLE account_applications ADD COLUMN IF NOT EXISTS artist_terms_version T
 ALTER TABLE account_applications ADD COLUMN IF NOT EXISTS artist_terms_accepted_at TEXT COLLATE "C";
 `,
   },
+  {
+    // Every player has a social profile (lib/profile-social.ts): a short bio, an uploaded photo (resized and
+    // stripped of metadata, stored here rather than as someone else's link), and blocking.
+    id: '025_social_profiles',
+    sql: `
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT;
+CREATE TABLE IF NOT EXISTS uploaded_images (
+  id BIGSERIAL PRIMARY KEY,
+  owner_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT COLLATE "C" NOT NULL,
+  content_type TEXT COLLATE "C" NOT NULL,
+  bytes BYTEA NOT NULL,
+  width INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  created_at TEXT COLLATE "C" NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_uploaded_images_owner ON uploaded_images (owner_id, purpose);
+CREATE TABLE IF NOT EXISTS user_blocks (
+  blocker_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT COLLATE "C" NOT NULL,
+  PRIMARY KEY (blocker_id, blocked_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked ON user_blocks (blocked_id);
+`,
+  },
 ];

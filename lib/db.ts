@@ -458,7 +458,7 @@ const USER_COLUMNS =
   'id, created_at, name, email, role, next_credits_cents, next_onboarded_at, avatar_url, email_verified_at, tos_accepted_at, privacy_accepted_at, ' +
   'show_positions_publicly, notify_watchlist_moves, notify_new_artists, notify_founding_believer, notify_portfolio_milestones, ' +
   'notify_leaderboard_rank, email_notifications_enabled, notifications_emailed_through, last_login_at, session_version, notify_social, notify_challenges, ' +
-  'account_type, account_status';
+  'account_type, account_status, bio';
 
 const BOOLEAN_USER_COLUMNS = [
   'show_positions_publicly', 'notify_watchlist_moves', 'notify_new_artists', 'notify_founding_believer',
@@ -2366,7 +2366,7 @@ export async function getScoutProfile(userId: number): Promise<ScoutProfile | un
     : null;
 
   return {
-    user: { id: user.id, name: user.name, avatar_url: user.avatar_url },
+    user: { id: user.id, name: user.name, avatar_url: user.avatar_url, bio: user.bio ?? null },
     portfolio,
     scoutScoreValue: scoutScore({ totalReturnPct: portfolio.totalReturnPct, earlyDiscoveriesCount, approvedDiscoveriesCount, breakoutDiscoveriesCount }),
     rank: entry?.rank ?? null,
@@ -3240,7 +3240,9 @@ export async function getFeedEvents(limit = 50, beforeId?: number, viewerId?: nu
   if (viewerId != null) {
     where.push('id NOT IN (SELECT feed_event_id FROM feed_hidden WHERE user_id = ?)');
     where.push('(artist_id IS NULL OR artist_id NOT IN (SELECT artist_id FROM feed_muted_artists WHERE user_id = ?))');
-    params.push(viewerId, viewerId);
+    // Blocking (lib/profile-social.ts): nothing posted by someone either of them blocked.
+    where.push('(actor_user_id IS NULL OR actor_user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id FROM user_blocks WHERE blocked_id = ?))');
+    params.push(viewerId, viewerId, viewerId, viewerId);
   }
   return await db.prepare(`SELECT * FROM feed_events ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...params, limit) as FeedEvent[];
 }
@@ -3433,6 +3435,17 @@ export async function getUserTakePostsForUser(userId: number): Promise<(FeedUser
     WHERE feed_user_posts.user_id = ? AND feed_user_posts.deleted_at IS NULL
     ORDER BY feed_user_posts.created_at DESC
   `).all(userId) as (FeedUserPost & { artist_name: string })[];
+}
+
+// A player's Takes as anyone else sees them on their profile: not deleted, not hidden by moderators, newest first.
+export async function getPublicTakesForUser(userId: number, limit = 20): Promise<(FeedUserPost & { artist_name: string })[]> {
+  return await db.prepare(`
+    SELECT feed_user_posts.*, artists.name AS artist_name
+    FROM feed_user_posts
+    JOIN artists ON artists.id = feed_user_posts.artist_id
+    WHERE feed_user_posts.user_id = ? AND feed_user_posts.deleted_at IS NULL AND feed_user_posts.hidden_at IS NULL AND artists.stage != 'passed'
+    ORDER BY feed_user_posts.created_at DESC LIMIT ?
+  `).all(userId, limit) as (FeedUserPost & { artist_name: string })[];
 }
 
 // One report per (post, reporter) — a second report from the same person
