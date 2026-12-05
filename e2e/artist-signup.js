@@ -125,6 +125,45 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-tA', '-c', `SET search_path T
     check('signed out, the page shows the post and never the code', signedOut.includes('Glasshouse is out') && !signedOut.includes(code));
     const terms = await (await fetch(`${BASE}/terms/artists`)).text();
     check('the Artist Terms page is public', terms.includes('Artists don') && terms.includes('Promoting your page'));
+    // --- the promo kit: her link, what it brings in, the story image ----------------------------------------------------
+    const plain = await browser.newContext();
+    await (await plain.newPage()).goto(`${BASE}/next/artists/${artistId}`, { waitUntil: 'networkidle' });
+    check('an ordinary visit leaves no artist-link cookie', !(await plain.cookies()).some((c) => c.name === 'next_via_artist'));
+    const viaLink = await browser.newContext({ ...devices['iPhone 13'] });
+    const vp = await viaLink.newPage();
+    vp.on('pageerror', (e) => errors.push(String(e)));
+    await vp.goto(`${BASE}/next/artists/${artistId}?from=artist`, { waitUntil: 'networkidle' });
+    const linkCookie = (await viaLink.cookies()).find((c) => c.name === 'next_via_artist');
+    check('opening her link remembers the artist (only her id, http-only, 30 days)', linkCookie?.value === String(artistId) && linkCookie.httpOnly
+      && linkCookie.expires * 1000 - Date.now() > 29 * 86_400_000);
+    check('her page shows the Founding Edition spots left', /9 of 10 Founding Edition spots left/.test(await vp.getByTestId('founding-spots-left').innerText()));
+    r = await viaLink.request.post(`${BASE}/api/auth/signup`, { data: { name: 'Link Fan', email: 'linkfan@example.com', password: 'artist-signup-9', tosAccepted: true, privacyAccepted: true } });
+    await viaLink.request.post(`${BASE}/api/next/account-type`, { data: { type: 'trader' } });
+    await viaLink.request.post(`${BASE}/api/next/onboarding/complete`);
+    r = await viaLink.request.post(`${BASE}/api/next/artists/${artistId}/trade`, { data: { type: 'buy', credits_amount_cents: 10_000, idempotencyKey: 'link-1' } });
+    check('a fan from her link signs up and backs her', r.ok() && (await r.json()).foundingBeliever?.rank === 2);
+    await viaLink.request.post(`${BASE}/api/next/artists/${artistId}/trade`, { data: { type: 'buy', credits_amount_cents: 10_000, idempotencyKey: 'link-2' } });
+    const dash = await (await browser.newContext({ ...devices['iPhone 13'], storageState: await lenaApi.storageState() })).newPage();
+    dash.on('pageerror', (e) => errors.push(String(e)));
+    await dash.goto(`${BASE}/next/my-artist/${artistId}`, { waitUntil: 'networkidle' });
+    check('her dashboard has her link (with ?from=artist), the QR code and the story image', (await dash.getByTestId('promo-link').innerText()).endsWith(`/next/artists/${artistId}?from=artist`)
+      && (await dash.locator('[data-testid="promo-qr"] svg').count()) === 1 && (await dash.getByTestId('promo-image').count()) === 1);
+    const postsText = await dash.getByTestId('promo-post-founding').innerText();
+    check('…ready-made posts with the spots left and "virtual Credits", and no money talk', /8 spots left/.test(postsText) && /virtual Credits/.test(postsText) && !/money|profit|invest/i.test(postsText.replace('No real money', '')));
+    const ls = await dash.getByTestId('link-stats').innerText();
+    check('…what her link brought in: 1 visit, 1 sign-up, 1 backer (a second buy isn\'t counted again)', /Visits\s*1\b/.test(ls) && /Signed up\s*1\b/.test(ls) && /Backed you\s*1\b/.test(ls), ls.replace(/\s+/g, ' '));
+    check('…and Earnings: not active yet, $0.00', /Not active yet/.test(await dash.getByTestId('earnings').innerText()) && /\$0\.00/.test(await dash.getByTestId('earnings').innerText()));
+    check('…and her spots left', /8 of 10 Founding Edition spots left/.test(await dash.getByTestId('founding-spots').innerText()));
+    const outsider = await (await browser.newContext({ storageState: await fanApi.storageState() })).newPage();
+    const denied = await outsider.goto(`${BASE}/next/my-artist/${artistId}`);
+    check('nobody else can open her dashboard', denied.status() >= 400 || !(await outsider.content()).includes('data-testid="promo-kit"'));
+    const img = await fetch(`${BASE}/api/next/artists/${artistId}/promo-image`);
+    const png = Buffer.from(await img.arrayBuffer());
+    check('the story image is a 1080×1920 PNG', img.ok && img.headers.get('content-type') === 'image/png' && png.readUInt32BE(16) === 1080 && png.readUInt32BE(20) === 1920);
+    const dl = await fetch(`${BASE}/api/next/artists/${artistId}/promo-image?download=1`);
+    check('…and downloads as a file', /attachment; filename="lena-vale-on-next.png"/.test(dl.headers.get('content-disposition') ?? ''));
+    check('the Privacy Policy explains the artist-link cookie', /artist&#x27;s own NEXT link|artist’s own NEXT link|artist's own NEXT link/.test(await (await fetch(`${BASE}/privacy`)).text()));
+
     r = await founder.post('/api/admin/market/reconcile');
     check('the books still balance', (await r.json()).ok === true);
     check('no page errors', errors.length === 0, errors.join(' | '));

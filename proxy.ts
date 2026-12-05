@@ -73,7 +73,16 @@ export function proxy(req: NextRequest) {
   }
   const headers = new Headers(req.headers);
   headers.set('x-request-path', req.nextUrl.pathname + req.nextUrl.search);
-  return NextResponse.next({ request: { headers } });
+  const res = NextResponse.next({ request: { headers } });
+  // An Artist's own share link (lib/artist-promo.ts): remember which artist sent this visitor, for 30 days, so a
+  // sign-up or first buy that follows counts for their link. Only the artist's id; nothing about the visitor.
+  const artistLink = pathname.match(/^\/next\/artists\/(\d{1,12})$/);
+  if (artistLink && req.nextUrl.searchParams.get('from') === 'artist') {
+    res.cookies.set('next_via_artist', artistLink[1], {
+      maxAge: 30 * 86_400, httpOnly: true, sameSite: 'lax', secure: req.nextUrl.protocol === 'https:', path: '/',
+    });
+  }
+  return res;
 }
 
 export const config = {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { executeTradeRequest, getFeedEvent, logEvent } from '@/lib/db';
 import { getFoundingCard } from '@/lib/founding-card';
+import { viaArtistFromCookieHeader } from '@/lib/artist-promo';
 import { getSessionUser } from '@/lib/auth';
 import { NextTransactionType } from '@/lib/types';
 
@@ -73,6 +74,10 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     });
   }
 
+  // A first buy by someone who arrived through this artist's own share link counts for the link (lib/artist-promo.ts).
+  if (result.ok && result.foundingBeliever && viaArtistFromCookieHeader(req.headers.get('cookie')) === artistId) {
+    await logEvent(user.id, 'artist_link_backer', { artistId });
+  }
   return respond(status, await withFoundingCard(user, artistId, responseBody));
 }
 

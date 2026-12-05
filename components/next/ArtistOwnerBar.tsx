@@ -6,7 +6,7 @@ import { useState } from 'react';
 export default function ArtistOwnerBar({ artistId, artistName }: { artistId: number; artistName: string }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
-    const url = `${window.location.origin}/next/artists/${artistId}`;
+    const url = `${window.location.origin}/next/artists/${artistId}?from=artist`;   // their share link (lib/artist-promo.ts)
     try {
       if (navigator.share && window.matchMedia('(pointer: coarse)').matches) { await navigator.share({ title: `${artistName} on NEXT`, url }); return; }
       await navigator.clipboard.writeText(url);

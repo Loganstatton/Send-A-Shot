@@ -9,6 +9,7 @@ import {
 import { getFollowCounts, getProfilePosts, isFollowing } from '@/lib/profile-social';
 import ProfileFeed, { FollowButton } from '@/components/next/ProfileFeed';
 import ArtistOwnerBar from '@/components/next/ArtistOwnerBar';
+import { FOUNDING_EDITION_SPOTS, foundingSpotsLeft } from '@/lib/artist-promo';
 import { getMarketPulse, getTradeTape } from '@/lib/market-events';
 import { getSessionUser } from '@/lib/auth';
 import { hubForGenre } from '@/lib/genre-hubs';
@@ -63,7 +64,7 @@ export const dynamic = 'force-dynamic';
 // Viewable signed out (this is the page shared links land on); the
 // personal parts — holding, watch state, claim, trading — need an account.
 export default async function NextArtistPage(
-  props: { params: Promise<{ id: string }>; searchParams: Promise<{ ref?: string; feedEventId?: string }> }
+  props: { params: Promise<{ id: string }>; searchParams: Promise<{ ref?: string; feedEventId?: string; from?: string }> }
 ) {
   const searchParams = await props.searchParams;
   const params = await props.params;
@@ -78,7 +79,9 @@ export default async function NextArtistPage(
   const feedReferralEventId = searchParams.ref === 'feed' && Number.isInteger(feedEventIdParam) ? feedEventIdParam : undefined;
   const row = await getNextArtist(id);
   if (!row) notFound();
-  await logEvent(user?.id ?? null, 'artist_detail_opened', user ? { artistId: id } : { artistId: id, guest: true });
+  // viaArtistLink: arrived through the artist's own share link (lib/artist-promo.ts) — counted on their dashboard.
+  const viaArtistLink = searchParams.from === 'artist';
+  await logEvent(user?.id ?? null, 'artist_detail_opened', { artistId: id, ...(user ? {} : { guest: true }), ...(viaArtistLink ? { viaArtistLink: true } : {}) });
 
   const { artist, score, priceCents, priceHistory } = row;
   // A few things on this page (the Score-contribution breakdown, the claim-
@@ -281,6 +284,13 @@ export default async function NextArtistPage(
           <span className="num">{currentBackerCount}</span> {currentBackerCount === 1 ? 'backer' : 'backers'} right now · <span className="num">{watchCount}</span> watching
           {isOwner && <> · <span className="num" data-testid="artist-followers">{ownerFollows.followers}</span> {ownerFollows.followers === 1 ? 'follower' : 'followers'}</>}
         </p>
+        {!delisted && foundingSpotsLeft(earlyBackerCount) > 0 && (
+          <p className="m-0 text-[13px] font-semibold" style={{ color: 'var(--gold)' }} data-testid="founding-spots-left">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="inline-block align-[-1px] mr-1.5"><path d="m12 2 2.9 6.3 6.9.8-5 4.9 1.3 6.9L12 17.7l-6.1 3.2 1.3-6.9-5-4.9 6.9-.8Z" /></svg>
+            {foundingSpotsLeft(earlyBackerCount)} of {FOUNDING_EDITION_SPOTS} Founding Edition spots left
+            <span className="font-normal" style={{ color: 'var(--text-faint)' }}>{' · '}the first {FOUNDING_EDITION_SPOTS} backers get a numbered card</span>
+          </p>
+        )}
         {isOwner && <ArtistOwnerBar artistId={id} artistName={artist.name} />}
         {earlyBackerCount > 0 && (
           <p className="m-0 text-[12.5px] flex items-center gap-1.5" style={{ color: 'var(--text-faint)' }}>

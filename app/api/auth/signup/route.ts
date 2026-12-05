@@ -6,6 +6,7 @@ import { sendEmail } from '@/lib/email';
 import { verifyEmailMessage } from '@/lib/email-templates';
 import { isUniqueViolation } from '@/lib/pg';
 import { classifySignupSource } from '@/lib/attribution';
+import { viaArtistFromCookieHeader } from '@/lib/artist-promo';
 import { checkInvite, claimInvite, inviteOnly } from '@/lib/invites';
 import { db } from '@/lib/pg';
 import { clientIp, recordAttempt, signupBlocked } from '@/lib/login-guard';
@@ -93,7 +94,9 @@ export async function POST(req: Request) {
   }
   await recordAttempt('signup', email, ip, true);
   await setSessionCookie(user.id);
-  await logEvent(user.id, 'signup_completed', classifySignupSource(returnTo));
+  // Came through an Artist's own share link (lib/artist-promo.ts)? Their dashboard counts it — the number only.
+  const viaArtistId = viaArtistFromCookieHeader(req.headers.get('cookie'));
+  await logEvent(user.id, 'signup_completed', { ...classifySignupSource(returnTo), ...(viaArtistId ? { viaArtistId } : {}) });
 
   // Never blocks account creation. sendEmail retries and records the
   // outcome (admin Email page); unconfigured, it prints the link in dev.

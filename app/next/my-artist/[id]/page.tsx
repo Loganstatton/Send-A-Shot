@@ -10,6 +10,11 @@ import ArtistProfileEditForm from '@/components/next/ArtistProfileEditForm';
 import ArtistPhotoSubmitForm from '@/components/next/ArtistPhotoSubmitForm';
 import ArtistRequestForm from '@/components/next/ArtistRequestForm';
 import { getArtistProfileStats, getOwnerRequests, OWNER_KINDS, REQUEST_KIND_LABELS } from '@/lib/artist-requests';
+import QRCode from 'qrcode';
+import { headers } from 'next/headers';
+import ArtistPromoKit from '@/components/next/ArtistPromoKit';
+import { appBaseUrl, artistShareUrl, FOUNDING_EDITION_SPOTS, foundingSpotsLeft, getArtistLinkStats, promoPosts } from '@/lib/artist-promo';
+import { ARTIST_EARNINGS_SHARE_PCT } from '@/lib/artist-signup';
 
 export async function generateMetadata(props: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const params = await props.params;
@@ -54,6 +59,13 @@ export default async function MyArtistDashboardPage(props: { params: Promise<{ i
   const watchCount = (await getWatchCountsByArtist())[id] ?? 0;
   const stats = await getArtistProfileStats(id, 30);
   const requests = await getOwnerRequests(id, user.id);
+  // The promo kit (lib/artist-promo.ts)
+  const h = await headers();
+  const origin = h.get('host') ? `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('host')}` : undefined;
+  const link = artistShareUrl(id, appBaseUrl(origin));
+  const spotsLeft = foundingSpotsLeft(earlyBackerCount);
+  const qrSvg = await QRCode.toString(link, { type: 'svg', margin: 1, color: { dark: '#120b0a', light: '#f3f2ed' }, errorCorrectionLevel: 'M' });
+  const linkStats = await getArtistLinkStats(id, 30);
 
   return (
     <div className="flex flex-col gap-6">
@@ -68,6 +80,45 @@ export default async function MyArtistDashboardPage(props: { params: Promise<{ i
         <Stat label="Backers" value={backerCount.toLocaleString()} />
         <Stat label="Watching" value={watchCount.toLocaleString()} />
       </div>
+
+      <div className="next-card px-5 py-4 flex items-center gap-3 flex-wrap" data-testid="founding-spots" style={{ borderColor: 'var(--gold-line)' }}>
+        <span className="font-display font-bold text-[15px]" style={{ color: 'var(--gold)' }}>
+          {spotsLeft > 0 ? `${spotsLeft} of ${FOUNDING_EDITION_SPOTS} Founding Edition spots left` : 'Founding Edition is full'}
+        </span>
+        <span className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
+          {spotsLeft > 0 ? 'Your first 10 backers get a Founding Edition card with their backer number — your best reason for fans to come now.' : `All ${FOUNDING_EDITION_SPOTS} of your first backers have their Founding Edition cards.`}
+        </span>
+      </div>
+
+      <ArtistPromoKit artistName={artist.name} link={link} qrSvg={qrSvg} imageUrl={`/api/next/artists/${id}/promo-image`} posts={promoPosts(artist.name, link, spotsLeft)} />
+
+      <section aria-labelledby="link-stats" className="next-card p-6 flex flex-col gap-4" data-testid="link-stats">
+        <h2 id="link-stats" className="font-display font-bold text-lg m-0">What your link brought in — last {linkStats.days} days</h2>
+        <div className="grid grid-cols-3 gap-4">
+          <Stat label="Visits" value={linkStats.visits.toLocaleString()} />
+          <Stat label="Signed up" value={linkStats.signups.toLocaleString()} />
+          <Stat label="Backed you" value={linkStats.backers.toLocaleString()} />
+        </div>
+        <p className="m-0 text-xs" style={{ color: 'var(--text-faint)' }}>
+          Counts people who opened your link, signed up within 30 days of opening it, or backed you for the first time after opening it. Never who they are.
+        </p>
+      </section>
+
+      <section aria-labelledby="earnings" className="next-card p-6 flex flex-col gap-3" data-testid="earnings">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 id="earnings" className="font-display font-bold text-lg m-0">Earnings</h2>
+          <span className="text-[11.5px] px-2.5 py-1 rounded-full border" style={{ color: 'var(--text-faint)', borderColor: 'var(--border-soft)' }}>Not active yet</span>
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Stat label="Earned so far" value="$0.00" />
+          <Stat label="Backers so far" value={earlyBackerCount.toLocaleString()} />
+        </div>
+        <p className="m-0 text-[13px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+          Right now nobody can buy Credits, so backing you involves no real money and nothing is earned. We plan to let fans buy Credits,
+          and to pay artists a share — planned at {ARTIST_EARNINGS_SHARE_PCT}% of what NEXT receives when paid Credits are spent backing you.
+          That starts only under updated Artist Terms you&apos;d accept first; this panel will show it when it does.
+        </p>
+      </section>
 
       <div className="next-card p-6">
         <div className="text-xs uppercase tracking-[0.06em] font-mono mb-1.5" style={{ color: 'var(--text-faint)' }}>NEXT Price</div>
