@@ -10,6 +10,7 @@ import { createContext, useContext, useState } from 'react';
 // right under the tabs, wherever they sit in the markup.
 export const ARTIST_TABS = [
   { id: 'overview', label: 'Overview' },
+  { id: 'posts', label: 'Posts' },          // only on a verified Artist's page (their profile and stock in one)
   { id: 'score', label: 'Score' },
   { id: 'trades', label: 'Trades' },
   { id: 'more', label: 'More' },
@@ -23,14 +24,15 @@ export function ArtistTabsProvider({ children }: { children: React.ReactNode }) 
   return <TabContext.Provider value={{ active, setActive }}>{children}</TabContext.Provider>;
 }
 
-export function ArtistTabList() {
+export function ArtistTabList({ withPosts = false }: { withPosts?: boolean }) {
   const { active, setActive } = useContext(TabContext);
+  const tabs = ARTIST_TABS.filter((t) => withPosts || t.id !== 'posts');
   function onKeyDown(e: React.KeyboardEvent) {
-    const i = ARTIST_TABS.findIndex((t) => t.id === active);
+    const i = tabs.findIndex((t) => t.id === active);
     const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null;
     if (next == null) return;
     e.preventDefault();
-    const t = ARTIST_TABS[(next + ARTIST_TABS.length) % ARTIST_TABS.length];
+    const t = tabs[(next + tabs.length) % tabs.length];
     setActive(t.id);
     document.getElementById(`artist-tab-${t.id}`)?.focus();
   }
@@ -43,7 +45,7 @@ export function ArtistTabList() {
       className="lg:hidden order-2 flex gap-6 -mx-5 px-5 sm:mx-0 sm:px-0 overflow-x-auto"
       style={{ borderBottom: '1px solid var(--border-soft)' }}
     >
-      {ARTIST_TABS.map((t) => {
+      {tabs.map((t) => {
         const selected = t.id === active;
         return (
           <button

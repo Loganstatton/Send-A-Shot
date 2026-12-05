@@ -148,7 +148,7 @@ export type Artist = ScoreInputs & {
   scored_by?: number;
   // 'data_draft': approved onto NEXT with the public-data draft before a Scout listened (the artist page says
   // so). Cleared when a Scout saves the ratings. null: a Scout's own rating.
-  score_source?: 'data_draft' | null;
+  score_source?: 'data_draft' | 'artist_signup' | null;   // artist_signup: joined NEXT themselves, ratings neutral until a Scout listens
   country_code?: string | null;
   ai_flag?: string | null;              // why it looks AI-generated (lib/ai-music.ts); null = not flagged         // from the artist's YouTube channel; '' = not listed, null = not checked
   // The verified user account behind this artist, once an artist_claims

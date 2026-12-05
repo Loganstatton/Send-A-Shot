@@ -4,8 +4,11 @@ import type { Metadata } from 'next';
 import {
   getArtist, getArtistTradeVolumeCents, getBackerCountsByArtist, getFoundingBelieverCountForArtist,
   getFoundingBelieverRecord, getHolding, getNextArtist, getPendingClaimForUserAndArtist, getRecentBackerCount,
-  getNextMarket, getPublicScoreChanges, getScoreHistory, getWatchCountsByArtist, isWatchlisted, logEvent,
+  getNextMarket, getPublicScoreChanges, getScoreHistory, getUserById, getWatchCountsByArtist, isWatchlisted, logEvent,
 } from '@/lib/db';
+import { getFollowCounts, getProfilePosts, isFollowing } from '@/lib/profile-social';
+import ProfileFeed, { FollowButton } from '@/components/next/ProfileFeed';
+import ArtistOwnerBar from '@/components/next/ArtistOwnerBar';
 import { getMarketPulse, getTradeTape } from '@/lib/market-events';
 import { getSessionUser } from '@/lib/auth';
 import { hubForGenre } from '@/lib/genre-hubs';
@@ -87,7 +90,16 @@ export default async function NextArtistPage(
   const rawArtist = (await getArtist(id))!;
   const sentiment = marketSentiment(score, priceCents, rawArtist.next_listing_rule);
   const holding = user ? await getHolding(user.id, id) : undefined;
-  const tradeBlocked = user ? tradeBlockedReason(user) : null;
+  // An approved Artist who owns this page (they joined, or claimed it): the page is their profile as well as their
+  // stock — a Verified badge, Follow, their posts — so it's the one link they share (lib/artist-signup.ts).
+  const ownerId = rawArtist.claimed_by_user_id == null ? null : Number(rawArtist.claimed_by_user_id);
+  const owner = ownerId != null ? await getUserById(ownerId) : undefined;
+  const verifiedArtist = owner?.account_type === 'artist' && owner.account_status === 'approved';
+  const isOwner = !!user && verifiedArtist && user.id === ownerId;
+  const [ownerPosts, ownerFollows, viewerFollowsOwner] = verifiedArtist && ownerId != null
+    ? await Promise.all([getProfilePosts(ownerId, user?.id ?? null), getFollowCounts(ownerId), user && !isOwner ? isFollowing(user.id, ownerId) : Promise.resolve(false)])
+    : [[], { followers: 0, following: 0 }, false];
+  const tradeBlocked = user ? (isOwner ? 'This is your stock. Artists don’t trade — share your page so fans can back you.' : tradeBlockedReason(user)) : null;
   // Taken off NEXT (stage 'passed': an opt-out, or hidden from the roster by an admin): the page is gone, except
   // for a player who still holds shares, who keeps it to sell out. Buying is refused either way (executeTrade).
   const delisted = rawArtist.stage === 'passed';
@@ -191,7 +203,16 @@ export default async function NextArtistPage(
             </span>
           </div>
           <div className="min-w-0">
-            <h1 className="font-display font-bold text-[26px] leading-tight lg:text-[34px] m-0 tracking-[-0.01em]">{artist.name}</h1>
+            <h1 className="font-display font-bold text-[26px] leading-tight lg:text-[34px] m-0 tracking-[-0.01em] flex items-center gap-2 flex-wrap">
+              {artist.name}
+              {verifiedArtist && (
+                <span data-testid="verified-artist" title="Verified artist: this page is run by the artist" className="inline-flex items-center gap-1 text-[11.5px] font-semibold rounded-full tracking-normal"
+                  style={{ padding: '3px 9px 3px 6px', border: '1px solid var(--ember-line)', background: 'var(--ember-dim)', color: 'var(--ember)' }}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 14.6 4.6 18.2 4.2 18.8 7.8 22 9.6 20.4 12.9 22 16.2 18.8 18 18.2 21.6 14.6 21.2 12 23.8 9.4 21.2 5.8 21.6 5.2 18 2 16.2 3.6 12.9 2 9.6 5.2 7.8 5.8 4.2 9.4 4.6Z" /><path d="m8 12.5 2.8 2.8L16.5 9.6" fill="none" stroke="var(--bg)" strokeWidth={2.4} /></svg>
+                  Verified artist
+                </span>
+              )}
+            </h1>
             <p className="mt-1 mb-0 text-sm" style={{ color: 'var(--text-faint)' }}>
               {genreHub ? (
                 <Link href={`/next/genres/${genreHub.slug}`} className="underline-offset-2 hover:underline">{artist.genre}</Link>
@@ -222,9 +243,9 @@ export default async function NextArtistPage(
               text="Our Scouts' own read on this artist's momentum — growth, engagement, and buzz, boiled into one number. Compare it to NEXT Price below to see if the market agrees."
             />
           </div>
-          {rawArtist.score_source === 'data_draft' && (
+          {(rawArtist.score_source === 'data_draft' || rawArtist.score_source === 'artist_signup') && (
             <div className="px-3 py-[5px] rounded-lg border text-[12px]" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }} data-testid="score-pending">
-              Score from public data · Scout review pending
+              {rawArtist.score_source === 'artist_signup' ? 'New on NEXT · Scout review pending' : 'Score from public data · Scout review pending'}
             </div>
           )}
           {sentiment.tone !== 'fair' && (
@@ -252,10 +273,15 @@ export default async function NextArtistPage(
             {formatPct(todayChangePct)} today
           </div>
           <WatchButton artistId={artist.id} initialWatching={watching} variant="labeled" />
+          {verifiedArtist && ownerId != null && !isOwner && (
+            <FollowButton profileId={ownerId} initialFollowing={viewerFollowsOwner} initialFollowers={ownerFollows.followers} signedIn={!!user} />
+          )}
         </div>
         <p className="m-0 text-[12.5px]" style={{ color: 'var(--text-faint)' }}>
           <span className="num">{currentBackerCount}</span> {currentBackerCount === 1 ? 'backer' : 'backers'} right now · <span className="num">{watchCount}</span> watching
+          {isOwner && <> · <span className="num" data-testid="artist-followers">{ownerFollows.followers}</span> {ownerFollows.followers === 1 ? 'follower' : 'followers'}</>}
         </p>
+        {isOwner && <ArtistOwnerBar artistId={id} artistName={artist.name} />}
         {earlyBackerCount > 0 && (
           <p className="m-0 text-[12.5px] flex items-center gap-1.5" style={{ color: 'var(--text-faint)' }}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth={2}><path d="M8 21h8M12 17v4M17 5V3H7v2M17 5a5 5 0 0 1-5 5 5 5 0 0 1-5-5M17 5h2a2 2 0 0 1-2 4M7 5H5a2 2 0 0 0 2 4" /></svg>
@@ -345,11 +371,26 @@ export default async function NextArtistPage(
             )}
           </div>
 
-          <ArtistTabList />
+          <ArtistTabList withPosts={verifiedArtist} />
+
+          {verifiedArtist && owner && (
+            <ArtistTabPanel tab="posts" first>
+            <div className="next-card p-5 sm:p-6" data-testid="artist-posts">
+              <ProfileFeed posts={ownerPosts} authorName={artist.name} authorAvatar={getArtistAvatarUrl(artist) ?? owner.avatar_url ?? null} viewerId={user?.id ?? null}
+                isOwner={isOwner} isStaff={user?.role === 'internal' || user?.role === 'admin'} />
+            </div>
+            </ArtistTabPanel>
+          )}
 
           <ArtistTabPanel tab="score" first>
           <div className="next-card p-5 sm:p-6">
             <div className="text-xs uppercase tracking-[0.06em] font-mono mb-1.5" style={{ color: 'var(--text-faint)' }}>NEXT Score</div>
+            {rawArtist.score_source === 'artist_signup' && (
+              <p className="m-0 mb-3 text-[13px]" style={{ color: 'var(--text-muted)' }}>
+                {artist.name} joined NEXT themselves. Every rating starts at a neutral 5 until one of our Scouts listens and rates them;
+                when they do, this note goes away.
+              </p>
+            )}
             {rawArtist.score_source === 'data_draft' && (
               <p className="m-0 mb-3 text-[13px]" style={{ color: 'var(--text-muted)' }}>
                 For now this Score is a starting point read from the artist&apos;s public YouTube numbers (growth, likes and comments, views,
@@ -439,7 +480,7 @@ export default async function NextArtistPage(
           <div className="order-1 lg:contents"><GuestBackPanel artistId={id} artistName={artist.name} priceCents={priceCents} /></div>
         ) : tradeBlocked && !(holding && holding.shares > 0) ? (
           <section id="trade-panel" className="next-card p-6 flex flex-col gap-2 self-start order-1 lg:order-none" data-testid="no-trade-panel">
-            <h2 className="font-display font-bold text-[18px] m-0">{tradeBlocked.startsWith('Choose') ? 'Choose your account type' : 'Your account doesn’t trade'}</h2>
+            <h2 className="font-display font-bold text-[18px] m-0">{isOwner ? 'Your stock' : tradeBlocked.startsWith('Choose') ? 'Choose your account type' : 'Your account doesn’t trade'}</h2>
             <p className="text-sm m-0" style={{ color: 'var(--text-muted)' }}>{tradeBlocked}</p>
           </section>
         ) : (

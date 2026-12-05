@@ -170,7 +170,7 @@ export async function updateArtist(id: number, input: ArtistInput, actor?: Actor
   const rated = ratingsChanged(existing, input);
   if (rated) await db.prepare('UPDATE artists SET scored_at = ?, scored_by = ? WHERE id = ?').run(now, actor?.id ?? null, id);
   // A person saving the ratings is the Scout review a data-draft score was waiting for.
-  if (existing.score_source === 'data_draft' && actor?.id != null && (Object.keys(SCORE_WEIGHTS) as string[]).some((k) => k in input)) {
+  if ((existing.score_source === 'data_draft' || existing.score_source === 'artist_signup') && actor?.id != null && (Object.keys(SCORE_WEIGHTS) as string[]).some((k) => k in input)) {
     await db.prepare('UPDATE artists SET score_source = NULL WHERE id = ?').run(id);
   }
   const updated = (await getArtist(id))!;

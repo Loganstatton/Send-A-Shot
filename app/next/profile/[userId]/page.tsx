@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getArtistsClaimedByUser, getFoundingBelieverRecordsForUser, getScoutProfile, getUserTakePostsForUser } from '@/lib/db';
 import { getApprovedProfileAnswers } from '@/lib/account-types';
@@ -56,6 +56,10 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
   const nonTrader = profile.accountType === 'artist' || profile.accountType === 'scout';
   const roleProfile = nonTrader && profile.accountStatus === 'approved' ? await getApprovedProfileAnswers(userId) : undefined;
   const claimedArtists = profile.accountType === 'artist' && profile.accountStatus === 'approved' ? await getArtistsClaimedByUser(userId) : [];
+  // An approved Artist's profile and their NEXT stock are one page (app/next/artists/[id]): posts, follows and the
+  // price together, so there's one link to share. An Artist with no listing (or more than one) keeps this page.
+  const listed = claimedArtists.filter((a) => a.stage !== 'passed');
+  if (listed.length === 1) redirect(`/next/artists/${listed[0].id}`);
   // An approved Artist's or Scout's profile is social (lib/profile-social.ts): posts, likes, comments, follows.
   const social = nonTrader && profile.accountStatus === 'approved';
   const [posts, follows, viewerFollows] = social

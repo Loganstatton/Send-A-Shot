@@ -38,9 +38,9 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
 
     // An approved Artist
     const ari = await player('Nova Reyes', 'nova@example.com');
-    await ari.api.post(`${BASE}/api/next/account-type`, { data: { type: 'artist', application: { stageName: 'Nova Reyes', genre: 'Pop', links: ['instagram.com/novareyes'], bio: 'Bedroom pop from Leeds.', verification: 'DM from @novareyes on Instagram', noAi: true } } });
+    await ari.api.post(`${BASE}/api/next/account-type`, { data: { type: 'artist', application: { stageName: 'Nova Reyes', genre: 'Pop', links: ['instagram.com/novareyes'], bio: 'Bedroom pop from Leeds.', noAi: true, termsAccepted: true } } });
     const appId = sql(`SELECT id FROM account_applications WHERE user_id = ${ari.id}`);
-    let r = await founder.patch(`/api/admin/applications/${appId}`, { data: { decision: 'approved' } });
+    let r = await founder.patch(`/api/admin/applications/${appId}`, { data: { decision: 'approved', codeSeen: true } });   // an Artist account without a NEXT stock: keeps its own profile page
     check('the Artist is approved', r.ok());
 
     // posting from the profile

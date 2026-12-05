@@ -1,7 +1,9 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import GenrePicker from './GenrePicker';
+import VerificationCode from './VerificationCode';
 
 const MAX_SCOUT_GENRES = 6;   // mirrors lib/account-types.ts
 const PICKS = 3;
@@ -31,8 +33,10 @@ export default function AccountTypeChooser({ genreOptions, artists }: { genreOpt
   const [genre, setGenre] = useState('');
   const [links, setLinks] = useState(['', '']);
   const [bio, setBio] = useState('');
-  const [verification, setVerification] = useState('');
+  const [topSong, setTopSong] = useState('');
   const [noAi, setNoAi] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [code, setCode] = useState<string | null>(null);
   // Scout form
   const [genres, setGenres] = useState<string[]>([]);
   const [why, setWhy] = useState('');
@@ -50,17 +54,17 @@ export default function AccountTypeChooser({ genreOptions, artists }: { genreOpt
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 
-  async function send(body: unknown): Promise<boolean> {
+  async function send(body: unknown): Promise<{ verificationCode?: string | null } | null> {
     setBusy(true);
     setError('');
     try {
       const res = await fetch('/api/next/account-type', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { setError(data.error ?? 'Something went wrong — try again.'); return false; }
-      return true;
+      if (!res.ok) { setError(data.error ?? 'Something went wrong — try again.'); return null; }
+      return data;
     } catch {
       setError('Couldn’t reach NEXT — check your connection and try again.');
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -72,9 +76,11 @@ export default function AccountTypeChooser({ genreOptions, artists }: { genreOpt
 
   async function apply(kind: Kind) {
     const application = kind === 'artist'
-      ? { stageName, artistId: artistId ? Number(artistId) : null, genre, links: links.filter((l) => l.trim()), bio, verification, noAi }
+      ? { stageName, artistId: artistId ? Number(artistId) : null, genre, links: links.filter((l) => l.trim()), bio, topSongUrl: topSong, noAi, termsAccepted }
       : { genres, why, picks, link: ownLink };
-    if (!(await send({ type: kind, application }))) return;
+    const sent = await send({ type: kind, application });
+    if (!sent) return;
+    setCode(sent.verificationCode ?? null);
     // The trading walkthrough isn't for Artists or Scouts.
     await fetch('/api/next/onboarding/complete', { method: 'POST' }).catch(() => {});
     setSentKind(kind);
@@ -152,7 +158,7 @@ export default function AccountTypeChooser({ genreOptions, artists }: { genreOpt
           <form onSubmit={(e) => { e.preventDefault(); void apply('artist'); }} className="flex flex-col gap-4">
             <div>
               {heading('Apply as an Artist')}
-              <p className="text-[13px] m-0" style={muted}>We check every Artist account is really you. While we review, you can browse NEXT. Artist accounts never trade.</p>
+              <p className="text-[13px] m-0" style={muted}>Get your own page on NEXT: your profile, your posts, and a price your fans move by backing you. We check every Artist is really who they say — you&apos;ll get a code to put in your bio. Artist accounts never trade.</p>
             </div>
             <div>
               <label htmlFor="artist-stage-name" className={labelClass} style={muted}>Artist name</label>
@@ -183,14 +189,16 @@ export default function AccountTypeChooser({ genreOptions, artists }: { genreOpt
               <textarea id="artist-bio" rows={3} className={inputClass} style={inputStyle} value={bio} onChange={(e) => setBio(e.target.value)} maxLength={500} />
             </div>
             <div>
-              <label htmlFor="artist-verification" className={labelClass} style={muted}>How can we confirm it’s really you?</label>
-              <textarea id="artist-verification" rows={2} className={inputClass} style={inputStyle} value={verification} onChange={(e) => setVerification(e.target.value)} maxLength={500}
-                placeholder="e.g. I’ll DM you from @yourname on Instagram" required />
-              <p className="text-[11.5px] mt-1 mb-0" style={{ color: 'var(--text-faint)' }}>Only our team sees this.</p>
+              <label htmlFor="artist-top-song" className={labelClass} style={muted}>The song fans should hear first (optional)</label>
+              <input id="artist-top-song" className={inputClass} style={inputStyle} value={topSong} onChange={(e) => setTopSong(e.target.value)} placeholder="Spotify, YouTube or SoundCloud link" />
             </div>
             <label className="flex items-start gap-2.5 text-[13px]" style={muted}>
               <input type="checkbox" checked={noAi} onChange={(e) => setNoAi(e.target.checked)} required className="mt-0.5" />
               <span>My music is made by me, not generated by AI. AI-generated artists aren&apos;t allowed on NEXT and are removed.</span>
+            </label>
+            <label className="flex items-start gap-2.5 text-[13px]" style={muted}>
+              <input type="checkbox" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} required className="mt-0.5" />
+              <span>I&apos;ve read and accept the <Link href="/terms/artists" target="_blank" className="underline" style={{ color: 'var(--text)' }}>Artist Terms</Link> — including that NEXT is a game, I don&apos;t trade, and I won&apos;t tell fans they&apos;ll make money.</span>
             </label>
             {error && <p role="alert" className="text-sm m-0" style={{ color: 'var(--down)' }}>{error}</p>}
             <div className="flex gap-2 justify-end">
@@ -241,11 +249,22 @@ export default function AccountTypeChooser({ genreOptions, artists }: { genreOpt
 
         {step === 'sent' && (
           <>
-            {heading('Application sent')}
-            <p className="text-[13.5px] leading-relaxed mb-6" style={muted}>
-              Thanks — our team will review your {sentKind === 'artist' ? 'Artist' : 'Scout'} application. Until then you can listen and browse
-              everything on NEXT. We’ll show the decision at the top of NEXT.
-            </p>
+            {heading(sentKind === 'artist' && code ? 'One last step: prove it’s you' : 'Application sent')}
+            {sentKind === 'artist' && code ? (
+              <div className="flex flex-col gap-4 mb-6">
+                <p className="text-[13.5px] leading-relaxed m-0" style={muted}>
+                  Your application is in. Put this code in your bio so we know the account is really yours — your page goes live as soon as
+                  we&apos;ve seen it and approved you.
+                </p>
+                <VerificationCode code={code} />
+                <p className="text-[12.5px] m-0" style={{ color: 'var(--text-faint)' }}>This code stays at the top of NEXT until you&apos;re approved.</p>
+              </div>
+            ) : (
+              <p className="text-[13.5px] leading-relaxed mb-6" style={muted}>
+                Thanks — our team will review your {sentKind === 'artist' ? 'Artist' : 'Scout'} application. Until then you can listen and browse
+                everything on NEXT. We’ll show the decision at the top of NEXT.
+              </p>
+            )}
             <button type="button" onClick={() => router.refresh()} className="next-btn-primary w-full text-center py-3 rounded-[10px] text-[14px] font-bold">
               Start browsing
             </button>
