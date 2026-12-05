@@ -37,6 +37,29 @@ const gone = async (page) => (await page.getByRole('heading', { name: 'Page not 
     let res = await anon.goto(`${BASE}/next`, { waitUntil: 'networkidle' });
     check('NEXT pages have one main landmark', (await anon.locator('main').count()) === 1);
     check('the footer links to Help & support', (await anon.locator('footer a[href="/support"]').count()) === 1);
+    // Discover with no artists yet points artists to join, and invites them
+    const empty = anon.getByTestId('discover-empty');
+    check('an empty Discover invites artists to join', (await empty.count()) === 1 && (await empty.getByRole('link', { name: 'Join as an artist' }).count()) === 1
+      && (await empty.getByTestId('invite-artist').count()) === 1);
+    check('the footer links to For artists', (await anon.locator('footer a[href="/next/for-artists"]').count()) === 1);
+    await empty.getByRole('link', { name: 'Join as an artist' }).click();
+    await anon.waitForURL('**/next/for-artists');
+    await anon.getByRole('heading', { name: 'Put your music on NEXT' }).waitFor({ timeout: 15000 });   // after NEXT's loading screen
+    const faHeading = await anon.getByRole('heading', { name: 'Put your music on NEXT' }).isVisible();
+    const faCode = /NEXT-7K2QF9/.test(await anon.locator('#main-content').innerText());
+    const faMains = await anon.locator('main').count();
+    check('/next/for-artists explains how to join', faHeading && faCode && faMains === 1, JSON.stringify({ faHeading, faCode, faMains }));
+    await anon.getByTestId('join-as-artist').click();
+    await anon.waitForURL(/\/signup\?next=/);
+    await anon.locator('#auth-name').fill('Mira Lane');
+    await anon.locator('#auth-email').fill('mira@example.com');
+    await anon.locator('#auth-password').fill(PW);
+    await anon.locator('input[type="checkbox"]').first().check();
+    await anon.locator('form button[type="submit"]').click();
+    await anon.waitForURL(/join=artist/, { timeout: 15000 });
+    await anon.locator('#artist-stage-name').waitFor({ timeout: 10000 });
+    check('signing up from there opens straight on the Artist form', await anon.locator('#artist-stage-name').isVisible());
+    await anonCtx.clearCookies();
     res = await anon.goto(`${BASE}/support`, { waitUntil: 'networkidle' });
     check('/support opens signed out', res.status() === 200 && (await anon.getByRole('heading', { name: 'Help & support' }).isVisible()));
     await anon.getByText('How do I report or block someone?').click();

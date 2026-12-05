@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import InviteArtistButton from '@/components/next/InviteArtistButton';
+import { appBaseUrl } from '@/lib/artist-promo';
 import type { Metadata } from 'next';
 import {
   getBackerCountsByArtist, getNextMarket, getScoreChanges, getWatchCountsByArtist, getWatchlistArtistIds,
@@ -124,7 +126,7 @@ export default async function NextMarketPage(props: { searchParams: Promise<{ so
           Back emerging artists with free virtual credits. <Link href="/next/how-it-works" className="underline underline-offset-2" style={{ color: 'var(--text)' }}>How it works</Link>
         </p>
         <p className="hidden sm:block text-base leading-relaxed m-0 max-w-[60ch]" style={{ color: 'var(--text-muted)' }}>
-          Listen to emerging musicians our Scouts are tracking, back the ones you believe in with free virtual
+          Listen to emerging musicians who joined NEXT themselves, back the ones you believe in with free virtual
           credits, and get a permanent, dated record that you were early.{' '}
           <Link href="/next/how-it-works" className="underline underline-offset-2" style={{ color: 'var(--text)' }}>How scoring works</Link>
         </p>
@@ -142,7 +144,7 @@ export default async function NextMarketPage(props: { searchParams: Promise<{ so
           <h2 id="how-it-works" className="text-xs uppercase tracking-[0.08em] font-mono m-0" style={{ color: 'var(--text-faint)' }}>How it works</h2>
           <ol className="grid grid-cols-1 md:grid-cols-3 gap-3 list-none p-0 m-0">
             {[
-              { n: '1', title: 'Listen', body: 'Hear official videos from emerging artists our Scouts are watching — no account needed.' },
+              { n: '1', title: 'Listen', body: 'Hear emerging artists who joined NEXT themselves — no account needed.' },
               {
                 n: '2',
                 title: 'Back',
@@ -177,13 +179,14 @@ export default async function NextMarketPage(props: { searchParams: Promise<{ so
 
       {rows.length === 0 ? (
         <div className="next-card text-center py-14 px-6 flex flex-col items-center gap-3">
-          <p className="font-display font-bold text-xl m-0">The first artists are on their way.</p>
+          <p className="font-display font-bold text-xl m-0">The first artists are joining now.</p>
           <p className="text-sm m-0 max-w-[48ch]" style={{ color: 'var(--text-muted)' }}>
-            Our Scouts are reviewing emerging musicians right now. Know someone who should be here?
+            Every artist on NEXT signs up themselves and proves it&apos;s really them. Are you an artist, or know one who should be first?
           </p>
-          <Link href={user ? '/next/submit-artist' : '/signup?next=%2Fnext%2Fsubmit-artist'} className="next-btn-primary px-5 py-2.5 rounded-[10px] text-sm font-semibold">
-            Suggest an artist
-          </Link>
+          <div className="flex flex-wrap justify-center items-start gap-3" data-testid="discover-empty">
+            <Link href="/next/for-artists" className="next-btn-primary px-5 py-2.5 rounded-[10px] text-sm font-semibold">Join as an artist</Link>
+            <InviteArtistButton url={`${appBaseUrl()}/next/for-artists`} />
+          </div>
         </div>
       ) : (
         <div id="artists" className="flex flex-col gap-5 md:gap-10 scroll-mt-6">
