@@ -8,9 +8,10 @@ import {
   getNextMarket, getPublicScoreChanges, getScoreHistory, getUserById, getWatchCountsByArtist, isWatchlisted, logEvent,
 } from '@/lib/db';
 import { getFollowCounts, getProfilePosts, isBlockedEitherWay, isFollowing } from '@/lib/profile-social';
-import ProfileFeed, { FollowButton } from '@/components/next/ProfileFeed';
+import ProfileFeed, { FollowButton, FollowStateProvider, FollowerCount } from '@/components/next/ProfileFeed';
+import ShareLinkButton from '@/components/next/ShareLinkButton';
 import ArtistOwnerBar from '@/components/next/ArtistOwnerBar';
-import { FOUNDING_EDITION_SPOTS, foundingSpotsLeft } from '@/lib/artist-promo';
+import { FOUNDING_EDITION_SPOTS, appBaseUrl, foundingSpotsLeft } from '@/lib/artist-promo';
 import { getMarketPulse, getTradeTape } from '@/lib/market-events';
 import { getSessionUser } from '@/lib/auth';
 import { hubForGenre } from '@/lib/genre-hubs';
@@ -200,34 +201,89 @@ export default async function NextArtistPage(
         <VideoBanner artistId={artist.id} name={artist.name} videoId={artist.featured_video_id} photoUrl={artist.photo_url} />
       </div>
 
-      <div className="flex flex-col gap-2.5">
-        <div className="flex items-center gap-4">
-          <div className="lg:hidden relative shrink-0" data-testid="artist-photo-play">
-            <ArtistAvatar name={artist.name} photoUrl={getArtistAvatarUrl(artist)} size="lg" />
-            <span className="absolute -right-1.5 -bottom-1.5">
+      {/* ---------- profile header: photo + counts, name, bio, buttons (same shape as a player's profile) ---------- */}
+      <FollowStateProvider initialFollowers={ownerFollows.followers}>
+      <header className="flex flex-col gap-3.5">
+        {/* On a computer the photo overlaps the bottom of the video banner, like a cover photo. */}
+        <div className="flex items-center lg:items-end gap-5 sm:gap-8">
+          <div className="relative shrink-0 lg:-mt-20 lg:ml-6 z-[1]" data-testid="artist-photo-play">
+            <div className="rounded-full p-[3px]" style={{ background: verifiedArtist ? 'linear-gradient(135deg, var(--ember), var(--gold))' : 'var(--border-soft)' }}>
+              <div className="rounded-full p-[3px]" style={{ background: 'var(--bg)' }}>
+                <ArtistAvatar name={artist.name} photoUrl={getArtistAvatarUrl(artist)} size="xl" />
+              </div>
+            </div>
+            <span className="absolute right-0 bottom-0 lg:hidden">
               <YouTubePreviewButton artistId={artist.id} artistName={artist.name} videoId={artist.featured_video_id} variant="icon" />
             </span>
           </div>
-          <div className="min-w-0">
-            <h1 className="font-display font-bold text-[26px] leading-tight lg:text-[34px] m-0 tracking-[-0.01em] flex items-center gap-2 flex-wrap">
-              {artist.name}
-              {verifiedArtist && (
-                <span data-testid="verified-artist" title="Verified artist: this page is run by the artist" className="inline-flex items-center gap-1 text-[11.5px] font-semibold rounded-full tracking-normal"
-                  style={{ padding: '3px 9px 3px 6px', border: '1px solid var(--ember-line)', background: 'var(--ember-dim)', color: 'var(--ember)' }}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 14.6 4.6 18.2 4.2 18.8 7.8 22 9.6 20.4 12.9 22 16.2 18.8 18 18.2 21.6 14.6 21.2 12 23.8 9.4 21.2 5.8 21.6 5.2 18 2 16.2 3.6 12.9 2 9.6 5.2 7.8 5.8 4.2 9.4 4.6Z" /><path d="m8 12.5 2.8 2.8L16.5 9.6" fill="none" stroke="var(--bg)" strokeWidth={2.4} /></svg>
-                  Verified artist
-                </span>
-              )}
-            </h1>
-            <p className="mt-1 mb-0 text-sm" style={{ color: 'var(--text-faint)' }}>
-              {genreHub ? (
-                <Link href={`/next/genres/${genreHub.slug}`} className="underline-offset-2 hover:underline">{artist.genre}</Link>
-              ) : artist.genre}
-              {artist.genre && artist.location ? ' · ' : ''}{artist.location}
-            </p>
+          <div className={`flex-1 grid ${verifiedArtist && ownerId != null ? 'grid-cols-3' : 'grid-cols-2'} gap-2 max-w-[420px]`}>
+            <div className="flex flex-col items-center gap-1" data-testid="backer-count">
+              <span className="num font-bold text-[17px] leading-none">{currentBackerCount.toLocaleString()}</span>
+              <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>{currentBackerCount === 1 ? 'Backer' : 'Backers'}</span>
+            </div>
+            {verifiedArtist && ownerId != null && (
+              <div className="flex flex-col items-center gap-1" data-testid="artist-followers">
+                <FollowerCount />
+                <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>{ownerFollows.followers === 1 ? 'Follower' : 'Followers'}</span>
+              </div>
+            )}
+            <div className="flex flex-col items-center gap-1" data-testid="watch-count">
+              <span className="num font-bold text-[17px] leading-none">{watchCount.toLocaleString()}</span>
+              <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>Watching</span>
+            </div>
           </div>
         </div>
-        <div className="lg:hidden flex items-end justify-between gap-3 mt-1" data-testid="phone-price">
+
+        <div className="flex flex-col gap-1.5">
+          <h1 className="font-display font-bold text-[24px] leading-tight lg:text-[32px] m-0 tracking-[-0.01em] flex items-center gap-2 flex-wrap">
+            {artist.name}
+            {verifiedArtist && (
+              <span data-testid="verified-artist" title="Verified artist: this page is run by the artist" className="inline-flex items-center gap-1 text-[11.5px] font-semibold rounded-full tracking-normal"
+                style={{ padding: '3px 9px 3px 6px', border: '1px solid var(--ember-line)', background: 'var(--ember-dim)', color: 'var(--ember)' }}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 14.6 4.6 18.2 4.2 18.8 7.8 22 9.6 20.4 12.9 22 16.2 18.8 18 18.2 21.6 14.6 21.2 12 23.8 9.4 21.2 5.8 21.6 5.2 18 2 16.2 3.6 12.9 2 9.6 5.2 7.8 5.8 4.2 9.4 4.6Z" /><path d="m8 12.5 2.8 2.8L16.5 9.6" fill="none" stroke="var(--bg)" strokeWidth={2.4} /></svg>
+                Verified artist
+              </span>
+            )}
+          </h1>
+          <p className="m-0 text-[13px]" style={{ color: 'var(--text-faint)' }}>
+            {genreHub ? (
+              <Link href={`/next/genres/${genreHub.slug}`} className="underline-offset-2 hover:underline">{artist.genre}</Link>
+            ) : artist.genre}
+            {artist.genre && artist.location ? ' · ' : ''}{artist.location}
+          </p>
+          {artist.bio && <p className="m-0 text-[14.5px] leading-relaxed max-w-[60ch]" data-testid="artist-bio">{artist.bio}</p>}
+          {!delisted && foundingSpotsLeft(earlyBackerCount) > 0 && (
+            <p className="m-0 mt-0.5 text-[13px] font-semibold" style={{ color: 'var(--gold)' }} data-testid="founding-spots-left">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="inline-block align-[-1px] mr-1.5"><path d="m12 2 2.9 6.3 6.9.8-5 4.9 1.3 6.9L12 17.7l-6.1 3.2 1.3-6.9-5-4.9 6.9-.8Z" /></svg>
+              {foundingSpotsLeft(earlyBackerCount)} of {FOUNDING_EDITION_SPOTS} Founding Edition spots left
+              <span className="font-normal" style={{ color: 'var(--text-faint)' }}>{' · '}the first {FOUNDING_EDITION_SPOTS} backers get a numbered card</span>
+            </p>
+          )}
+          {earlyBackerCount > 0 && (
+            <p className="m-0 text-[12.5px] flex items-center gap-1.5" style={{ color: 'var(--text-faint)' }}>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth={2}><path d="M8 21h8M12 17v4M17 5V3H7v2M17 5a5 5 0 0 1-5 5 5 5 0 0 1-5-5M17 5h2a2 2 0 0 1-2 4M7 5H5a2 2 0 0 0 2 4" /></svg>
+              {earlyBackerCount} {earlyBackerCount === 1 ? 'player has' : 'players have'} backed this artist
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-stretch gap-2 max-w-[560px]">
+          {verifiedArtist && ownerId != null && !isOwner && !blockedWithOwner && (
+            <FollowButton profileId={ownerId} initialFollowing={viewerFollowsOwner} initialFollowers={ownerFollows.followers} signedIn={!!user} wide />
+          )}
+          <WatchButton artistId={artist.id} initialWatching={watching} variant="labeled" />
+          <div className="flex-1 flex flex-col">
+            <ShareLinkButton url={`${appBaseUrl()}/next/artists/${artist.id}`} title={`${artist.name} on NEXT`} label="Share" testId="share-artist"
+              className="w-full h-full next-btn-ghost px-4 py-2 rounded-[10px] text-[13.5px] font-semibold" />
+          </div>
+        </div>
+        {isOwner && <ArtistOwnerBar artistId={id} artistName={artist.name} />}
+      </header>
+      </FollowStateProvider>
+
+      {/* ---------- the stock: price and score (on a phone; the trade panel shows them on a computer) ---------- */}
+      <div className="flex flex-col gap-2.5">
+        <div className="lg:hidden flex items-end justify-between gap-3 pt-3" style={{ borderTop: '1px solid var(--border-soft)' }} data-testid="phone-price">
           <div>
             <div className="num font-semibold text-[34px] leading-none tracking-[-0.02em]">{formatCents(priceCents)}</div>
             <div className="num text-[13px] mt-1.5" style={{ color: toneColor(pctTone(allTimeChangePct)) }}>
@@ -278,33 +334,10 @@ export default async function NextArtistPage(
             )}
             {formatPct(todayChangePct)} today
           </div>
-          <WatchButton artistId={artist.id} initialWatching={watching} variant="labeled" />
-          {verifiedArtist && ownerId != null && !isOwner && !blockedWithOwner && (
-            <FollowButton profileId={ownerId} initialFollowing={viewerFollowsOwner} initialFollowers={ownerFollows.followers} signedIn={!!user} />
-          )}
         </div>
-        <p className="m-0 text-[12.5px]" style={{ color: 'var(--text-faint)' }}>
-          <span className="num">{currentBackerCount}</span> {currentBackerCount === 1 ? 'backer' : 'backers'} right now · <span className="num">{watchCount}</span> watching
-          {isOwner && <> · <span className="num" data-testid="artist-followers">{ownerFollows.followers}</span> {ownerFollows.followers === 1 ? 'follower' : 'followers'}</>}
-        </p>
-        {!delisted && foundingSpotsLeft(earlyBackerCount) > 0 && (
-          <p className="m-0 text-[13px] font-semibold" style={{ color: 'var(--gold)' }} data-testid="founding-spots-left">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="inline-block align-[-1px] mr-1.5"><path d="m12 2 2.9 6.3 6.9.8-5 4.9 1.3 6.9L12 17.7l-6.1 3.2 1.3-6.9-5-4.9 6.9-.8Z" /></svg>
-            {foundingSpotsLeft(earlyBackerCount)} of {FOUNDING_EDITION_SPOTS} Founding Edition spots left
-            <span className="font-normal" style={{ color: 'var(--text-faint)' }}>{' · '}the first {FOUNDING_EDITION_SPOTS} backers get a numbered card</span>
-          </p>
-        )}
-        {isOwner && <ArtistOwnerBar artistId={id} artistName={artist.name} />}
-        {earlyBackerCount > 0 && (
-          <p className="m-0 text-[12.5px] flex items-center gap-1.5" style={{ color: 'var(--text-faint)' }}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth={2}><path d="M8 21h8M12 17v4M17 5V3H7v2M17 5a5 5 0 0 1-5 5 5 5 0 0 1-5-5M17 5h2a2 2 0 0 1-2 4M7 5H5a2 2 0 0 0 2 4" /></svg>
-            {earlyBackerCount} Scout{earlyBackerCount === 1 ? '' : 's'} backed this artist
-          </p>
-        )}
       </div>
 
       <ArtistTabPanel tab="overview" first>
-      {artist.bio && <p className="text-[14.5px] leading-relaxed max-w-[68ch] m-0" style={{ color: 'var(--text-muted)' }}>{artist.bio}</p>}
 
       <SpotifyPreview artistUrl={artist.spotify_url} />
       </ArtistTabPanel>
