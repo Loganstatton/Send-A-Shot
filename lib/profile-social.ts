@@ -175,6 +175,12 @@ export async function setFollow(user: Who, followeeId: number, follow: boolean):
   else await db.prepare('DELETE FROM profile_follows WHERE follower_id = ? AND followee_id = ?').run(user.id, followeeId);
   return { ok: true, followers: (await getFollowCounts(followeeId)).followers };
 }
+// How many posts a profile shows (not deleted or hidden; nothing from a suspended author).
+export async function countProfilePosts(authorId: number): Promise<number> {
+  const row = (await db.prepare(`SELECT COUNT(*) AS c FROM profile_posts p WHERE p.author_id = ? AND p.deleted_at IS NULL AND p.hidden_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM users su WHERE su.id = p.author_id AND su.suspended_at IS NOT NULL)`).get(authorId)) as { c: number };
+  return Number(row.c);
+}
 export async function getFollowCounts(userId: number): Promise<{ followers: number; following: number }> {
   const r = (await db.prepare(`SELECT
     (SELECT COUNT(*) FROM profile_follows WHERE followee_id = ?) AS followers,

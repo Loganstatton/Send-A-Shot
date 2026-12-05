@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { ProfilePost } from '@/lib/profile-social';
@@ -24,9 +24,26 @@ async function call(url: string, method: string, body?: unknown): Promise<{ ok: 
 const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const host = (href: string) => { try { return new URL(href).hostname.replace(/^www\./, ''); } catch { return href; } };
 
-export function FollowButton({ profileId, initialFollowing, initialFollowers, signedIn }: { profileId: number; initialFollowing: boolean; initialFollowers: number; signedIn: boolean }) {
-  const [following, setFollowing] = useState(initialFollowing);
+// A profile header shows the follower count in its counts row and the Follow button below the bio; both read this, so
+// following updates the number at once. Without the provider (an artist's page), FollowButton shows its own count.
+type FollowState = { followers: number; setFollowers: (n: number) => void };
+const FollowContext = createContext<FollowState | null>(null);
+export function FollowStateProvider({ initialFollowers, children }: { initialFollowers: number; children: React.ReactNode }) {
   const [followers, setFollowers] = useState(initialFollowers);
+  return <FollowContext.Provider value={{ followers, setFollowers }}>{children}</FollowContext.Provider>;
+}
+export function FollowerCount() {
+  const ctx = useContext(FollowContext);
+  const n = ctx?.followers ?? 0;
+  return <span className="num font-bold text-[17px] leading-none" style={{ color: 'var(--text)' }} data-testid="follower-count">{n.toLocaleString()}</span>;
+}
+
+export function FollowButton({ profileId, initialFollowing, initialFollowers, signedIn, wide = false }: { profileId: number; initialFollowing: boolean; initialFollowers: number; signedIn: boolean; wide?: boolean }) {
+  const ctx = useContext(FollowContext);
+  const [following, setFollowing] = useState(initialFollowing);
+  const [ownFollowers, setOwnFollowers] = useState(initialFollowers);
+  const followers = ctx ? ctx.followers : ownFollowers;
+  const setFollowers = ctx ? ctx.setFollowers : setOwnFollowers;
   const [busy, setBusy] = useState(false);
   async function toggle() {
     setBusy(true);
@@ -34,17 +51,20 @@ export function FollowButton({ profileId, initialFollowing, initialFollowers, si
     setBusy(false);
     if (r.ok) { setFollowing(!following); setFollowers(Number(r.data.followers)); }
   }
+  const size = wide ? 'flex-1 justify-center px-4 py-2 rounded-[10px] text-[13.5px]' : 'px-4 py-1.5 rounded-[9px] text-[13px]';
+  const button = signedIn ? (
+    <button type="button" onClick={toggle} disabled={busy} aria-pressed={following}
+      className={`${following ? 'next-btn-ghost' : 'next-btn-primary'} ${size} font-bold inline-flex items-center`}>
+      {following ? 'Following' : 'Follow'}
+    </button>
+  ) : (
+    <Link href={`/login?next=${encodeURIComponent(`/next/profile/${profileId}`)}`} className={`next-btn-primary ${size} font-bold inline-flex items-center`}>Follow</Link>
+  );
+  if (ctx) return button;
   return (
     <div className="flex items-center gap-3">
       <span className="text-sm" style={muted} data-testid="follower-count"><strong style={{ color: 'var(--text)' }}>{followers.toLocaleString()}</strong> {followers === 1 ? 'follower' : 'followers'}</span>
-      {signedIn ? (
-        <button type="button" onClick={toggle} disabled={busy} aria-pressed={following}
-          className={`${following ? 'next-btn-ghost' : 'next-btn-primary'} px-4 py-1.5 rounded-[9px] text-[13px] font-bold`}>
-          {following ? 'Following' : 'Follow'}
-        </button>
-      ) : (
-        <Link href={`/login?next=${encodeURIComponent(`/next/profile/${profileId}`)}`} className="next-btn-primary px-4 py-1.5 rounded-[9px] text-[13px] font-bold">Follow</Link>
-      )}
+      {button}
     </div>
   );
 }
@@ -200,12 +220,13 @@ function PostCard({ post, authorName, authorAvatar, viewerId, isOwner, isStaff }
 }
 
 // The posts on an approved Artist's or Scout's profile (lib/profile-social.ts), with the composer on their own.
-export default function ProfileFeed({ posts, authorName, authorAvatar, viewerId, isOwner, isStaff }: {
-  posts: ProfilePost[]; authorName: string; authorAvatar: string | null; viewerId: number | null; isOwner: boolean; isStaff: boolean;
+// inTab: inside a profile's Posts tab, where the tab already says "Posts" (the heading stays for screen readers).
+export default function ProfileFeed({ posts, authorName, authorAvatar, viewerId, isOwner, isStaff, inTab = false }: {
+  posts: ProfilePost[]; authorName: string; authorAvatar: string | null; viewerId: number | null; isOwner: boolean; isStaff: boolean; inTab?: boolean;
 }) {
   return (
     <section className="flex flex-col gap-3" aria-labelledby="profile-posts-title">
-      <h2 id="profile-posts-title" className="font-display font-bold text-lg m-0">Posts</h2>
+      <h2 id="profile-posts-title" className={inTab ? 'sr-only' : 'font-display font-bold text-lg m-0'}>Posts</h2>
       {isOwner && <Composer />}
       {posts.length === 0 ? (
         <div className="next-card text-center py-8">

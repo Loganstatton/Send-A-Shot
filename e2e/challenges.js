@@ -101,7 +101,11 @@ const signup = async (ctx, name, email) => { const r = await ctx.post('/api/auth
     await page.goto(BASE + '/next/profile', { waitUntil: 'networkidle' });
     const ownProfile = page.url();
     await gp.goto(ownProfile, { waitUntil: 'networkidle' });
-    body = await gp.locator('body').innerText();
+    // The profile is tabbed: the track record is under Stats, each pick's change under Founding.
+    await gp.getByTestId('profile-tab-stats').click();
+    body = await gp.locator('#panel-stats').innerText();
+    await gp.getByTestId('profile-tab-founding').click();
+    body += '\n' + await gp.locator('#panel-founding').innerText();
     { const i = body.toLowerCase().indexOf('track record'); console.log(JSON.stringify(body.slice(i, i + 400))); }
     check('public profile shows a track record to signed-out visitors', /Track record/i.test(body) && body.includes('1 of 1') && /2\s+people backed their picks afterwards/.test(body), ownProfile);
     check('track record is labelled as NEXT-only', body.includes("It isn't a measure of an artist's real-world success"));

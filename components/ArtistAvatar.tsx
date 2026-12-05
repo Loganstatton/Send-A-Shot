@@ -8,9 +8,9 @@ export default function ArtistAvatar({
 }: {
   name: string;
   photoUrl?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
 }) {
-  const dims = size === 'lg' ? 'w-20 h-20 text-2xl' : size === 'sm' ? 'w-10 h-10 text-sm' : 'w-14 h-14 text-lg';
+  const dims = size === 'xl' ? 'w-[86px] h-[86px] sm:w-28 sm:h-28 text-3xl' : size === 'lg' ? 'w-20 h-20 text-2xl' : size === 'sm' ? 'w-10 h-10 text-sm' : 'w-14 h-14 text-lg';
   const initial = name.trim().charAt(0).toUpperCase() || '?';
 
   if (photoUrl) {
