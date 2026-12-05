@@ -1,4 +1,6 @@
 import { db, isUniqueViolation } from './pg';
+import { NEXT_LISTED_SQL, isListedOnNext, applyListingPolicyToNewArtist } from './next-listing';
+import { checkText } from './content-filter';
 import { perRequest } from './request-cache';
 import { breakoutScore } from './scoring';
 import { toPublicArtist } from './public-artist';
@@ -458,7 +460,7 @@ const USER_COLUMNS =
   'id, created_at, name, email, role, next_credits_cents, next_onboarded_at, avatar_url, email_verified_at, tos_accepted_at, privacy_accepted_at, ' +
   'show_positions_publicly, notify_watchlist_moves, notify_new_artists, notify_founding_believer, notify_portfolio_milestones, ' +
   'notify_leaderboard_rank, email_notifications_enabled, notifications_emailed_through, last_login_at, session_version, notify_social, notify_challenges, ' +
-  'account_type, account_status';
+  'account_type, account_status, bio, suspended_at';
 
 const BOOLEAN_USER_COLUMNS = [
   'show_positions_publicly', 'notify_watchlist_moves', 'notify_new_artists', 'notify_founding_believer',
@@ -1025,7 +1027,7 @@ async function toMarketRows(artists: Artist[]): Promise<NextMarketRow[]> {
 // must fetch it separately via getArtist()/getAllArtists() — never widen
 // this function's return type to route around that.
 export const getNextMarket = perRequest(async (): Promise<NextMarketRow[]> => {
-  return await toMarketRows((await getAllArtists()).filter((a) => a.stage !== 'passed'));
+  return await toMarketRows((await getAllArtists()).filter(isListedOnNext));
 });
 
 // Batch sibling of getNextArtist — NEXT Feed needs live score/price context
@@ -1039,7 +1041,7 @@ export async function getNextArtistsByIds(ids: number[], opts: { listedOnly?: bo
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
   const placeholders = unique.map(() => '?').join(',');
-  const artists = (await db.prepare(`${ARTIST_SELECT} WHERE artists.id IN (${placeholders})${opts.listedOnly ? " AND artists.stage != 'passed'" : ''}`).all(...unique)) as Artist[];
+  const artists = (await db.prepare(`${ARTIST_SELECT} WHERE artists.id IN (${placeholders})${opts.listedOnly ? ` AND ${NEXT_LISTED_SQL()}` : ''}`).all(...unique)) as Artist[];
   return new Map((await toMarketRows(artists)).map((row) => [row.artist.id, row]));
 }
 
@@ -1444,7 +1446,7 @@ export async function getRecentUserTakeCountsByArtist(hours: number): Promise<Re
 export async function getNewArtistsThisWeek(days = 7): Promise<Artist[]> {
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
   return (await getAllArtists())
-    .filter((a) => a.stage !== 'passed' && a.created_at >= cutoff)
+    .filter((a) => isListedOnNext(a) && a.created_at >= cutoff)
     .sort((a, b) => (b.created_at > a.created_at ? 1 : -1));
 }
 
@@ -1552,7 +1554,7 @@ export async function executeTrade(
       if (type === 'buy') {
         // A 'passed' artist is off the public market (see getNextMarket).
         // Anyone still holding it can always sell out; nobody can buy in.
-        if (artist.stage === 'passed') return { ok: false, error: 'this artist is no longer listed on NEXT' };
+        if (!isListedOnNext(artist)) return { ok: false, error: 'this artist is no longer listed on NEXT' };
         // Artists and Scouts never trade, and nobody buys before choosing an account type (lib/account-types.ts).
         const blocked = tradeBlockedReason(user);
         if (blocked) return { ok: false, error: blocked };
@@ -2034,7 +2036,7 @@ async function getDiscoveryCountsByUser(): Promise<Map<number, { approved: numbe
 // Scouts, keeping the filtering decision in one place.
 export async function getDiscoveryLeaderboard(): Promise<DiscoveryLeaderboardEntry[]> {
   const counts = await getDiscoveryCountsByUser();
-  const entries = (await getAllUsers()).map((user) => ({
+  const entries = (await getAllUsers()).filter((u) => !u.suspended_at).map((user) => ({
     user: { id: user.id, name: user.name, avatar_url: user.avatar_url },
     rank: 0,
     approvedDiscoveriesCount: counts.get(user.id)?.approved ?? 0,
@@ -2100,7 +2102,7 @@ type ScoutStanding = {
 // getApprovedDiscoveriesCount, getPortfolioValueHistory) computes it.
 async function getScoutStandings(): Promise<ScoutStanding[]> {
   // Artists and Scouts never trade (lib/account-types.ts), so they aren't ranked against Traders.
-  const users = (await getAllUsers()).filter((u) => u.account_type !== 'artist' && u.account_type !== 'scout');
+  const users = (await getAllUsers()).filter((u) => u.account_type !== 'artist' && u.account_type !== 'scout' && !u.suspended_at);
 
   const holdingRows = (await db
     .prepare(`
@@ -2340,7 +2342,7 @@ export async function getFavoriteGenres(userId: number, limit = 3): Promise<Favo
 
 export async function getScoutProfile(userId: number): Promise<ScoutProfile | undefined> {
   const user = await getUserById(userId);
-  if (!user) return undefined;
+  if (!user || user.suspended_at) return undefined;   // a suspended account's profile is gone (lib/suspension.ts)
   const leaderboard = await getScoutLeaderboard();
   const entry = leaderboard.find((e) => e.user.id === userId);   // absent for Artist and Scout accounts
   const portfolio = await getPortfolioValue(userId);
@@ -2366,7 +2368,7 @@ export async function getScoutProfile(userId: number): Promise<ScoutProfile | un
     : null;
 
   return {
-    user: { id: user.id, name: user.name, avatar_url: user.avatar_url },
+    user: { id: user.id, name: user.name, avatar_url: user.avatar_url, bio: user.bio ?? null },
     portfolio,
     scoutScoreValue: scoutScore({ totalReturnPct: portfolio.totalReturnPct, earlyDiscoveriesCount, approvedDiscoveriesCount, breakoutDiscoveriesCount }),
     rank: entry?.rank ?? null,
@@ -2435,7 +2437,7 @@ export async function getGenreLeaderboard(genre: string): Promise<GenreLeaderboa
   const entries: GenreLeaderboardEntry[] = [];
   for (const user of await getAllUsers()) {
     const t = byUser.get(user.id);
-    if (!t) continue;
+    if (!t || user.suspended_at) continue;
     entries.push({ user: { id: user.id, name: user.name, avatar_url: user.avatar_url }, rank: 0, pnlCents: t.pnlCents, artistsBackedCount: t.artistIds.size });
   }
 
@@ -3237,10 +3239,13 @@ export async function getFeedEvents(limit = 50, beforeId?: number, viewerId?: nu
   const where: string[] = [];
   const params: unknown[] = [];
   if (beforeId != null) { where.push('id < ?'); params.push(beforeId); }
+  where.push('(actor_user_id IS NULL OR actor_user_id NOT IN (SELECT id FROM users WHERE suspended_at IS NOT NULL))');   // lib/suspension.ts
   if (viewerId != null) {
     where.push('id NOT IN (SELECT feed_event_id FROM feed_hidden WHERE user_id = ?)');
     where.push('(artist_id IS NULL OR artist_id NOT IN (SELECT artist_id FROM feed_muted_artists WHERE user_id = ?))');
-    params.push(viewerId, viewerId);
+    // Blocking (lib/profile-social.ts): nothing posted by someone either of them blocked.
+    where.push('(actor_user_id IS NULL OR actor_user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocker_id FROM user_blocks WHERE blocked_id = ?))');
+    params.push(viewerId, viewerId, viewerId, viewerId);
   }
   return await db.prepare(`SELECT * FROM feed_events ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...params, limit) as FeedEvent[];
 }
@@ -3374,9 +3379,11 @@ export async function createUserTakePost(
   const body = rawBody.trim().replace(/\n{3,}/g, '\n\n');
   if (!body) return { ok: false, error: 'Your take can\'t be empty.' };
   if (body.length > USER_TAKE_BODY_MAX_LENGTH) return { ok: false, error: `Keep it under ${USER_TAKE_BODY_MAX_LENGTH} characters.` };
+  const filtered = checkText(body, 'Your take');
+  if (!filtered.ok) return filtered;
 
   const artist = await getArtist(artistId);
-  if (!artist || artist.stage === 'passed') return { ok: false, error: 'That artist is not on NEXT.' };
+  if (!artist || !isListedOnNext(artist)) return { ok: false, error: 'That artist is not on NEXT.' };
 
   // Prevent a duplicated/rapid-retried submission (a flaky network, an
   // accidental double-tap) from posting the same take twice, without full
@@ -3433,6 +3440,17 @@ export async function getUserTakePostsForUser(userId: number): Promise<(FeedUser
     WHERE feed_user_posts.user_id = ? AND feed_user_posts.deleted_at IS NULL
     ORDER BY feed_user_posts.created_at DESC
   `).all(userId) as (FeedUserPost & { artist_name: string })[];
+}
+
+// A player's Takes as anyone else sees them on their profile: not deleted, not hidden by moderators, newest first.
+export async function getPublicTakesForUser(userId: number, limit = 20): Promise<(FeedUserPost & { artist_name: string })[]> {
+  return await db.prepare(`
+    SELECT feed_user_posts.*, artists.name AS artist_name
+    FROM feed_user_posts
+    JOIN artists ON artists.id = feed_user_posts.artist_id
+    WHERE feed_user_posts.user_id = ? AND feed_user_posts.deleted_at IS NULL AND feed_user_posts.hidden_at IS NULL AND ${NEXT_LISTED_SQL()}
+    ORDER BY feed_user_posts.created_at DESC LIMIT ?
+  `).all(userId, limit) as (FeedUserPost & { artist_name: string })[];
 }
 
 // One report per (post, reporter) — a second report from the same person
@@ -3498,7 +3516,7 @@ export async function searchNextArtists(query: string, limit = 8): Promise<{ id:
   return await db
     .prepare(`
       SELECT id, name, photo_url, genre FROM artists
-      WHERE stage != 'passed' AND name ILIKE ? ESCAPE '\\'
+      WHERE ${NEXT_LISTED_SQL()} AND name ILIKE ? ESCAPE '\\'
       ORDER BY (CASE WHEN LOWER(name) LIKE LOWER(?) THEN 0 ELSE 1 END), name ASC
       LIMIT ?
     `)
@@ -3547,6 +3565,7 @@ export async function approveDiscoveryCandidate(id: number, actor: Actor, rating
     },
     actor
   );
+  await applyListingPolicyToNewArtist(artist.id);   // lib/next-listing.ts: off NEXT while only joined artists are listed
   if (candidate.yt_channel_country != null) await db.prepare('UPDATE artists SET country_code = ? WHERE id = ?').run(candidate.yt_channel_country, artist.id);
   if (ratings && opts.dataOnly) {
     await db.prepare("UPDATE artists SET score_source = 'data_draft' WHERE id = ?").run(artist.id);

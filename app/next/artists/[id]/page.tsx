@@ -1,3 +1,4 @@
+import { isListedOnNext } from '@/lib/next-listing';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
@@ -6,7 +7,7 @@ import {
   getFoundingBelieverRecord, getHolding, getNextArtist, getPendingClaimForUserAndArtist, getRecentBackerCount,
   getNextMarket, getPublicScoreChanges, getScoreHistory, getUserById, getWatchCountsByArtist, isWatchlisted, logEvent,
 } from '@/lib/db';
-import { getFollowCounts, getProfilePosts, isFollowing } from '@/lib/profile-social';
+import { getFollowCounts, getProfilePosts, isBlockedEitherWay, isFollowing } from '@/lib/profile-social';
 import ProfileFeed, { FollowButton } from '@/components/next/ProfileFeed';
 import ArtistOwnerBar from '@/components/next/ArtistOwnerBar';
 import { FOUNDING_EDITION_SPOTS, foundingSpotsLeft } from '@/lib/artist-promo';
@@ -99,13 +100,15 @@ export default async function NextArtistPage(
   const owner = ownerId != null ? await getUserById(ownerId) : undefined;
   const verifiedArtist = owner?.account_type === 'artist' && owner.account_status === 'approved';
   const isOwner = !!user && verifiedArtist && user.id === ownerId;
-  const [ownerPosts, ownerFollows, viewerFollowsOwner] = verifiedArtist && ownerId != null
+  // A block between the viewer and the artist hides the artist's posts and Follow here too (lib/profile-social.ts).
+  const blockedWithOwner = !!user && verifiedArtist && ownerId != null && !isOwner && (await isBlockedEitherWay(user.id, ownerId));
+  const [ownerPosts, ownerFollows, viewerFollowsOwner] = verifiedArtist && ownerId != null && !blockedWithOwner
     ? await Promise.all([getProfilePosts(ownerId, user?.id ?? null), getFollowCounts(ownerId), user && !isOwner ? isFollowing(user.id, ownerId) : Promise.resolve(false)])
     : [[], { followers: 0, following: 0 }, false];
   const tradeBlocked = user ? (isOwner ? 'This is your stock. Artists don’t trade — share your page so fans can back you.' : tradeBlockedReason(user)) : null;
   // Taken off NEXT (stage 'passed': an opt-out, or hidden from the roster by an admin): the page is gone, except
   // for a player who still holds shares, who keeps it to sell out. Buying is refused either way (executeTrade).
-  const delisted = rawArtist.stage === 'passed';
+  const delisted = !isListedOnNext(rawArtist);
   if (delisted && !(holding && Number(holding.shares) > 0)) notFound();
   const scoreHistory = await getScoreHistory(id);
   const foundingRecord = user ? await getFoundingBelieverRecord(user.id, id) : undefined;
@@ -276,7 +279,7 @@ export default async function NextArtistPage(
             {formatPct(todayChangePct)} today
           </div>
           <WatchButton artistId={artist.id} initialWatching={watching} variant="labeled" />
-          {verifiedArtist && ownerId != null && !isOwner && (
+          {verifiedArtist && ownerId != null && !isOwner && !blockedWithOwner && (
             <FollowButton profileId={ownerId} initialFollowing={viewerFollowsOwner} initialFollowers={ownerFollows.followers} signedIn={!!user} />
           )}
         </div>
@@ -381,9 +384,9 @@ export default async function NextArtistPage(
             )}
           </div>
 
-          <ArtistTabList withPosts={verifiedArtist} />
+          <ArtistTabList withPosts={verifiedArtist && !blockedWithOwner} />
 
-          {verifiedArtist && owner && (
+          {verifiedArtist && owner && !blockedWithOwner && (
             <ArtistTabPanel tab="posts" first>
             <div className="next-card p-5 sm:p-6" data-testid="artist-posts">
               <ProfileFeed posts={ownerPosts} authorName={artist.name} authorAvatar={getArtistAvatarUrl(artist) ?? owner.avatar_url ?? null} viewerId={user?.id ?? null}

@@ -398,7 +398,7 @@ export async function getActivityPulse(now: Date = new Date()): Promise<Activity
     SELECT COUNT(DISTINCT (metadata::jsonb ->> 'artistId')) AS c FROM analytics_events
     WHERE event_type = 'artist_detail_opened' AND created_at >= ? AND metadata IS NOT NULL
   `).get(iso(7))) as { c: number }).c;
-  const artistsOnNext = ((await db.prepare("SELECT COUNT(*) AS c FROM artists WHERE stage <> 'passed'").get()) as { c: number }).c;
+  const artistsOnNext = ((await db.prepare("SELECT COUNT(*) AS c FROM artists WHERE stage <> 'passed' AND next_listed").get()) as { c: number }).c;
   const claims = (await db.prepare("SELECT COUNT(*) AS requested, COUNT(*) FILTER (WHERE status = 'approved') AS approved FROM artist_claims").get()) as { requested: number; approved: number };
 
   const { getChallengeLeaderboard } = await import('./challenges');

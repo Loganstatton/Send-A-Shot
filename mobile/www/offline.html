@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NEXT — offline</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #140c0b; color: #f3f2ed; font: 16px/1.5 -apple-system, system-ui, sans-serif; }
+  main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: max(24px, env(safe-area-inset-top)) 28px max(24px, env(safe-area-inset-bottom)); text-align: center; box-sizing: border-box; }
+  .logo { font-weight: 800; font-size: 34px; letter-spacing: -0.01em; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff6a3d; box-shadow: 0 0 14px #ff6a3d; margin-left: 4px; vertical-align: middle; }
+  p { margin: 0; color: rgba(243, 242, 237, 0.72); max-width: 30ch; }
+  button { margin-top: 8px; font: inherit; font-weight: 600; color: #140c0b; background: #ff6a3d; border: 0; border-radius: 999px; padding: 12px 26px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">NEXT<span class="dot"></span></div>
+  <p><strong>You’re offline.</strong></p>
+  <p>NEXT needs a connection for live prices and your portfolio. Check Wi-Fi or mobile data, then try again.</p>
+  <button type="button" onclick="location.replace('https://send-a-shot.onrender.com/next')">Try again</button>
+</main>
+<script>window.addEventListener('online', function () { location.replace('https://send-a-shot.onrender.com/next'); });</script>
+</body>
+</html>

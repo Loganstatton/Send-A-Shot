@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { requireAdmin } from '@/lib/auth';
 import { getNextRoster } from '@/lib/next-roster';
 import NextRosterManager from '@/components/NextRosterManager';
+import RetireArtists from '@/components/RetireArtists';
 
 export const metadata: Metadata = { title: { absolute: 'NEXT roster — Scout' } };
 export const dynamic = 'force-dynamic';
@@ -19,6 +20,7 @@ export default async function NextRosterPage() {
           Relisting brings them back.
         </p>
       </div>
+      <RetireArtists />
       <NextRosterManager roster={roster} />
     </div>
   );

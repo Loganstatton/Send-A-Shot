@@ -118,3 +118,26 @@ describe('restoreBackup', () => {
     await expect(restoreBackup('does-not-exist.json.gz')).rejects.toThrow(/No snapshot named/);
   });
 });
+
+describe('snapshots carry photos and blocks', () => {
+  it('an uploaded photo (binary) and a block (a table with no id) survive a backup and restore exactly', async () => {
+    const { createUser: mk } = await import('./db');
+    const { processUpload, saveImage, getImage, imageIdFromUrl } = await import('./user-images');
+    const { blockUser, hasBlocked } = await import('./profile-social');
+    const sharp = (await import('sharp')).default;
+    const a = await mk({ name: 'Snap A', email: 'snap-a@example.com', password_hash: 'h' });
+    const b = await mk({ name: 'Snap B', email: 'snap-b@example.com', password_hash: 'h' });
+    const img = await processUpload(new Blob([new Uint8Array(await sharp({ create: { width: 64, height: 64, channels: 3, background: '#123456' } }).png().toBuffer())], { type: 'image/png' }), 'avatar');
+    if (!img.ok) throw new Error(img.error);
+    const url = await saveImage(a.id, 'avatar', img);
+    await blockUser(a, b.id);
+    const before = (await getImage(imageIdFromUrl(url)!))!.bytes;
+    const backup = await runBackup();
+    await db.prepare('DELETE FROM uploaded_images').run();
+    await db.prepare('DELETE FROM user_blocks').run();
+    await restoreBackup(backup.fileName);
+    const after = (await getImage(imageIdFromUrl(url)!))!;
+    expect(Buffer.compare(after.bytes, before)).toBe(0);
+    expect(await hasBlocked(a.id, b.id)).toBe(true);
+  });
+});

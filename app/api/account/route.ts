@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { checkText } from '@/lib/content-filter';
 import { z } from 'zod';
 import { deleteUser, updateUserProfile } from '@/lib/db';
 import { clearSessionCookie, getSessionUser } from '@/lib/auth';
@@ -28,6 +29,10 @@ export async function PATCH(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Invalid input.' }, { status: 400 });
 
+  if (parsed.data.name) {
+    const nameCheck = checkText(parsed.data.name, 'That name');
+    if (!nameCheck.ok) return NextResponse.json({ error: nameCheck.error }, { status: 400 });
+  }
   const updated = await updateUserProfile(user.id, parsed.data);
   return NextResponse.json(updated);
 }

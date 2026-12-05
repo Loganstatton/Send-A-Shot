@@ -16,7 +16,7 @@ export default async function FeedbackPage(props: { searchParams: Promise<{ from
       <div>
         <h1 className="font-display font-bold text-[30px] m-0">Tell us what you think</h1>
         <p className="mt-1 mb-0 text-sm" style={{ color: 'var(--text-muted)' }}>
-          NEXT is in beta. Short or long, everything helps us decide what to build next. Answer any or all.
+          NEXT is still growing. Short or long, everything helps us decide what to build next. Answer any or all.
         </p>
       </div>
       <FeedbackForm fromPage={fromPage} />

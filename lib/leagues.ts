@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { db, isUniqueViolation } from './pg';
+import { checkText } from './content-filter';
 import { getStandingsSince, StandingSince } from './db';
 
 // Private leagues: a group of friends ranked against each other. A league
@@ -41,6 +42,8 @@ export function validateLeagueName(raw: unknown): { ok: true; name: string } | {
   const name = typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : '';
   if (name.length < LEAGUE_NAME_MIN) return { ok: false, error: `League name needs at least ${LEAGUE_NAME_MIN} characters.` };
   if (name.length > LEAGUE_NAME_MAX) return { ok: false, error: `League name can be at most ${LEAGUE_NAME_MAX} characters.` };
+  const filtered = checkText(name, 'That league name');
+  if (!filtered.ok) return filtered;
   return { ok: true, name };
 }
 

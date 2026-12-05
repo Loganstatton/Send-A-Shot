@@ -11,10 +11,7 @@ import DeezerSyncButton from '@/components/DeezerSyncButton';
 import YoutubeVideoSyncButton from '@/components/YoutubeVideoSyncButton';
 import SoundchartsPhotoBackfillButton from '@/components/SoundchartsPhotoBackfillButton';
 import NeedsYou from '@/components/scout/NeedsYou';
-import { getPendingApplicationCount } from '@/lib/account-types';
-import { getOpenRequestCount } from '@/lib/artist-requests';
-import { getReportedProfileItems } from '@/lib/profile-social';
-import { getErrorReportCount, getPendingArtistClaimCount, getReportedUserTakePosts } from '@/lib/db';
+import { getScoutCounts } from '@/lib/staff-counts';
 
 export const metadata: Metadata = { title: { absolute: 'Scout — Early Artist Discovery' } };
 export const dynamic = 'force-dynamic';
@@ -42,12 +39,7 @@ export default async function DashboardPage() {
   const fire = active.filter((a) => a.score >= 85).length;
   const watch = active.filter((a) => a.score >= 70 && a.score < 85).length;
 
-  const counts = {
-    candidates: newCandidateCount, claims: await getPendingArtistClaimCount(), requests: await getOpenRequestCount(),
-    applications: isAdmin ? await getPendingApplicationCount() : 0,
-    reports: isAdmin ? (await getReportedProfileItems()).length + (await getReportedUserTakePosts()).length : 0,
-    errors: isAdmin ? await getErrorReportCount(24) : 0,
-  };
+  const counts = await getScoutCounts(me);
 
   // Today: what's waiting on you first, then the artists. The sync buttons and their last-run notes, which used
   // to sit above everything, are tucked into "Data sync" (they also run every morning on their own).

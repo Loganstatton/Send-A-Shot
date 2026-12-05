@@ -1,11 +1,14 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import { isListedOnNext } from '@/lib/next-listing';
 import type { Metadata } from 'next';
-import { getArtistsClaimedByUser, getFoundingBelieverRecordsForUser, getScoutProfile, getUserTakePostsForUser } from '@/lib/db';
+import { getArtistsClaimedByUser, getFoundingBelieverRecordsForUser, getPublicTakesForUser, getScoutProfile, getUserTakePostsForUser } from '@/lib/db';
 import { getApprovedProfileAnswers } from '@/lib/account-types';
 import RoleProfile from '@/components/next/RoleProfile';
 import ProfileFeed, { FollowButton } from '@/components/next/ProfileFeed';
-import { getFollowCounts, getProfilePosts, isFollowing } from '@/lib/profile-social';
+import { getFollowCounts, getProfilePosts, hasBlocked, hasSocialProfile, isFollowing } from '@/lib/profile-social';
+import ProfileEditor from '@/components/next/ProfileEditor';
+import ProfileMenu from '@/components/next/ProfileMenu';
 import { ACCOUNT_TYPE_LABELS } from '@/lib/types';
 import { getSessionUser } from '@/lib/auth';
 import { EARLY_DISCOVERY_RANK_THRESHOLD } from '@/lib/scout-score';
@@ -58,11 +61,17 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
   const claimedArtists = profile.accountType === 'artist' && profile.accountStatus === 'approved' ? await getArtistsClaimedByUser(userId) : [];
   // An approved Artist's profile and their NEXT stock are one page (app/next/artists/[id]): posts, follows and the
   // price together, so there's one link to share. An Artist with no listing (or more than one) keeps this page.
-  const listed = claimedArtists.filter((a) => a.stage !== 'passed');
+  const listed = claimedArtists.filter(isListedOnNext);
   if (listed.length === 1) redirect(`/next/artists/${listed[0].id}`);
-  // An approved Artist's or Scout's profile is social (lib/profile-social.ts): posts, likes, comments, follows.
-  const social = nonTrader && profile.accountStatus === 'approved';
-  const [posts, follows, viewerFollows] = social
+  // Every player's profile is social (lib/profile-social.ts): photo, bio, posts, likes, comments, follows — a Trader's,
+  // or an approved Artist's or Scout's. A block either way hides the posts and the follow button.
+  const social = hasSocialProfile({ account_type: profile.accountType ?? undefined, account_status: profile.accountStatus ?? undefined });
+  const [viewerBlocked, blockedByOwner] = viewer && !isOwnProfile
+    ? await Promise.all([hasBlocked(viewer.id, userId), hasBlocked(userId, viewer.id)])
+    : [false, false];
+  const restricted = viewerBlocked || blockedByOwner;
+  const publicTakes = !isOwnProfile && !restricted ? await getPublicTakesForUser(userId) : [];
+  const [posts, follows, viewerFollows] = social && !restricted
     ? await Promise.all([getProfilePosts(userId, viewer?.id ?? null), getFollowCounts(userId), viewer && !isOwnProfile ? isFollowing(viewer.id, userId) : Promise.resolve(false)])
     : [[], { followers: 0, following: 0 }, false];
 
@@ -82,13 +91,25 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
             )}
             {profile.rank != null && <span>Rank #{profile.rank} of {profile.totalScouts} Traders</span>}
           </p>
-          {social && (
-            <div className="mt-3">
-              {isOwnProfile
-                ? <span className="text-sm" style={{ color: 'var(--text-muted)' }} data-testid="follower-count"><strong style={{ color: 'var(--text)' }}>{follows.followers.toLocaleString()}</strong> {follows.followers === 1 ? 'follower' : 'followers'}</span>
-                : <FollowButton profileId={userId} initialFollowing={viewerFollows} initialFollowers={follows.followers} signedIn={!!viewer} />}
-            </div>
+          {profile.user.bio && !restricted && (
+            <p className="mt-2 mb-0 text-[14px] leading-relaxed max-w-[52ch]" style={{ color: 'var(--text-muted)' }} data-testid="profile-bio">{profile.user.bio}</p>
           )}
+          {social && !restricted && isOwnProfile && (
+            <p className="mt-2 mb-0 text-sm" style={{ color: 'var(--text-muted)' }} data-testid="follower-count">
+              <strong className="num" style={{ color: 'var(--text)' }}>{follows.followers.toLocaleString()}</strong> {follows.followers === 1 ? 'follower' : 'followers'}
+              {' · '}<strong className="num" style={{ color: 'var(--text)' }}>{follows.following.toLocaleString()}</strong> following
+            </p>
+          )}
+          <div className="mt-3 flex items-center gap-2 flex-wrap">
+            {isOwnProfile
+              ? <ProfileEditor name={profile.user.name} initialAvatar={profile.user.avatar_url ?? null} initialBio={profile.user.bio ?? null} />
+              : social && !restricted && (<>
+                  {/* someone else's profile: the follower count lives in the Follow button, so it updates as you follow */}
+                  <FollowButton profileId={userId} initialFollowing={viewerFollows} initialFollowers={follows.followers} signedIn={!!viewer} />
+                  <span className="text-sm" style={{ color: 'var(--text-muted)' }} data-testid="following-count"><strong className="num" style={{ color: 'var(--text)' }}>{follows.following.toLocaleString()}</strong> following</span>
+                </>)}
+            {!isOwnProfile && <ProfileMenu profileId={userId} name={profile.user.name} initiallyBlocked={viewerBlocked} signedIn={!!viewer} />}
+          </div>
           {profile.favoriteGenres.length > 0 && (
             <div className="flex items-center gap-1.5 mt-2 flex-wrap">
               {profile.favoriteGenres.map((g) => (
@@ -128,8 +149,15 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
         </div>
       </div>
 
+      {restricted && (
+        <div className="next-card p-5 text-sm" style={{ color: 'var(--text-muted)' }} data-testid="profile-restricted">
+          {viewerBlocked
+            ? <>You blocked {profile.user.name}. Their posts, comments and Takes are hidden from you. Unblock them from the ··· menu.</>
+            : <>{profile.user.name}&apos;s posts aren&apos;t available.</>}
+        </div>
+      )}
       {nonTrader && <RoleProfile kind={profile.accountType as 'artist' | 'scout'} pending={profile.accountStatus !== 'approved'} isOwnProfile={isOwnProfile} answers={roleProfile?.answers} artists={claimedArtists.map((a) => ({ id: a.id, name: a.name }))} />}
-      {social && (
+      {social && nonTrader && !restricted && (
         <ProfileFeed posts={posts} authorName={profile.user.name} authorAvatar={profile.user.avatar_url ?? null} viewerId={viewer?.id ?? null}
           isOwner={isOwnProfile} isStaff={viewer?.role === 'internal' || viewer?.role === 'admin'} />
       )}
@@ -156,6 +184,11 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
         yourself via Submit an Artist before they were ever on the roster — three separate skills, all
         counted.
       </div>
+
+      {social && !restricted && (
+        <ProfileFeed posts={posts} authorName={profile.user.name} authorAvatar={profile.user.avatar_url ?? null} viewerId={viewer?.id ?? null}
+          isOwner={isOwnProfile} isStaff={viewer?.role === 'internal' || viewer?.role === 'admin'} />
+      )}
 
       {profile.positions != null ? (
         <div className="flex flex-col gap-3">
@@ -317,6 +350,18 @@ export default async function ScoutProfilePage(props: { params: Promise<{ userId
           </div>
         ))}
       </div>
+      )}
+
+      {publicTakes.length > 0 && (
+        <div className="flex flex-col gap-3" data-testid="profile-takes">
+          <h2 className="font-display font-bold text-lg m-0">Takes</h2>
+          {publicTakes.map((t) => (
+            <Link key={t.id} href={`/next/artists/${t.artist_id}`} className="next-card next-card-hover px-5 py-4 flex flex-col gap-1">
+              <span className="text-xs" style={{ color: 'var(--text-faint)' }}>On {t.artist_name} · {new Date(t.created_at).toLocaleDateString()}</span>
+              <span className="text-[14px] leading-relaxed whitespace-pre-wrap">{t.body}</span>
+            </Link>
+          ))}
+        </div>
       )}
 
       {isOwnProfile && (

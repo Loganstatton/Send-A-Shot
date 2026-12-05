@@ -35,7 +35,7 @@ const results = []; const check = (n, c, d = '') => { results.push(!!c); console
 
     // Footer -> feedback.
     await g.goto(`${BASE}/next/how-it-works`, { waitUntil: 'networkidle' });
-    const footerLink = g.getByRole('link', { name: 'Send feedback (beta)' });
+    const footerLink = g.getByRole('link', { name: 'Send feedback' });
     check('footer shows the virtual-credits note and a feedback link', (await g.locator('footer').innerText()).includes("can't be bought or cashed out") && (await footerLink.count()) === 1);
     await footerLink.click();
     await g.waitForURL(/\/next\/feedback\?from=/);

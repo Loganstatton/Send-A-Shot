@@ -13,11 +13,11 @@ async function makeUser(label: string, type: 'trader' | 'artist' | 'scout' = 'tr
 }
 
 describe('Profile posts', () => {
-  it('only approved Artists and Scouts can post, with a length limit, a valid link and a daily cap', async () => {
+  it('every player can post (Traders, approved Artists and Scouts) — not pending applicants — with a length limit, a valid link and a daily cap', async () => {
     const artist = await makeUser('Poster', 'artist');
     const pending = await makeUser('Pending', 'scout', 'pending');
     const trader = await makeUser('Trader');
-    expect((await s.createPost(trader, 'hi', null)).ok).toBe(false);
+    expect((await s.createPost(trader, 'Called this one early', null)).ok).toBe(true);
     expect((await s.createPost(pending, 'hi', null)).ok).toBe(false);
     expect((await s.createPost(artist, '   ', null)).ok).toBe(false);
     expect((await s.createPost(artist, 'x'.repeat(s.POST_MAX + 1), null)).ok).toBe(false);
@@ -86,12 +86,12 @@ describe('Likes, comments and follows', () => {
     expect((await s.addComment(fan, p.id, 'one more')).ok).toBe(false);
   });
 
-  it('you can follow approved Artists and Scouts — not Traders, not pending applicants, not yourself', async () => {
+  it('you can follow any player — Traders, approved Artists and Scouts — but not pending applicants or yourself', async () => {
     const artist = await makeUser('Followed', 'artist');
     const pending = await makeUser('NotYet', 'artist', 'pending');
     const trader = await makeUser('JustTrader');
     const fan = await makeUser('Follower');
-    expect((await s.setFollow(fan, trader.id, true)).ok).toBe(false);
+    expect((await s.setFollow(fan, trader.id, true)).ok).toBe(true);
     expect((await s.setFollow(fan, pending.id, true)).ok).toBe(false);
     expect((await s.setFollow(artist, artist.id, true)).ok).toBe(false);
     const f = await s.setFollow(fan, artist.id, true);
@@ -141,5 +141,68 @@ describe('Reports and notifications', () => {
     expect(forArtist.some((n) => n.kind === 'profile_follower' && n.message.startsWith(fan.name))).toBe(true);
     const forFan = await getNotificationsForUser((await getUserById(fan.id))!);
     expect(forFan.some((n) => n.kind === 'profile_post' && n.href === `/next/profile/${artist.id}`)).toBe(true);
+  });
+});
+
+describe('Bios and blocking', () => {
+  it('a bio is one line, up to 160 characters; empty clears it', async () => {
+    const u = await makeUser('Bio');
+    expect((await s.setBio(u.id, 'x'.repeat(s.BIO_MAX + 1))).ok).toBe(false);
+    const r = await s.setBio(u.id, '  Found Juno\nbefore anyone  ');
+    expect(r.ok && r.bio).toBe('Found Juno before anyone');
+    expect((await getUserById(u.id))!.bio).toBe('Found Juno before anyone');
+    expect((await s.setBio(u.id, '')).ok).toBe(true);
+    expect((await getUserById(u.id))!.bio ?? null).toBeNull();
+  });
+
+  it('a block ends follows both ways and stops follows, likes and comments in both directions', async () => {
+    const a = await makeUser('Blocker');
+    const b = await makeUser('Blocked');
+    await s.setFollow(a, b.id, true);
+    await s.setFollow(b, a.id, true);
+    const aPost = await s.createPost(a, 'mine', null);
+    const bPost = await s.createPost(b, 'theirs', null);
+    if (!aPost.ok || !bPost.ok) throw new Error('posts');
+    await s.addComment(b, aPost.id, 'before the block');
+    expect((await s.blockUser(a, b.id)).ok).toBe(true);
+    expect((await s.blockUser(a, b.id)).ok).toBe(true);                 // twice is fine
+    expect(await s.isFollowing(a.id, b.id)).toBe(false);
+    expect(await s.isFollowing(b.id, a.id)).toBe(false);
+    expect((await s.setFollow(b, a.id, true)).ok).toBe(false);
+    expect((await s.setFollow(a, b.id, true)).ok).toBe(false);
+    expect((await s.addComment(b, aPost.id, 'hi')).ok).toBe(false);
+    expect((await s.addComment(a, bPost.id, 'hi')).ok).toBe(false);
+    expect((await s.setLike(b, aPost.id, true)).ok).toBe(false);
+    // b's old comment is hidden from a, but still there for others
+    const other = await makeUser('Bystander');
+    expect((await s.getProfilePosts(a.id, a.id))[0].comments.length).toBe(0);
+    expect((await s.getProfilePosts(a.id, other.id))[0].comments.length).toBe(1);
+    expect((await s.getBlockedUsers(a.id)).map((x) => x.id)).toEqual([b.id]);
+    expect(await s.hasBlocked(a.id, b.id)).toBe(true);
+    expect(await s.hasBlocked(b.id, a.id)).toBe(false);
+    expect((await s.blockUser(a, a.id)).ok).toBe(false);
+    await s.unblockUser(a, b.id);
+    expect((await s.setFollow(b, a.id, true)).ok).toBe(true);
+  });
+
+  it('a profile can be reported once per person; staff clear the photo and bio, logged', async () => {
+    const target = await makeUser('Reportee');
+    await s.setBio(target.id, 'something rude');
+    await db.prepare("UPDATE users SET avatar_url = '/api/images/999999' WHERE id = ?").run(target.id);
+    const r1 = await makeUser('R1');
+    const r2 = await makeUser('R2');
+    expect((await s.reportProfile(r1, target.id, 'offensive bio')).ok).toBe(true);
+    expect((await s.reportProfile(r1, target.id, 'again')).ok).toBe(true);
+    expect((await s.reportProfile(r2, target.id, null)).ok).toBe(true);
+    expect((await s.reportProfile(target, target.id, 'me')).ok).toBe(false);
+    const listed = (await s.getReportedProfiles()).find((p) => p.id === target.id)!;
+    expect(listed.report_count).toBe(2);
+    const staff = await makeUser('Mod', 'trader', 'approved', 'admin');
+    expect((await s.resolveProfileReports(r1, target.id, 'clear')).ok).toBe(false);
+    expect((await s.resolveProfileReports(staff, target.id, 'clear')).ok).toBe(true);
+    const after = (await getUserById(target.id))!;
+    expect(after.bio ?? null).toBeNull();
+    expect(after.avatar_url ?? null).toBeNull();
+    expect((await s.getReportedProfiles()).some((p) => p.id === target.id)).toBe(false);
   });
 });

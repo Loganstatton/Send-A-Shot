@@ -104,7 +104,7 @@ export async function getReputationLeaderboard(limit = 100): Promise<ReputationE
   const ids = [...byUser.keys()];
   if (ids.length === 0) return [];
   const users = (await db
-    .prepare(`SELECT id, name, avatar_url FROM users WHERE id IN (${ids.map(() => '?').join(',')})`)
+    .prepare(`SELECT id, name, avatar_url FROM users WHERE suspended_at IS NULL AND id IN (${ids.map(() => '?').join(',')})`)
     .all(...ids)) as { id: number; name: string; avatar_url: string | null }[];
   const nameById = new Map(users.map((u) => [u.id, u]));
 

@@ -1,11 +1,15 @@
 import { db } from './pg';
+import { pushToPlayer } from './push';
 import { logAdminAction } from './audit';
 import type { User } from './types';
+import { checkText } from './content-filter';
 
-// The social side of Artist and Scout profiles (lib/account-types.ts): an approved Artist or Scout posts on their
-// own profile; anyone signed in can follow them, like their posts and comment. Moderation is light but real:
-// authors delete their own posts and comments, an Artist or Scout can remove comments on their own posts, staff
-// can hide anything, and anything three different people report is hidden automatically until staff look at it.
+// Every player's profile is social: a Trader, or an approved Artist or Scout (lib/account-types.ts), has a photo, a
+// bio and posts; anyone signed in can follow them, like their posts and comment. Moderation is light but real:
+// authors delete their own posts and comments, a profile's owner can remove comments on their own posts, staff can
+// hide anything, anything three different people report is hidden automatically until staff look at it, and anyone
+// can block anyone: a block ends follows both ways and keeps each one's posts, comments, likes and follows away
+// from the other.
 
 export const POST_MAX = 1000;
 export const COMMENT_MAX = 500;
@@ -16,8 +20,9 @@ const PAGE = 20;
 
 type Who = Pick<User, 'id' | 'role' | 'account_type' | 'account_status'>;
 const isStaff = (u: Pick<User, 'role'>) => u.role === 'internal' || u.role === 'admin';
+export const BIO_MAX = 160;
 export const hasSocialProfile = (u: Pick<User, 'account_type' | 'account_status'>) =>
-  (u.account_type === 'artist' || u.account_type === 'scout') && u.account_status === 'approved';
+  u.account_type === 'trader' || ((u.account_type === 'artist' || u.account_type === 'scout') && u.account_status === 'approved');
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string; status?: number };
 
@@ -31,6 +36,8 @@ function cleanText(v: unknown, max: number): { ok: true; text: string } | { ok: 
   const text = typeof v === 'string' ? v.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() : '';
   if (!text) return { ok: false, error: 'Write something first.' };
   if (text.length > max) return { ok: false, error: `Keep it under ${max.toLocaleString()} characters.` };
+  const filtered = checkText(text, 'Your post');
+  if (!filtered.ok) return filtered;
   return { ok: true, text };
 }
 function cleanLink(v: unknown): { ok: true; url: string | null } | { ok: false; error: string } {
@@ -49,7 +56,7 @@ const now = () => new Date().toISOString();
 
 // --- posts --------------------------------------------------------------------------------------------------------
 export async function createPost(author: Who, body: unknown, link: unknown): Promise<Result<{ id: number }>> {
-  if (!hasSocialProfile(author)) return { ok: false, error: 'Only approved Artists and Scouts can post on their profile.', status: 403 };
+  if (!hasSocialProfile(author)) return { ok: false, error: 'Choose your account type (or wait for approval) to post on your profile.', status: 403 };
   const t = cleanText(body, POST_MAX);
   if (!t.ok) return t;
   const l = cleanLink(link);
@@ -83,6 +90,7 @@ export async function getProfilePosts(authorId: number, viewerId: number | null,
       (SELECT COUNT(*) FROM profile_post_comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL AND c.hidden_at IS NULL) AS comment_count
     FROM profile_posts p
     WHERE p.author_id = ? AND p.deleted_at IS NULL AND p.hidden_at IS NULL ${opts.before ? 'AND p.id < ?' : ''}
+      AND NOT EXISTS (SELECT 1 FROM users su WHERE su.id = p.author_id AND su.suspended_at IS NOT NULL)
     ORDER BY p.id DESC LIMIT ${PAGE}
   `).all(viewerId ?? 0, authorId, ...(opts.before ? [opts.before] : []))) as (Omit<ProfilePost, 'comments'> & { liked_by_viewer: boolean | number })[];
   if (rows.length === 0) return [];
@@ -90,9 +98,11 @@ export async function getProfilePosts(authorId: number, viewerId: number | null,
   const comments = (await db.prepare(`
     SELECT c.id, c.post_id, c.user_id, u.name AS user_name, u.avatar_url AS user_avatar, c.body, c.created_at
     FROM profile_post_comments c JOIN users u ON u.id = c.user_id
-    WHERE c.post_id IN (${ids.map(() => '?').join(',')}) AND c.deleted_at IS NULL AND c.hidden_at IS NULL
+    WHERE c.post_id IN (${ids.map(() => '?').join(',')}) AND c.deleted_at IS NULL AND c.hidden_at IS NULL AND u.suspended_at IS NULL
+      AND c.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
+      AND c.user_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
     ORDER BY c.id ASC
-  `).all(...ids)) as ProfileComment[];
+  `).all(...ids, viewerId ?? 0, viewerId ?? 0)) as ProfileComment[];
   return rows.map((r) => ({
     ...r, id: Number(r.id), author_id: Number(r.author_id), like_count: Number(r.like_count), comment_count: Number(r.comment_count),
     liked_by_viewer: r.liked_by_viewer === true || (r.liked_by_viewer as unknown) === 1,
@@ -107,7 +117,8 @@ async function visiblePost(postId: number): Promise<{ author_id: number } | unde
 
 // --- likes --------------------------------------------------------------------------------------------------------
 export async function setLike(user: Who, postId: number, liked: boolean): Promise<Result<{ likeCount: number }>> {
-  if (!(await visiblePost(postId))) return { ok: false, error: 'Post not found.', status: 404 };
+  const post = await visiblePost(postId);
+  if (!post || (liked && (await isBlockedEitherWay(user.id, post.author_id)))) return { ok: false, error: 'Post not found.', status: 404 };
   if (liked) await db.prepare('INSERT INTO profile_post_likes (post_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(postId, user.id, now());
   else await db.prepare('DELETE FROM profile_post_likes WHERE post_id = ? AND user_id = ?').run(postId, user.id);
   const c = (await db.prepare('SELECT COUNT(*) AS c FROM profile_post_likes WHERE post_id = ?').get(postId)) as { c: number };
@@ -117,12 +128,17 @@ export async function setLike(user: Who, postId: number, liked: boolean): Promis
 // --- comments -----------------------------------------------------------------------------------------------------
 export async function addComment(user: Who, postId: number, body: unknown): Promise<Result<{ id: number }>> {
   if (!user.account_type && !isStaff(user)) return { ok: false, error: 'Choose your account type first.', status: 403 };
-  if (!(await visiblePost(postId))) return { ok: false, error: 'Post not found.', status: 404 };
+  const post = await visiblePost(postId);
+  if (!post || (await isBlockedEitherWay(user.id, post.author_id))) return { ok: false, error: 'Post not found.', status: 404 };
   const t = cleanText(body, COMMENT_MAX);
   if (!t.ok) return t;
   const recent = Number(((await db.prepare('SELECT COUNT(*) AS c FROM profile_post_comments WHERE user_id = ? AND created_at >= ?').get(user.id, since(10 * 60_000))) as { c: number }).c);
   if (recent >= COMMENTS_PER_10_MIN) return { ok: false, error: 'You’re commenting very fast — wait a few minutes.', status: 429 };
   const info = await db.prepare('INSERT INTO profile_post_comments (post_id, user_id, body, created_at) VALUES (?, ?, ?, ?)').run(postId, user.id, t.text, now());
+  if (post.author_id !== user.id) {
+    const who = ((await db.prepare('SELECT name FROM users WHERE id = ?').get(user.id)) as { name: string } | undefined)?.name ?? 'Someone';
+    pushToPlayer(post.author_id, 'social', { title: `${who} commented on your post`, body: t.text, url: `/next/profile/${post.author_id}` });
+  }
   return { ok: true, id: info.lastInsertRowid as number };
 }
 
@@ -147,8 +163,15 @@ export async function deleteComment(actor: Who, commentId: number): Promise<Resu
 export async function setFollow(user: Who, followeeId: number, follow: boolean): Promise<Result<{ followers: number }>> {
   if (followeeId === user.id) return { ok: false, error: 'You can’t follow yourself.' };
   const target = (await db.prepare('SELECT account_type, account_status FROM users WHERE id = ?').get(followeeId)) as Pick<User, 'account_type' | 'account_status'> | undefined;
-  if (!target || !hasSocialProfile(target)) return { ok: false, error: 'You can follow Artists and Scouts.', status: 404 };
-  if (follow) await db.prepare('INSERT INTO profile_follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(user.id, followeeId, now());
+  if (!target || !hasSocialProfile(target)) return { ok: false, error: 'That profile can’t be followed yet.', status: 404 };
+  if (follow && (await isBlockedEitherWay(user.id, followeeId))) return { ok: false, error: 'You can’t follow this profile.', status: 403 };
+  if (follow) {
+    const added = await db.prepare('INSERT INTO profile_follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING RETURNING follower_id').run(user.id, followeeId, now());
+    if (added.changes > 0) {
+      const who = ((await db.prepare('SELECT name FROM users WHERE id = ?').get(user.id)) as { name: string } | undefined)?.name ?? 'Someone';
+      pushToPlayer(followeeId, 'social', { title: 'New follower', body: `${who} followed you on NEXT.`, url: `/next/profile/${user.id}` });
+    }
+  }
   else await db.prepare('DELETE FROM profile_follows WHERE follower_id = ? AND followee_id = ?').run(user.id, followeeId);
   return { ok: true, followers: (await getFollowCounts(followeeId)).followers };
 }
@@ -227,19 +250,99 @@ export async function getSocialActivityFor(userId: number, sinceIso: string) {
     db.prepare(`
       SELECT c.id, c.post_id, c.created_at, u.name AS user_name FROM profile_post_comments c
       JOIN profile_posts p ON p.id = c.post_id JOIN users u ON u.id = c.user_id
-      WHERE p.author_id = ? AND c.user_id <> ? AND c.created_at >= ? AND c.deleted_at IS NULL AND c.hidden_at IS NULL
-      ORDER BY c.id DESC LIMIT 30`).all(userId, userId, sinceIso),
+      WHERE p.author_id = ? AND c.user_id <> ? AND c.created_at >= ? AND c.deleted_at IS NULL AND c.hidden_at IS NULL AND u.suspended_at IS NULL
+        AND c.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
+      ORDER BY c.id DESC LIMIT 30`).all(userId, userId, sinceIso, userId),
     db.prepare(`
       SELECT f.follower_id, f.created_at, u.name AS user_name FROM profile_follows f JOIN users u ON u.id = f.follower_id
-      WHERE f.followee_id = ? AND f.created_at >= ? ORDER BY f.created_at DESC LIMIT 30`).all(userId, sinceIso),
+      WHERE f.followee_id = ? AND f.created_at >= ? AND u.suspended_at IS NULL
+        AND f.follower_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
+      ORDER BY f.created_at DESC LIMIT 30`).all(userId, sinceIso, userId),
     db.prepare(`
       SELECT p.id, p.author_id, p.created_at, u.name AS author_name, u.account_type FROM profile_posts p
       JOIN profile_follows f ON f.followee_id = p.author_id AND f.follower_id = ? JOIN users u ON u.id = p.author_id
-      WHERE p.created_at >= ? AND p.deleted_at IS NULL AND p.hidden_at IS NULL ORDER BY p.id DESC LIMIT 30`).all(userId, sinceIso),
+      WHERE p.created_at >= ? AND p.deleted_at IS NULL AND p.hidden_at IS NULL AND u.suspended_at IS NULL ORDER BY p.id DESC LIMIT 30`).all(userId, sinceIso),
   ]);
   return {
     comments: comments as { id: number; post_id: number; created_at: string; user_name: string }[],
     followers: followers as { follower_id: number; created_at: string; user_name: string }[],
     posts: posts as { id: number; author_id: number; created_at: string; author_name: string; account_type: string }[],
   };
+}
+
+// --- bio ----------------------------------------------------------------------------------------------------------
+export async function setBio(userId: number, raw: unknown): Promise<Result<{ bio: string | null }>> {
+  const bio = typeof raw === 'string' ? raw.replace(/\s*\n\s*/g, ' ').trim() : '';
+  if (bio.length > BIO_MAX) return { ok: false, error: `Keep your bio under ${BIO_MAX} characters.` };
+  const filtered = checkText(bio, 'Your bio');
+  if (!filtered.ok) return filtered;
+  await db.prepare('UPDATE users SET bio = ? WHERE id = ?').run(bio || null, userId);
+  return { ok: true, bio: bio || null };
+}
+
+// --- blocking -----------------------------------------------------------------------------------------------------
+// A block works both ways: it ends any follow between the two, and neither can follow, like or comment on the
+// other's posts; each one's posts and comments are hidden from the other (here, in the Feed and in notifications).
+// The person blocked isn't told. Staff can't be blocked out of moderation (their tools don't go through this).
+export async function blockUser(blocker: Pick<User, 'id'>, blockedId: number): Promise<Result> {
+  if (blockedId === blocker.id) return { ok: false, error: 'You can’t block yourself.' };
+  const target = await db.prepare('SELECT id FROM users WHERE id = ?').get(blockedId);
+  if (!target) return { ok: false, error: 'Profile not found.', status: 404 };
+  await db.transaction(async () => {
+    await db.prepare('INSERT INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING RETURNING blocker_id').run(blocker.id, blockedId, now());
+    await db.prepare('DELETE FROM profile_follows WHERE (follower_id = ? AND followee_id = ?) OR (follower_id = ? AND followee_id = ?)').run(blocker.id, blockedId, blockedId, blocker.id);
+  });
+  return { ok: true };
+}
+export async function unblockUser(blocker: Pick<User, 'id'>, blockedId: number): Promise<Result> {
+  await db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').run(blocker.id, blockedId);
+  return { ok: true };
+}
+export async function hasBlocked(blockerId: number, blockedId: number): Promise<boolean> {
+  return !!(await db.prepare('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(blockerId, blockedId));
+}
+export async function isBlockedEitherWay(a: number, b: number): Promise<boolean> {
+  return !!(await db.prepare('SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)').get(a, b, b, a));
+}
+export async function getBlockedUsers(blockerId: number): Promise<{ id: number; name: string; avatar_url: string | null; created_at: string }[]> {
+  return ((await db.prepare(`
+    SELECT u.id, u.name, u.avatar_url, b.created_at FROM user_blocks b JOIN users u ON u.id = b.blocked_id
+    WHERE b.blocker_id = ? ORDER BY b.created_at DESC
+  `).all(blockerId)) as { id: number; name: string; avatar_url: string | null; created_at: string }[]).map((r) => ({ ...r, id: Number(r.id) }));
+}
+
+// --- reporting a profile (its photo, name or bio) ------------------------------------------------------------------
+export async function reportProfile(user: Pick<User, 'id'>, profileId: number, reason: unknown): Promise<Result> {
+  if (profileId === user.id) return { ok: false, error: 'You can edit your own profile instead.' };
+  if (!(await db.prepare('SELECT 1 FROM users WHERE id = ?').get(profileId))) return { ok: false, error: 'Profile not found.', status: 404 };
+  const why = typeof reason === 'string' ? reason.trim().slice(0, 300) || null : null;
+  await db.prepare("INSERT INTO profile_reports (target_kind, target_id, reporter_id, reason, created_at) VALUES ('profile', ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+    .run(profileId, user.id, why, now());
+  return { ok: true };
+}
+export type ReportedProfile = { id: number; name: string; email: string; bio: string | null; avatar_url: string | null; report_count: number; reasons: string[]; last_reported_at: string };
+export async function getReportedProfiles(): Promise<ReportedProfile[]> {
+  const rows = (await db.prepare(`
+    SELECT u.id, u.name, u.email, u.bio, u.avatar_url, COUNT(*) AS report_count, MAX(r.created_at) AS last_reported_at,
+      STRING_AGG(r.reason, ' | ') FILTER (WHERE r.reason IS NOT NULL) AS reasons
+    FROM profile_reports r JOIN users u ON u.id = r.target_id
+    WHERE r.target_kind = 'profile'
+    GROUP BY u.id, u.name, u.email, u.bio, u.avatar_url
+    ORDER BY MAX(r.created_at) DESC LIMIT 200
+  `).all()) as (Omit<ReportedProfile, 'reasons'> & { reasons: string | null })[];
+  return rows.map((r) => ({ ...r, id: Number(r.id), report_count: Number(r.report_count), reasons: r.reasons ? r.reasons.split(' | ') : [] }));
+}
+// Staff: clear a reported profile's photo and bio (the name is changed through Admin → Users), or dismiss the reports.
+export async function resolveProfileReports(actor: Who, profileId: number, action: 'clear' | 'dismiss'): Promise<Result> {
+  if (!isStaff(actor)) return { ok: false, error: 'forbidden', status: 403 };
+  if (action === 'clear') {
+    const u = (await db.prepare('SELECT avatar_url FROM users WHERE id = ?').get(profileId)) as { avatar_url: string | null } | undefined;
+    if (!u) return { ok: false, error: 'Not found.', status: 404 };
+    await db.prepare('UPDATE users SET avatar_url = NULL, bio = NULL WHERE id = ?').run(profileId);
+    const imgId = u.avatar_url?.startsWith('/api/images/') ? Number(u.avatar_url.slice('/api/images/'.length)) : NaN;
+    if (Number.isSafeInteger(imgId)) await db.prepare('DELETE FROM uploaded_images WHERE id = ?').run(imgId);
+  }
+  await db.prepare("DELETE FROM profile_reports WHERE target_kind = 'profile' AND target_id = ?").run(profileId);
+  await logAdminAction(actor.id, action === 'clear' ? 'profile_cleared' : 'profile_reports_dismissed', { type: 'user', id: profileId });
+  return { ok: true };
 }

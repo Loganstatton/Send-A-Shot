@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { haptic } from '@/lib/native-app';
 import { createPortal } from 'react-dom';
 import FoundingCard from '@/components/next/FoundingCard';
 import type { FoundingCardData } from '@/lib/founding-card';
@@ -38,7 +39,7 @@ export default function FoundingReveal({ card, onClose }: { card: FoundingCardDa
     v.play().catch(() => { v.muted = true; v.play().catch(() => setPhase('card')); });
   }, [mounted, phase]);
 
-  useEffect(() => { if (phase === 'card') closeRef.current?.focus({ preventScroll: true }); }, [phase]);
+  useEffect(() => { if (phase === 'card') { closeRef.current?.focus({ preventScroll: true }); void haptic('success'); } }, [phase]);
 
   if (!mounted) return null;
   return createPortal(

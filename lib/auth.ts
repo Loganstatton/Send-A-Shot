@@ -105,6 +105,7 @@ export const getSessionUser = perRequest(async (): Promise<User | null> => {
   const user = await getUserById(payload.uid);
   if (!user) return null;
   if ((payload.sv ?? 0) !== (user.session_version ?? 0)) return null;
+  if (user.suspended_at) return null;   // lib/suspension.ts
   return await maybeBootstrapAdmin(user);
 });
 

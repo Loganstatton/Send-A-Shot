@@ -6,6 +6,7 @@ import { isIP } from 'net';
 import QRCode from 'qrcode';
 import { FOUNDING_EDITION_SPOTS } from './artist-promo';
 import { formatCents } from './format';
+import { getImage, imageIdFromUrl } from './user-images';
 
 // The 1080×1920 story image an Artist posts to send fans to their NEXT page (lib/artist-promo.ts): their photo,
 // their name, the Founding Edition spots left, their price and a QR code for their link. Plain facts only — it's a
@@ -19,6 +20,11 @@ const isPrivateAddress = (ip: string) => (isIP(ip) === 4 ? PRIVATE_V4.some((r) =
 // is fetched: no IP literals, no names that resolve to private addresses, no redirects, a size cap and a timeout.
 export async function fetchPhotoDataUrl(url: string | null | undefined): Promise<string | null> {
   if (!url) return null;
+  const uploaded = imageIdFromUrl(url);          // an Artist's uploaded photo (lib/user-images.ts): straight from the database
+  if (uploaded != null) {
+    const img = await getImage(uploaded);
+    return img ? `data:${img.content_type};base64,${img.bytes.toString('base64')}` : null;
+  }
   if (/^data:image\/(png|jpe?g);base64,/i.test(url)) return url.length < MAX_PHOTO_BYTES * 1.4 ? url : null;
   let u: URL;
   try { u = new URL(url); } catch { return null; }

@@ -1,3 +1,4 @@
+import { isListedOnNext } from '@/lib/next-listing';
 import { NextResponse } from 'next/server';
 import QRCode from 'qrcode';
 import { getArtist } from '@/lib/db';
@@ -11,7 +12,7 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
   const id = Number((await props.params).id);
   if (!Number.isInteger(id)) return NextResponse.json({ error: 'invalid id' }, { status: 400 });
   const artist = await getArtist(id);
-  if (!artist || artist.stage === 'passed') return NextResponse.json({ error: 'not found' }, { status: 404 });
+  if (!artist || !isListedOnNext(artist)) return NextResponse.json({ error: 'not found' }, { status: 404 });
   const svg = await QRCode.toString(artistShareUrl(id, appBaseUrl(new URL(req.url).origin)), {
     type: 'svg', margin: 1, color: { dark: '#120b0a', light: '#f3f2ed' }, errorCorrectionLevel: 'M',
   });

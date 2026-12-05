@@ -1,3 +1,4 @@
+import { isListedOnNext } from '@/lib/next-listing';
 import { NextResponse } from 'next/server';
 import { getArtist, getFoundingBelieverCountForArtist, getNextArtist } from '@/lib/db';
 import { artistShareUrl, appBaseUrl, foundingSpotsLeft } from '@/lib/artist-promo';
@@ -11,7 +12,7 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
   const id = Number((await props.params).id);
   if (!Number.isInteger(id)) return NextResponse.json({ error: 'invalid id' }, { status: 400 });
   const [row, raw] = await Promise.all([getNextArtist(id), getArtist(id)]);
-  if (!row || !raw || raw.stage === 'passed') return NextResponse.json({ error: 'not found' }, { status: 404 });
+  if (!row || !raw || !isListedOnNext(raw)) return NextResponse.json({ error: 'not found' }, { status: 404 });
   const image = await renderPromoImage({
     name: row.artist.name, genre: row.artist.genre, priceCents: row.priceCents,
     spotsLeft: foundingSpotsLeft(await getFoundingBelieverCountForArtist(id)),

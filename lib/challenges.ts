@@ -136,10 +136,10 @@ export async function getChallengeLeaderboard(limit = 50, now: Date = new Date()
   const since = new Date(weekStartUtc(now).getTime() - STREAK_LOOKBACK_WEEKS * WEEK_MS).toISOString();
   const active = (await db.prepare(`
     SELECT DISTINCT u.id, u.name, u.avatar_url FROM users u
-    WHERE EXISTS (SELECT 1 FROM next_founding_believers b WHERE b.user_id = u.id AND b.purchased_at >= ?)
+    WHERE u.suspended_at IS NULL AND (EXISTS (SELECT 1 FROM next_founding_believers b WHERE b.user_id = u.id AND b.purchased_at >= ?)
        OR EXISTS (SELECT 1 FROM preview_listens p WHERE p.user_id = u.id AND p.event = 'started' AND p.created_at >= ?)
        OR EXISTS (SELECT 1 FROM next_leagues l JOIN next_league_members m ON m.league_id = l.id
-                  WHERE l.owner_id = u.id AND m.user_id <> u.id AND m.joined_at >= ?)
+                  WHERE l.owner_id = u.id AND m.user_id <> u.id AND m.joined_at >= ?))
   `).all(since, since, since)) as { id: number; name: string; avatar_url: string | null }[];
 
   const entries: ChallengeLeaderboardEntry[] = [];

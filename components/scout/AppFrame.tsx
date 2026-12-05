@@ -7,7 +7,7 @@ import type { User } from '@/lib/types';
 
 // Which frame a page gets. NEXT's pages (and the sign-in pages players reach from NEXT) bring their own shell;
 // staff on every other page get SCOUT's (sidebar on desktop, bottom bar on a phone); anyone else, the plain header.
-const NEXT_SHELL = ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/privacy'];
+const NEXT_SHELL = ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/terms', '/privacy', '/support'];
 
 export default function AppFrame({ user, counts, children }: { user: User | null; counts: ScoutCounts; children: React.ReactNode }) {
   const pathname = usePathname() ?? '/';

@@ -1,17 +1,18 @@
 import { addLogEntry, db, getArtist, getAllArtists, updateArtist, type Actor } from './db';
 import { getChannelsStats, getVideosStats, type YoutubeChannelStats, type YoutubeVideoStats } from './youtube';
 import { aiGeneratedReason } from './ai-music';
+import { isListedOnNext } from './next-listing';
 
 // Which artists are on NEXT. "Hidden" is the long-standing off-the-market state (stage 'passed', the same as an
 // artist's own opt-out): gone from Discover, search, the Feed, collections and new-artist lists; nobody can buy;
 // anyone still holding shares keeps the page and can sell out. Nothing is deleted: prices, trades and history stay.
-export type RosterRow = { id: number; name: string; genre: string | null; listed: boolean; holders: number; country: string | null; aiFlag: string | null };
+export type RosterRow = { id: number; name: string; genre: string | null; listed: boolean; retired: boolean; holders: number; country: string | null; aiFlag: string | null };
 
 export async function getNextRoster(): Promise<RosterRow[]> {
   const holders = new Map(((await db.prepare('SELECT artist_id, COUNT(DISTINCT user_id) AS c FROM next_holdings WHERE shares > 0 GROUP BY artist_id').all()) as { artist_id: number; c: number }[])
     .map((r) => [Number(r.artist_id), Number(r.c)]));
   return (await getAllArtists())
-    .map((a) => ({ id: a.id, name: a.name, genre: a.genre ?? null, listed: a.stage !== 'passed', holders: holders.get(a.id) ?? 0, country: a.country_code ?? null, aiFlag: a.ai_flag ?? null }))
+    .map((a) => ({ id: a.id, name: a.name, genre: a.genre ?? null, listed: isListedOnNext(a), retired: !!a.next_retired_at, holders: holders.get(a.id) ?? 0, country: a.country_code ?? null, aiFlag: a.ai_flag ?? null }))
     .sort((x, y) => x.name.localeCompare(y.name));
 }
 
@@ -20,8 +21,10 @@ export async function setListedOnNext(ids: number[], listed: boolean, actor: Act
   const changed: number[] = [];
   for (const id of [...new Set(ids)].filter((n) => Number.isInteger(n) && n > 0)) {
     const artist = await getArtist(id);
-    if (!artist || (artist.stage !== 'passed') === listed) continue;
-    await updateArtist(id, { stage: listed ? 'watchlist' : 'passed' } as never, actor);
+    if (!artist || isListedOnNext(artist) === listed) continue;
+    if (listed && artist.next_retired_at) continue;   // a retired artist's holders were paid out; it doesn't come back
+    if (listed && artist.next_listed === false) await db.prepare('UPDATE artists SET next_listed = TRUE WHERE id = ?').run(id);
+    if (artist.stage === 'passed' || !listed) await updateArtist(id, { stage: listed ? 'watchlist' : 'passed' } as never, actor);
     await addLogEntry(id, { type: 'note', message: listed ? 'Relisted on NEXT from Admin → NEXT roster.' : 'Hidden from NEXT from Admin → NEXT roster (holders can still sell).' }, actor);
     changed.push(id);
   }
@@ -36,7 +39,7 @@ export async function checkListedCountries(): Promise<{ ok: true; checked: numbe
   const artists = (await db.prepare(`
     SELECT a.id, a.name, a.featured_video_id,
       (SELECT c.yt_channel_id FROM discovery_candidates c WHERE c.artist_id = a.id AND c.yt_channel_id IS NOT NULL ORDER BY c.id DESC LIMIT 1) AS channel_id
-    FROM artists a WHERE a.stage != 'passed'
+    FROM artists a WHERE a.stage != 'passed' AND a.next_listed
   `).all()) as { id: number; name: string; featured_video_id: string | null; channel_id: string | null }[];
   const channelOf = new Map<number, string>();
   for (const a of artists) if (a.channel_id) channelOf.set(Number(a.id), a.channel_id);

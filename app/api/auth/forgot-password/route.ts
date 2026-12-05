@@ -35,7 +35,7 @@ export async function POST(req: Request) {
   // Until email is switched on (docs/EMAIL-SETUP.md) nothing can be sent, so don't promise a link. The answer is
   // the same for every address either way.
   if (!emailConfigured()) {
-    return NextResponse.json({ ok: true, message: "Password reset by email isn't switched on during the beta yet. Ask the person who invited you: they can send you a reset link." });
+    return NextResponse.json({ ok: true, message: "Password reset by email isn't switched on yet. Ask the person who invited you: they can send you a reset link." });
   }
   return NextResponse.json({ ok: true, message: 'If an account exists for that email, a reset link is on its way.' });
 }

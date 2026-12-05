@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
+import SuspendButton from '@/components/SuspendButton';
 import type { ReportedItem } from '@/lib/profile-social';
 
 // Reported posts and comments on Artist and Scout profiles (lib/profile-social.ts). Three reports hide an item
@@ -31,6 +32,7 @@ export default function ProfileReportsList({ initial }: { initial: ReportedItem[
           <div className="flex gap-2">
             {!i.hidden && <button type="button" className="btn text-sm" onClick={() => setHidden(i, true)}>Hide</button>}
             <button type="button" className="btn text-sm" onClick={() => setHidden(i, false)}>{i.hidden ? 'Restore' : 'Dismiss reports'}</button>
+            <SuspendButton userId={i.author_id} name={i.author_name} suspended={false} className="btn text-sm" />
           </div>
         </div>
       ))}

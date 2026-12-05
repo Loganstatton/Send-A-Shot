@@ -1,6 +1,7 @@
 'use client';
 import { LocalDateTime } from '@/components/LocalTime';
 import { useState } from 'react';
+import SuspendButton from '@/components/SuspendButton';
 import { formatCents } from '@/lib/format';
 import { ACCOUNT_TYPE_LABELS, AccountType, ROLE_LABELS, ROLES, Role, User } from '@/lib/types';
 
@@ -82,6 +83,7 @@ function UserRow({ user, currentAdminId, canEditCredits }: { user: User; current
       <td className="py-2 pr-3">
         <div className="font-medium">{user.name}{isSelf && <span style={{ color: 'var(--text-faint)' }}> (you)</span>}</div>
         <div className="text-xs" style={{ color: 'var(--text-faint)' }}>{user.email}</div>
+        {!isSelf && role === 'public' && <div className="mt-1"><SuspendButton userId={user.id} name={user.name} suspended={!!user.suspended_at} /></div>}
       </td>
       <td className="num py-2 pr-3 text-sm whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
         <LocalDateTime iso={user.created_at} dateOnly />
