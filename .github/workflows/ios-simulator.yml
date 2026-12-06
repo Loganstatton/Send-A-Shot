@@ -15,7 +15,7 @@ permissions:
 jobs:
   simulator:
     runs-on: macos-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -82,14 +82,16 @@ jobs:
           # Let a brand-new simulator finish settling (SpringBoard, first-run services) before the app's first launch.
           sleep 45
 
-      - name: idb (taps and typing)
+      # Appium drives the app: the web view through its Web Inspector connection (Debug builds are inspectable),
+      # and iOS's own prompts and share sheet through XCUITest.
+      - name: Appium
         run: |
-          brew tap facebook/fb >/dev/null && brew install facebook/fb/idb-companion >/dev/null
-          python3 -m venv "$RUNNER_TEMP/idb" && "$RUNNER_TEMP/idb/bin/pip" install -q fb-idb
-          echo "$RUNNER_TEMP/idb/bin" >> "$GITHUB_PATH"
-          nohup idb_companion --udid "$UDID" > "$RUNNER_TEMP/idb-companion.log" 2>&1 &
-          sleep 8
-          "$RUNNER_TEMP/idb/bin/idb" connect localhost 10882
+          npm install -g appium@3 >/dev/null
+          appium driver install xcuitest
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q Appium-Python-Client
+          nohup appium --address 127.0.0.1 --port 4723 > "$RUNNER_TEMP/appium.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4723/status >/dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:4723/status
 
       - name: Use the app
         env:
@@ -98,7 +100,7 @@ jobs:
           DATABASE_URL: postgresql://postgres@127.0.0.1:54329/sas_dev
         run: |
           export SCHEMA=$(jq -r .schema "$DEMO_INFO")
-          python3 mobile/sim-test/drive.py
+          "$RUNNER_TEMP/py/bin/python" mobile/sim-test/drive_appium.py || { echo "--- appium log (tail) ---"; tail -60 "$RUNNER_TEMP/appium.log"; exit 1; }
 
       - name: Upload screenshots
         if: always()
@@ -108,5 +110,5 @@ jobs:
           path: |
             ${{ runner.temp }}/simulator-run
             ${{ runner.temp }}/demo-server.log
-            ${{ runner.temp }}/idb-companion.log
+            ${{ runner.temp }}/appium.log
           retention-days: 14

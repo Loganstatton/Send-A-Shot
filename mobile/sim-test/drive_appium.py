@@ -171,6 +171,8 @@ def buy_and_reveal():
     web()
     bar = wait(lambda: d.find_element(By.CSS_SELECTOR, "[data-testid=mobile-trade-bar]"))
     click(next(b for b in bar.find_elements(By.TAG_NAME, "button") if b.text.strip().startswith("Buy")))
+    amount = wait(lambda: d.find_element(By.ID, "trade-panel-next-credits"), 20, "the amount box")
+    amount.clear(); amount.send_keys("500")
     click(by_text("Review purchase", "button"))
     click(by_text("Confirm purchase", "button"))
     wait(lambda: d.find_elements(By.CSS_SELECTOR, "[data-testid=founding-reveal]"), 30, "the reveal")
