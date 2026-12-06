@@ -103,7 +103,17 @@ def page_summary():
 
 
 def shot(name):
-    run(["xcrun", "simctl", "io", UDID, "screenshot", os.path.join(OUT, f"{name}.png")])
+    # A screenshot is evidence, never a reason to stop: the simulator can be slow to capture while the 3D card animates.
+    path = os.path.join(OUT, f"{name}.png")
+    try:
+        d.get_screenshot_as_file(path)
+        return
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        run(["xcrun", "simctl", "io", UDID, "screenshot", path], 45)
+    except Exception as exc:  # noqa: BLE001
+        print(f"      (no screenshot for {name}: {exc})", flush=True)
 
 
 def step(n, name, fn, required=True):
