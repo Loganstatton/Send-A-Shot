@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Drives the NEXT iPhone app in a simulator like a person would, through Appium (XCUITest).
+
+Run by .github/workflows/ios-simulator.yml against a private demo copy of NEXT (scripts/demo-server.mjs), never
+production. Appium can reach both halves of the app: the web view (NEXT's pages, through Safari's Web Inspector
+connection: the Debug build's web view is inspectable) and the native layer (iOS's notification prompt, the share
+sheet). Every step is screenshotted; the log says what was on screen.
+
+Env: UDID, OUT, DEMO_INFO, BUNDLE, DATABASE_URL, SCHEMA. Exit code 1 if any required step failed.
+"""
+import json, os, subprocess, sys, time
+
+from appium import webdriver
+from appium.options.ios import XCUITestOptions
+from appium.webdriver.common.appiumby import AppiumBy
+from selenium.webdriver.common.by import By
+
+UDID, OUT, BUNDLE = os.environ["UDID"], os.environ["OUT"], os.environ.get("BUNDLE", "com.sendashot.next")
+INFO = json.load(open(os.environ["DEMO_INFO"]))
+os.makedirs(OUT, exist_ok=True)
+results = []
+
+
+def run(cmd, timeout=120):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+def psql(q):
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        return None
+    r = run(["psql", url, "-qAt", "-c", f"SET search_path={os.environ['SCHEMA']}; {q}"])
+    lines = (r.stdout or "").strip().splitlines()
+    return lines[-1] if lines else None
+
+
+opts = XCUITestOptions()
+opts.udid = UDID
+opts.bundle_id = BUNDLE
+opts.no_reset = True
+opts.new_command_timeout = 900
+opts.set_capability("appium:wdaLaunchTimeout", 600000)
+opts.set_capability("appium:wdaConnectionTimeout", 600000)
+opts.set_capability("appium:webviewConnectTimeout", 60000)
+opts.set_capability("appium:autoAcceptAlerts", False)
+d = webdriver.Remote("http://127.0.0.1:4723", options=opts)
+d.implicitly_wait(0)
+
+
+def native():
+    d.switch_to.context("NATIVE_APP")
+
+
+def web(timeout=90):
+    end = time.time() + timeout
+    while time.time() < end:
+        ctxs = [c for c in d.contexts if c.startswith("WEBVIEW")]
+        if ctxs:
+            d.switch_to.context(ctxs[-1])
+            return
+        time.sleep(2)
+    raise RuntimeError(f"no web view to connect to (contexts: {d.contexts})")
+
+
+def wait(fn, timeout=30, what="element"):
+    end, last = time.time() + timeout, None
+    while time.time() < end:
+        try:
+            r = fn()
+            if r:
+                return r
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+        time.sleep(1)
+    raise RuntimeError(f"timed out waiting for {what}" + (f" ({last})" if last else ""))
+
+
+def by_text(text, tag="*"):
+    return wait(lambda: next((e for e in d.find_elements(By.XPATH, f"//{tag}[normalize-space()='{text}']") if e.is_displayed()), None),
+                what=f"'{text}'")
+
+
+def click(el):
+    d.execute_script("arguments[0].scrollIntoView({block:'center'}); arguments[0].click();", el)
+    time.sleep(1.5)
+
+
+def page_has(text, timeout=40):
+    return wait(lambda: text in d.execute_script("return document.body ? document.body.innerText : ''"), timeout, f"page text '{text}'")
+
+
+def page_summary():
+    try:
+        if d.current_context == "NATIVE_APP":
+            return " | ".join(sorted({e.get_attribute("label") or "" for e in d.find_elements(AppiumBy.XPATH, "//*[@label]")} - {""}))[:900]
+        return d.execute_script("return location.pathname + ' :: ' + (document.body ? document.body.innerText : '')").replace("\n", " ⏎ ")[:900]
+    except Exception as exc:  # noqa: BLE001
+        return f"(couldn't read the screen: {exc})"
+
+
+def shot(name):
+    run(["xcrun", "simctl", "io", UDID, "screenshot", os.path.join(OUT, f"{name}.png")])
+
+
+def step(n, name, fn, required=True):
+    label = f"{n:02d}-{name}"
+    try:
+        detail = fn() or ""
+        shot(label)
+        results.append({"step": label, "ok": True, "detail": detail})
+        print(f"PASS  {label}  {detail}\n      on screen: {page_summary()}", flush=True)
+    except Exception as exc:  # noqa: BLE001
+        shot(label + "-FAILED")
+        results.append({"step": label, "ok": False, "required": required, "detail": str(exc)[:500]})
+        print(f"FAIL  {label}  {str(exc)[:500]}\n      on screen: {page_summary()}", flush=True)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+def discover():
+    web(120)
+    page_has("Find them first", 120)
+    return f"Discover loaded in the app ({d.current_context})"
+
+
+def sign_in():
+    web()
+    click(by_text("Log in", "a"))
+    page_has("Forgot password", 40)
+    email = wait(lambda: d.find_element(By.ID, "auth-email"))
+    email.click(); email.send_keys(INFO["signIn"]["email"])
+    pw = d.find_element(By.ID, "auth-password")
+    pw.click(); pw.send_keys(INFO["signIn"]["password"])
+    click(d.find_element(By.CSS_SELECTOR, "form button[type=submit]"))
+    page_has("Rue Delgado", 60)
+    return f"signed in as {INFO['signIn']['name']}"
+
+
+def push_permission():
+    native()
+    alert = wait(lambda: d.find_element(AppiumBy.IOS_PREDICATE, "type == 'XCUIElementTypeAlert'"), 30, "the notification prompt")
+    text = alert.get_attribute("label") or ""
+    shot("03a-push-prompt")
+    wait(lambda: d.find_element(AppiumBy.ACCESSIBILITY_ID, "Allow")).click()
+    time.sleep(2)
+    return f"iOS asked: “{text}” — tapped Allow"
+
+
+def artist_page():
+    web()
+    click(by_text("Rue Delgado"))
+    page_has("Founding Edition spots left", 40)
+    return "artist page open"
+
+
+def share_sheet():
+    web()
+    click(wait(lambda: d.find_element(By.CSS_SELECTOR, "[data-testid=share-artist]")))
+    native()
+    wait(lambda: d.find_elements(AppiumBy.IOS_PREDICATE, "label IN {'Copy', 'AirDrop', 'Messages', 'Mail', 'Save to Files', 'Reminders', 'Notes'}"), 20, "the share sheet")
+    shot("05a-share-sheet")
+    closers = d.find_elements(AppiumBy.IOS_PREDICATE, "label IN {'Close', 'Cancel'} AND type == 'XCUIElementTypeButton'")
+    if closers:
+        closers[0].click()
+    else:
+        d.execute_script("mobile: swipe", {"direction": "down"})
+    time.sleep(2)
+    return "the iPhone share sheet opened"
+
+
+def buy_and_reveal():
+    web()
+    bar = wait(lambda: d.find_element(By.CSS_SELECTOR, "[data-testid=mobile-trade-bar]"))
+    click(next(b for b in bar.find_elements(By.TAG_NAME, "button") if b.text.strip().startswith("Buy")))
+    click(by_text("Review purchase", "button"))
+    click(by_text("Confirm purchase", "button"))
+    wait(lambda: d.find_elements(By.CSS_SELECTOR, "[data-testid=founding-reveal]"), 30, "the reveal")
+    skip = d.find_elements(By.XPATH, "//button[normalize-space()='Skip']")
+    if skip:
+        click(skip[0])
+    wait(lambda: d.find_elements(By.CSS_SELECTOR, "[data-testid=founding-card]"), 30, "the Founding card")
+    time.sleep(2.5)
+    n = psql(f"SELECT COUNT(*) FROM next_transactions WHERE user_id = {INFO['signIn']['id']} AND artist_id = {INFO['revealArtist']['id']}")
+    return f"bought Rue Delgado, Founding card revealed; trades recorded: {n}"
+
+
+def profile():
+    web()
+    keep = d.find_elements(By.XPATH, "//button[normalize-space()='Keep going']")
+    if keep:
+        click(keep[0])
+    click(wait(lambda: d.find_element(By.CSS_SELECTOR, "nav a[href='/next/you']")))
+    page_has("", 5)
+    you = d.execute_script("return location.pathname")
+    if you != "/next/you":
+        raise RuntimeError(f"expected the You page, got {you}")
+    links = d.find_elements(By.CSS_SELECTOR, f"a[href='/next/profile/{INFO['signIn']['id']}']")
+    if links:
+        click(links[0])
+        page_has("Edit profile", 40)
+    return "the You tab and own profile open"
+
+
+def push_token():
+    n = psql("SELECT COUNT(*) FROM push_tokens")
+    if n is None:
+        return "not checked"
+    if int(n) == 0:
+        raise RuntimeError("no push token reached the server (expected for an unsigned simulator build: Apple issues tokens only to signed apps)")
+    return f"{n} push token(s) registered with the server"
+
+
+def offline():
+    native()
+    d.terminate_app(BUNDLE)
+    app_dir = run(["xcrun", "simctl", "get_app_container", UDID, BUNDLE, "app"]).stdout.strip()
+    cfg_path = os.path.join(app_dir, "capacitor.config.json")
+    cfg = json.load(open(cfg_path))
+    cfg["server"]["url"] = "http://localhost:9/next"      # nothing listens there: like having no connection
+    json.dump(cfg, open(cfg_path, "w"))
+    d.activate_app(BUNDLE)
+    time.sleep(8)
+    web(60)
+    page_has("offline", 60)
+    return "the offline screen with Try again"
+
+
+steps = [
+    ("discover", discover, True), ("sign-in", sign_in, True), ("push-permission", push_permission, False),
+    ("artist-page", artist_page, True), ("share-sheet", share_sheet, False), ("buy-and-reveal", buy_and_reveal, True),
+    ("profile", profile, True), ("push-token", push_token, False), ("offline-screen", offline, True),
+]
+for i, (name, fn, req) in enumerate(steps, 1):
+    step(i, name, fn, req)
+try:
+    d.quit()
+except Exception:  # noqa: BLE001
+    pass
+json.dump(results, open(os.path.join(OUT, "results.json"), "w"), indent=2)
+failed = [r for r in results if not r["ok"] and r.get("required", True)]
+print(f"\n{sum(r['ok'] for r in results)}/{len(results)} steps passed; {len(failed)} required step(s) failed")
+sys.exit(1 if failed else 0)
