@@ -43,3 +43,25 @@ npx cap open ios       # opens Xcode; pick a simulator and Run
 ```
 
 Every push that changes `mobile/` builds the app on GitHub's Mac runners (no signing) to check it still compiles.
+
+## The simulator test (no Mac or Apple account needed)
+
+GitHub's Macs open the real app in an iPhone simulator and use it like a person would
+(`.github/workflows/ios-simulator.yml`, run it from the Actions tab or by changing `mobile/sim-test/`). The app is
+pointed at a private demo copy of NEXT on that Mac (`scripts/demo-server.mjs`: made-up artists and players, served
+over HTTPS with a certificate trusted only by that simulator), never production. Appium drives it
+(`mobile/sim-test/drive_appium.py`); each step is screenshotted into the run's "simulator-run" artifact.
+
+| Step | Checks |
+|---|---|
+| Discover | The app opens NEXT |
+| Sign in | Log in with email and password; the signed-in tabs appear |
+| Notifications | iOS asks "Allow / Don't Allow" after sign-in; tapping Allow works |
+| Artist page | Opening an artist shows the Founding Edition spots |
+| Share | The iPhone share sheet opens |
+| Buy + reveal | Buy, Review, Confirm; the Founding card appears; the trade is in the database |
+| Profile | Back to Discover, the You tab, your own profile |
+| Push token | Expected to fail here: Apple only issues push tokens to signed apps (check it on TestFlight) |
+| Offline | With NEXT unreachable, the app shows "You're offline" and Try again |
+
+First full pass: 6 Dec 2026, iPhone 17 Pro Max, iOS 26.5, 8 of 9 (all but the push token).
