@@ -135,7 +135,13 @@ def sign_in():
     pw = d.find_element(By.ID, "auth-password")
     pw.click(); pw.send_keys(INFO["signIn"]["password"])
     click(d.find_element(By.CSS_SELECTOR, "form button[type=submit]"))
-    page_has("Rue Delgado", 60)
+    # Signed in = back on NEXT with the signed-in navigation (the "You" tab), not the guest "Sign up free" header.
+    try:
+        wait(lambda: d.execute_script("return !!document.querySelector(\"a[href='/next/you']\") && !document.body.innerText.includes('Sign up free')"),
+             60, "the signed-in app")
+    except RuntimeError:
+        alerts = d.execute_script("return [...document.querySelectorAll('[role=alert]')].map(e => e.innerText).filter(Boolean).join(' | ')")
+        raise RuntimeError(f"still signed out at {d.execute_script('return location.pathname')}; alerts: {alerts or 'none'}")
     return f"signed in as {INFO['signIn']['name']}"
 
 
@@ -225,8 +231,20 @@ def offline():
     json.dump(cfg, open(cfg_path, "w"))
     d.activate_app(BUNDLE)
     time.sleep(8)
-    web(60)
-    page_has("offline", 60)
+
+    def offline_shown():
+        native()
+        if d.find_elements(AppiumBy.IOS_PREDICATE, "label CONTAINS[c] 'offline'"):
+            return True
+        for ctx in [c for c in d.contexts if c.startswith("WEBVIEW")]:
+            try:
+                d.switch_to.context(ctx)
+                if "offline" in (d.execute_script("return document.body ? document.body.innerText : ''") or "").lower():
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+        return False
+    wait(offline_shown, 90, "the offline screen")
     return "the offline screen with Try again"
 
 

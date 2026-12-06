@@ -54,12 +54,27 @@ jobs:
           [ -s "$DEMO_INFO" ] || { tail -50 "$RUNNER_TEMP/demo-server.log"; exit 1; }
           cat "$DEMO_INFO"
 
+      # NEXT's session cookie is Secure, so the app must reach the demo over HTTPS: a certificate made for this run,
+      # trusted only inside this run's simulator.
+      - name: HTTPS for the demo
+        run: |
+          D="$RUNNER_TEMP/tls"; mkdir -p "$D"; cd "$D"
+          OSSL="$(brew --prefix openssl@3 2>/dev/null)/bin/openssl"; [ -x "$OSSL" ] || OSSL=openssl
+          "$OSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -keyout ca.key -out ca.pem -days 2 -subj "/CN=NEXT simulator test CA" \
+            -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+          "$OSSL" req -newkey rsa:2048 -nodes -sha256 -keyout key.pem -out req.csr -subj "/CN=localhost"
+          printf "subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\n" > ext.cnf
+          "$OSSL" x509 -req -sha256 -in req.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out cert.pem -days 2 -extfile ext.cnf
+          nohup node "$GITHUB_WORKSPACE/mobile/sim-test/https-proxy.mjs" 3443 3000 cert.pem key.pem > "$RUNNER_TEMP/https-proxy.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf --cacert ca.pem https://localhost:3443/api/health >/dev/null && break; sleep 1; done
+          curl -sf --cacert ca.pem https://localhost:3443/api/health
+
       # ---- the app, pointed at the demo copy (this test build only) ----
       - name: Build the app for the simulator
         working-directory: mobile
         run: |
           npm ci
-          jq '.server.url = "http://localhost:3000/next" | .server.allowNavigation = ["localhost"] | .ios.webContentsDebuggingEnabled = true' capacitor.config.json > c.json && mv c.json capacitor.config.json
+          jq '.server.url = "https://localhost:3443/next" | .server.allowNavigation = ["localhost"] | .ios.webContentsDebuggingEnabled = true' capacitor.config.json > c.json && mv c.json capacitor.config.json
           npx cap sync ios
           PL=ios/App/App/Info.plist
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PL" || true
@@ -78,6 +93,7 @@ jobs:
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl keychain "$UDID" add-root-cert "$RUNNER_TEMP/tls/ca.pem"
           xcrun simctl install "$UDID" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
           # Let a brand-new simulator finish settling (SpringBoard, first-run services) before the app's first launch.
           sleep 45
