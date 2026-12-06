@@ -43,6 +43,9 @@ opts.set_capability("appium:wdaLaunchTimeout", 600000)
 opts.set_capability("appium:wdaConnectionTimeout", 600000)
 opts.set_capability("appium:webviewConnectTimeout", 60000)
 opts.set_capability("appium:autoAcceptAlerts", False)
+# The simulator is already booted without a window (CI has no screen); otherwise Appium reboots it to show one.
+opts.set_capability("appium:isHeadless", True)
+opts.set_capability("appium:simulatorStartupTimeout", 600000)
 d = webdriver.Remote("http://127.0.0.1:4723", options=opts)
 d.implicitly_wait(0)
 
