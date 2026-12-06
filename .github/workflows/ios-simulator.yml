@@ -40,6 +40,8 @@ jobs:
           brew install postgresql@16 >/dev/null
           echo "$(brew --prefix postgresql@16)/bin" >> "$GITHUB_PATH"
       - run: npm ci
+      # The demo seeding uses Playwright's HTTP client (no browser); it isn't a project dependency.
+      - run: npm install --no-save playwright@1.63.0
       - run: npm run build
       - run: npm run db:dev
       - name: Start the demo server
