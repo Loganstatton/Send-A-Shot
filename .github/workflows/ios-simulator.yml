@@ -79,6 +79,8 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          # Let a brand-new simulator finish settling (SpringBoard, first-run services) before the app's first launch.
+          sleep 45
 
       - name: idb (taps and typing)
         run: |

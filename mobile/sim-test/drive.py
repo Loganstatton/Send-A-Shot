@@ -79,6 +79,24 @@ def psql(q):
     return (r.stdout or "").strip().splitlines()[-1] if r.stdout.strip() else None
 
 
+def screen_summary(limit=30):
+    seen = []
+    for e in elements():
+        t = text_of(e)
+        if t and t not in seen:
+            seen.append(t)
+    return " | ".join(x[:50] for x in seen[:limit])
+
+
+def app_log(name):
+    r = run(["xcrun", "simctl", "spawn", UDID, "log", "show", "--last", "3m", "--style", "compact",
+             "--predicate", 'process == "App" OR subsystem CONTAINS "capacitor"'], timeout=120)
+    path = os.path.join(OUT, f"{name}-app.log")
+    open(path, "w").write(r.stdout or "")
+    tail = "\n".join((r.stdout or "").splitlines()[-25:])
+    print(f"      app log (last lines):\n{tail}", flush=True)
+
+
 def step(n, name, fn, required=True):
     label = f"{n:02d}-{name}"
     try:
@@ -86,22 +104,40 @@ def step(n, name, fn, required=True):
         shot(label)
         results.append({"step": label, "ok": True, "detail": detail})
         print(f"PASS  {label}  {detail}", flush=True)
+        print(f"      on screen: {screen_summary()}", flush=True)
     except Exception as exc:  # noqa: BLE001 - record and keep going so later steps still get screenshots
         shot(label + "-FAILED")
         results.append({"step": label, "ok": False, "required": required, "detail": str(exc)})
         print(f"FAIL  {label}  {exc}", flush=True)
+        print(f"      on screen: {screen_summary(60)}", flush=True)
+        app_log(label)
 
 
 def app_running():
     r = run(["xcrun", "simctl", "spawn", UDID, "launchctl", "list"])
-    return BUNDLE in (r.stdout or "")
+    return f"UIKitApplication:{BUNDLE}" in (r.stdout or "") or BUNDLE in (r.stdout or "")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+def open_app(timeout=180):
+    """A brand-new simulator's first app launch can take minutes; try a few times."""
+    last = None
+    for _ in range(3):
+        try:
+            r = run(["xcrun", "simctl", "launch", "--terminate-running-process", UDID, BUNDLE], timeout=timeout)
+            if r.returncode == 0:
+                return r.stdout.strip()
+            last = r.stderr.strip()
+        except subprocess.TimeoutExpired as exc:
+            last = f"launch timed out after {timeout}s"
+        time.sleep(10)
+    raise RuntimeError(f"the app would not open: {last}")
+
+
 def launch():
-    run(["xcrun", "simctl", "launch", UDID, BUNDLE])
-    find(r"Find them first|Back emerging artists", timeout=120)
-    return "app opened on Discover"
+    pid = open_app()
+    find(r"Find them first|Back emerging artists", timeout=180)
+    return f"app opened on Discover ({pid})"
 
 
 def sign_in():
@@ -180,8 +216,8 @@ def offline():
     cfg = json.load(open(cfg_path))
     cfg["server"]["url"] = "http://localhost:9/next"          # nothing listens there: like having no connection
     json.dump(cfg, open(cfg_path, "w"))
-    run(["xcrun", "simctl", "launch", UDID, BUNDLE])
-    find(r"You.re offline|Try again", timeout=60)
+    open_app()
+    find(r"You.re offline|Try again", timeout=90)
     return "offline screen shown with Try again"
 
 
