@@ -42,6 +42,7 @@ opts.new_command_timeout = 900
 opts.set_capability("appium:wdaLaunchTimeout", 600000)
 opts.set_capability("appium:wdaConnectionTimeout", 600000)
 opts.set_capability("appium:webviewConnectTimeout", 60000)
+opts.set_capability("appium:additionalWebviewBundleIds", ["*"])
 opts.set_capability("appium:autoAcceptAlerts", False)
 # The simulator is already booted without a window (CI has no screen); otherwise Appium reboots it to show one.
 opts.set_capability("appium:isHeadless", True)

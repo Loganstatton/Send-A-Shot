@@ -59,7 +59,7 @@ jobs:
         working-directory: mobile
         run: |
           npm ci
-          jq '.server.url = "http://localhost:3000/next" | .server.allowNavigation = ["localhost"]' capacitor.config.json > c.json && mv c.json capacitor.config.json
+          jq '.server.url = "http://localhost:3000/next" | .server.allowNavigation = ["localhost"] | .ios.webContentsDebuggingEnabled = true' capacitor.config.json > c.json && mv c.json capacitor.config.json
           npx cap sync ios
           PL=ios/App/App/Info.plist
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PL" || true
