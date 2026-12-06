@@ -146,13 +146,30 @@ def sign_in():
 
 
 def push_permission():
+    # NEXT asks about 4 s after sign-in. iOS shows the prompt itself (outside the app), so ask XCUITest for system alerts.
     native()
-    alert = wait(lambda: d.find_element(AppiumBy.IOS_PREDICATE, "type == 'XCUIElementTypeAlert'"), 30, "the notification prompt")
-    text = alert.get_attribute("label") or ""
+    end, buttons = time.time() + 45, None
+    while time.time() < end and not buttons:
+        try:
+            buttons = d.execute_script("mobile: alert", {"action": "getButtons"})
+        except Exception:  # noqa: BLE001 - no alert yet
+            time.sleep(1.5)
+    if not buttons:
+        state = "unknown"
+        try:
+            web()
+            state = d.execute_async_script(
+                "const done = arguments[arguments.length - 1];"
+                "const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;"
+                "if (!p) return done('no push plugin in the app');"
+                "p.checkPermissions().then(r => done(JSON.stringify(r) + ' asked-before=' + localStorage.getItem('next_push_asked'))).catch(e => done('error ' + e));")
+        except Exception as exc:  # noqa: BLE001
+            state = f"couldn't read ({exc})"
+        raise RuntimeError(f"no notification prompt appeared; app's permission state: {state}")
     shot("03a-push-prompt")
-    wait(lambda: d.find_element(AppiumBy.ACCESSIBILITY_ID, "Allow")).click()
+    d.execute_script("mobile: alert", {"action": "accept", "buttonLabel": "Allow"})
     time.sleep(2)
-    return f"iOS asked: “{text}” — tapped Allow"
+    return f"iOS asked about notifications (buttons: {', '.join(buttons)}) — tapped Allow"
 
 
 def artist_page():
@@ -200,6 +217,9 @@ def profile():
     keep = d.find_elements(By.XPATH, "//button[normalize-space()='Keep going']")
     if keep:
         click(keep[0])
+    # The artist page hides the tab bar (its Buy bar sits there), so go back to Discover first, as a person would.
+    if not d.find_elements(By.CSS_SELECTOR, "nav a[href='/next/you']"):
+        click(wait(lambda: next((a for a in d.find_elements(By.XPATH, "//a[normalize-space()='Back to Discover']")), None), 20, "Back to Discover"))
     click(wait(lambda: d.find_element(By.CSS_SELECTOR, "nav a[href='/next/you']")))
     page_has("", 5)
     you = d.execute_script("return location.pathname")
@@ -222,13 +242,10 @@ def push_token():
 
 
 def offline():
+    # No connection to NEXT: stop the demo's HTTPS front, then open the app again, as after a reboot with no signal.
     native()
     d.terminate_app(BUNDLE)
-    app_dir = run(["xcrun", "simctl", "get_app_container", UDID, BUNDLE, "app"]).stdout.strip()
-    cfg_path = os.path.join(app_dir, "capacitor.config.json")
-    cfg = json.load(open(cfg_path))
-    cfg["server"]["url"] = "http://localhost:9/next"      # nothing listens there: like having no connection
-    json.dump(cfg, open(cfg_path, "w"))
+    run(["pkill", "-f", "https-proxy.mjs"])
     d.activate_app(BUNDLE)
     time.sleep(8)
 
@@ -244,7 +261,13 @@ def offline():
             except Exception:  # noqa: BLE001
                 pass
         return False
-    wait(offline_shown, 90, "the offline screen")
+    try:
+        wait(offline_shown, 90, "the offline screen")
+    except RuntimeError:
+        logs = run(["xcrun", "simctl", "spawn", UDID, "log", "show", "--last", "3m", "--style", "compact",
+                    "--predicate", 'process == "App"'], 120).stdout
+        cap = [l for l in logs.splitlines() if "⚡️" in l or "WebView" in l][-15:]
+        raise RuntimeError("offline screen not shown; app log: " + " / ".join(x.strip()[-160:] for x in cap))
     return "the offline screen with Try again"
 
 
