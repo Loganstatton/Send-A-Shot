@@ -25,13 +25,36 @@ def idb(*args, timeout=60):
     return run(["idb", *args, "--udid", UDID], timeout=timeout)
 
 
-def elements():
-    r = idb("ui", "describe-all", "--json")
+def _parse(out):
     try:
-        data = json.loads(r.stdout or "[]")
+        data = json.loads(out or "[]")
     except json.JSONDecodeError:
-        data = [json.loads(line) for line in (r.stdout or "").splitlines() if line.strip().startswith("{")]
-    return data if isinstance(data, list) else []
+        data = [json.loads(line) for line in (out or "").splitlines() if line.strip().startswith("{")]
+    return data if isinstance(data, list) else [data]
+
+
+def _flatten(items):
+    flat = []
+    for e in items:
+        if isinstance(e, dict):
+            flat.append(e)
+            flat.extend(_flatten(e.get("children") or []))
+    return flat
+
+
+def elements():
+    """Everything on screen, web content included: idb's nested listing reaches into the web view."""
+    flat = _flatten(_parse(idb("ui", "describe-all", "--json", "--nested").stdout))
+    if len(flat) <= 1:
+        flat = _flatten(_parse(idb("ui", "describe-all", "--json").stdout)) or flat
+    return flat
+
+
+def probe():
+    """Print what idb can see, three ways, so the log shows which one reaches into the web view."""
+    for args in (["describe-all", "--json"], ["describe-all", "--json", "--nested"], ["describe-point", "--json", "220", "300"]):
+        r = idb("ui", *args)
+        print(f"      probe {' '.join(args)}: {(r.stdout or r.stderr or '')[:1500]}", flush=True)
 
 
 def text_of(e):
@@ -136,6 +159,8 @@ def open_app(timeout=180):
 
 def launch():
     pid = open_app()
+    time.sleep(20)
+    probe()
     find(r"Find them first|Back emerging artists", timeout=180)
     return f"app opened on Discover ({pid})"
 
