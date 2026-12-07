@@ -3,6 +3,7 @@ import { pushToPlayer } from './push';
 import { logAdminAction } from './audit';
 import type { User } from './types';
 import { checkText } from './content-filter';
+import { createFeedEvent } from './db';
 
 // Every player's profile is social: a Trader, or an approved Artist or Scout (lib/account-types.ts), has a photo, a
 // bio and posts; anyone signed in can follow them, like their posts and comment. Moderation is light but real:
@@ -64,7 +65,31 @@ export async function createPost(author: Who, body: unknown, link: unknown): Pro
   const recent = Number(((await db.prepare('SELECT COUNT(*) AS c FROM profile_posts WHERE author_id = ? AND created_at >= ?').get(author.id, since(86_400_000))) as { c: number }).c);
   if (recent >= POSTS_PER_DAY) return { ok: false, error: `You can post up to ${POSTS_PER_DAY} times a day.`, status: 429 };
   const info = await db.prepare('INSERT INTO profile_posts (author_id, body, link_url, created_at) VALUES (?, ?, ?, ?)').run(author.id, t.text, l.url, now());
-  return { ok: true, id: info.lastInsertRowid as number };
+  const id = Number(info.lastInsertRowid);
+  // On the Feed too (who sees it: lib/db.ts getFeedEvents). An Artist's post carries their NEXT stock, so the card
+  // can offer View artist and Back.
+  const listed = author.account_type === 'artist'
+    ? (await db.prepare('SELECT id FROM artists WHERE claimed_by_user_id = ? AND next_listed AND next_retired_at IS NULL ORDER BY id LIMIT 1').get(author.id)) as { id: number } | undefined
+    : undefined;
+  await createFeedEvent({ eventType: 'profile_post', actorUserId: author.id, artistId: listed ? Number(listed.id) : undefined, refType: 'profile_post', refId: id, dedupeKey: `profile_post:${id}` });
+  return { ok: true, id };
+}
+
+export type FeedProfilePost = { id: number; author_id: number; body: string; link_url: string | null; deleted_at: string | null; hidden_at: string | null };
+/** Profile posts by id, for Feed cards (lib/feed-items.ts). */
+export async function getProfilePostsByIds(ids: number[]): Promise<Map<number, FeedProfilePost>> {
+  const out = new Map<number, FeedProfilePost>();
+  const unique = [...new Set(ids)];
+  if (!unique.length) return out;
+  const rows = (await db.prepare(`SELECT id, author_id, body, link_url, deleted_at, hidden_at FROM profile_posts WHERE id IN (${unique.map(() => '?').join(',')})`).all(...unique)) as FeedProfilePost[];
+  for (const r of rows) out.set(Number(r.id), { ...r, id: Number(r.id), author_id: Number(r.author_id) });
+  return out;
+}
+
+/** Who this player follows (profile follows), for the Feed's Following tab. */
+export async function getFollowedUserIds(userId: number): Promise<Set<number>> {
+  const rows = (await db.prepare('SELECT followee_id FROM profile_follows WHERE follower_id = ?').all(userId)) as { followee_id: number }[];
+  return new Set(rows.map((r) => Number(r.followee_id)));
 }
 
 export async function deletePost(actor: Who, postId: number): Promise<Result> {

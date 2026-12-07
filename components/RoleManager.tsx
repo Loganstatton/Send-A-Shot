@@ -41,9 +41,15 @@ function UserRow({ user, currentAdminId, canEditCredits }: { user: User; current
     if (!window.confirm(`Change ${user.name}'s account type to ${label}? Players can't change this themselves; the change is logged.`)) return;
     const previous = account;
     setAccount(next);
+    setAccountError('');
     const res = await fetch(`/api/admin/users/${user.id}/account-type`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type, status }) });
-    if (!res.ok) setAccount(previous);
+    if (!res.ok) {
+      setAccount(previous);
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      setAccountError(data.error ?? 'That didn’t work. Try again.');
+    }
   }
+  const [accountError, setAccountError] = useState('');
 
   // Only the owner sets Credits (lib/credit-adjust.ts); it goes through the ledger and the audit log.
   const [credits, setCredits] = useState(user.next_credits_cents);
@@ -105,6 +111,7 @@ function UserRow({ user, currentAdminId, canEditCredits }: { user: User; current
         <span className="num" data-testid="user-credits">{formatCents(credits)}</span>
         {canEditCredits && <button type="button" className="btn text-xs ml-2" onClick={editCredits} aria-label={`Edit Credits for ${user.name}`}>Edit</button>}
         {creditError && <div role="alert" className="text-xs" style={{ color: 'var(--down)' }}>{creditError}</div>}
+        {accountError && <div role="alert" className="text-xs max-w-xs" style={{ color: 'var(--down)' }}>{accountError}</div>}
       </td>
       <td className="py-2 pl-3">
         <select className="input w-auto text-sm" value={account} onChange={(e) => changeAccount(e.target.value)} aria-label={`Account type for ${user.name}`}>

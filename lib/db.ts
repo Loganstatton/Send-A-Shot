@@ -3240,6 +3240,14 @@ export async function getFeedEvents(limit = 50, beforeId?: number, viewerId?: nu
   const params: unknown[] = [];
   if (beforeId != null) { where.push('id < ?'); params.push(beforeId); }
   where.push('(actor_user_id IS NULL OR actor_user_id NOT IN (SELECT id FROM users WHERE suspended_at IS NOT NULL))');   // lib/suspension.ts
+  // Profile posts: an approved Artist's reach everyone; anyone else's only their followers (and themselves).
+  const artistAuthors = "SELECT id FROM users WHERE account_type = 'artist' AND account_status = 'approved'";
+  if (viewerId != null) {
+    where.push(`(event_type <> 'profile_post' OR actor_user_id = ? OR actor_user_id IN (${artistAuthors}) OR actor_user_id IN (SELECT followee_id FROM profile_follows WHERE follower_id = ?))`);
+    params.push(viewerId, viewerId);
+  } else {
+    where.push(`(event_type <> 'profile_post' OR actor_user_id IN (${artistAuthors}))`);
+  }
   if (viewerId != null) {
     where.push('id NOT IN (SELECT feed_event_id FROM feed_hidden WHERE user_id = ?)');
     where.push('(artist_id IS NULL OR artist_id NOT IN (SELECT artist_id FROM feed_muted_artists WHERE user_id = ?))');

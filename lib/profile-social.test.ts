@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-const { createUser, db, getUserById } = await import('./db');
+const { createArtist, createUser, db, getFeedEvents, getUserById } = await import('./db');
+const { buildFeedAssemblyContext, buildFeedItems } = await import('./feed-items');
 const s = await import('./profile-social');
 const { getNotificationsForUser } = await import('./notifications');
 
@@ -204,5 +205,63 @@ describe('Bios and blocking', () => {
     expect(after.bio ?? null).toBeNull();
     expect(after.avatar_url ?? null).toBeNull();
     expect((await s.getReportedProfiles()).some((p) => p.id === target.id)).toBe(false);
+  });
+});
+
+describe('Profile posts on the Feed', () => {
+  const feedPostsFor = async (viewerId: number) => {
+    const events = await getFeedEvents(200, undefined, viewerId);
+    const items = await buildFeedItems(events, await buildFeedAssemblyContext(viewerId, events));
+    return items.filter((i) => i.eventType === 'profile_post');
+  };
+
+  it('an approved Artist’s post reaches everyone, with their NEXT stock on the card', async () => {
+    const artistUser = await makeUser('FeedArtist', 'artist');
+    const stock = await createArtist({ name: `Feed Stock ${seq}`, genre: 'Pop', music_talent: 6, growth_velocity: 6, engagement_quality: 6, original_song_response: 6,
+      brand_personality: 6, content_consistency: 6, commercial_potential: 6, professionalism: 6 }, { id: artistUser.id, name: artistUser.name });
+    await db.prepare('UPDATE artists SET claimed_by_user_id = ? WHERE id = ?').run(artistUser.id, stock.id);
+    const stranger = await makeUser('Stranger');
+    const r = await s.createPost(artistUser, 'New single out Friday', 'youtube.com/watch?v=xyz');
+    if (!r.ok) throw new Error(r.error);
+    const card = (await feedPostsFor(stranger.id)).find((i) => i.extra?.profilePost?.id === r.id);
+    expect(card).toBeDefined();
+    expect(card!.actor?.id).toBe(artistUser.id);
+    expect(card!.artist?.id).toBe(stock.id);
+    expect(card!.extra?.profilePost).toMatchObject({ body: 'New single out Friday', linkUrl: 'https://youtube.com/watch?v=xyz', byArtist: true, isOwn: false });
+    // Logged out (no viewer) sees it too.
+    expect((await getFeedEvents(200)).some((e) => e.event_type === 'profile_post' && Number(e.ref_id) === r.id)).toBe(true);
+  });
+
+  it('a player’s post reaches only their followers (and themselves), and is in Following', async () => {
+    const author = await makeUser('FeedTrader');
+    const follower = await makeUser('Follower');
+    const stranger = await makeUser('Stranger2');
+    expect((await s.setFollow(follower, author.id, true)).ok).toBe(true);
+    const r = await s.createPost(author, 'Called it early', null);
+    if (!r.ok) throw new Error(r.error);
+    const seen = (await feedPostsFor(follower.id)).find((i) => i.extra?.profilePost?.id === r.id);
+    expect(seen?.factors.isFollowed).toBe(true);
+    expect((await feedPostsFor(author.id)).find((i) => i.extra?.profilePost?.id === r.id)?.extra?.profilePost?.isOwn).toBe(true);
+    expect((await feedPostsFor(stranger.id)).some((i) => i.extra?.profilePost?.id === r.id)).toBe(false);
+    expect((await getFeedEvents(200)).some((e) => e.event_type === 'profile_post' && Number(e.ref_id) === r.id)).toBe(false);
+  });
+
+  it('deleted, hidden and blocked posts leave the Feed', async () => {
+    const artistUser = await makeUser('FeedArtist2', 'artist');
+    const viewer = await makeUser('Viewer');
+    const staff = await makeUser('Staff2', 'trader', 'approved', 'admin');
+    const a = await s.createPost(artistUser, 'one', null);
+    const b = await s.createPost(artistUser, 'two', null);
+    const c = await s.createPost(artistUser, 'three', null);
+    if (!a.ok || !b.ok || !c.ok) throw new Error('post failed');
+    await s.deletePost(artistUser, a.id);   // the author deletes
+    await s.deletePost(staff, b.id);        // staff hide
+    let ids = (await feedPostsFor(viewer.id)).map((i) => i.extra?.profilePost?.id);
+    expect(ids).not.toContain(a.id);
+    expect(ids).not.toContain(b.id);
+    expect(ids).toContain(c.id);
+    await s.blockUser(viewer, artistUser.id);
+    ids = (await feedPostsFor(viewer.id)).map((i) => i.extra?.profilePost?.id);
+    expect(ids).not.toContain(c.id);
   });
 });

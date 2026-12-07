@@ -85,6 +85,15 @@ function cardContent(item: FeedItemDTO, viewerUserId: number): { icon: string; e
       // of a category label, and the artist gets named in the context row
       // below since it's no longer named in the headline itself.
       return { icon: '💬', eyebrow: `@${item.actor?.name ?? 'A NEXT user'}`, headline: item.extra?.userPost?.body ?? '' };
+    case 'profile_post': {
+      const isOwn = item.extra?.profilePost?.isOwn;
+      const who = isOwn ? 'You' : (item.actor?.name ?? 'A NEXT player');
+      return {
+        icon: item.extra?.profilePost?.byArtist ? '🎤' : '📝',
+        eyebrow: `${who}${item.extra?.profilePost?.byArtist ? ' · Artist' : ''} posted`,
+        headline: item.extra?.profilePost?.body ?? '',
+      };
+    }
   }
 }
 
@@ -126,6 +135,9 @@ export default function FeedCard({
   const isOwnFoundingShare = item.eventType === 'founding_believer_share' && item.actor?.id === viewerUserId;
   const isUserTake = item.eventType === 'user_take';
   const isOwnPost = isUserTake && item.extra?.userPost?.isOwn === true;
+  const profilePost = item.eventType === 'profile_post' ? item.extra?.profilePost : undefined;
+  // A Take or an artist's own post: the artist row reads the same (name, score, price) with View Artist and Back.
+  const isPost = isUserTake || profilePost != null;
   const [deleting, setDeleting] = useState(false);
   const [reportState, setReportState] = useState<'idle' | 'sending' | 'reported'>('idle');
   // Carried through Artist Detail into the trade flow (see TradePanel.tsx
@@ -159,6 +171,31 @@ export default function FeedCard({
     }
   }
 
+  // Profile posts use the profile's own delete and report (lib/profile-social.ts).
+  async function deleteProfilePost() {
+    if (deleting || !profilePost) return;
+    if (!confirm('Delete this post? This can\'t be undone.')) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/next/profile-posts/${profilePost.id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('request failed');
+      onPostDeleted?.(item.id);
+    } catch {
+      setDeleting(false);
+    }
+  }
+  async function reportProfilePost() {
+    if (reportState !== 'idle' || !profilePost) return;
+    setReportState('sending');
+    try {
+      const res = await fetch('/api/next/profile-reports', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'post', id: profilePost.id }) });
+      if (!res.ok) throw new Error('request failed');
+      setReportState('reported');
+    } catch {
+      setReportState('idle');
+    }
+  }
+
   async function reportPost() {
     if (reportState !== 'idle' || !item.extra?.userPost) return;
     setReportState('sending');
@@ -172,7 +209,7 @@ export default function FeedCard({
   }
 
   return (
-    <div className="next-card p-4 sm:p-5 flex gap-4">
+    <div className="next-card p-4 sm:p-5 flex gap-4" data-testid={`feed-card-${item.eventType}`}>
       {artist && (
         <Link href={artistHref!} onClick={trackArtistOpen} className="shrink-0">
           <div
@@ -202,12 +239,17 @@ export default function FeedCard({
 
         <p className="m-0 text-[14.5px] font-semibold leading-snug">{content.headline}</p>
         {content.body && <p className="m-0 text-[13px] leading-snug" style={{ color: 'var(--text-muted)' }}>{content.body}</p>}
+        {profilePost?.linkUrl && (
+          <a href={profilePost.linkUrl} target="_blank" rel="noopener noreferrer nofollow ugc" className="text-[13px] underline break-all" style={{ color: 'var(--text-muted)' }}>
+            {profilePost.linkUrl.replace(/^https?:\/\//, '')}
+          </a>
+        )}
 
         {artist && (
           <div className="flex items-center gap-2.5 text-[12.5px] flex-wrap" style={{ color: 'var(--text-faint)' }}>
-            {isUserTake && <span className="font-semibold" style={{ color: 'var(--text)' }}>{artist.name}</span>}
-            {isUserTake && <span>NEXT Score {artist.score.toFixed(0)}</span>}
-            {artist.genre && !isUserTake && <span>{artist.genre}</span>}
+            {isPost && <span className="font-semibold" style={{ color: 'var(--text)' }}>{artist.name}</span>}
+            {isPost && <span>NEXT Score {artist.score.toFixed(0)}</span>}
+            {artist.genre && !isPost && <span>{artist.genre}</span>}
             <span className="num" style={{ color: 'var(--text)' }}>{formatCents(artist.priceCents)}</span>
             <span className="num" style={{ color: artist.changePct >= 0 ? 'var(--up)' : 'var(--down)' }}>
               {artist.changePct >= 0 ? '+' : ''}{artist.changePct.toFixed(1)}%
@@ -235,7 +277,7 @@ export default function FeedCard({
             >
               <YouTubePreviewButton artistId={artist.id} artistName={artist.name} videoId={artist.featuredVideoId} variant="icon" />
             </span>
-            {isUserTake ? (
+            {isPost ? (
               // The spec's explicit two-button layout for this type — the
               // other ten keep their single dynamic-label button unchanged.
               <>
@@ -297,6 +339,25 @@ export default function FeedCard({
           </div>
         )}
 
+        {profilePost && item.actor && (
+          <div className="flex items-center gap-2 flex-wrap" data-testid="feed-profile-post-actions">
+            <Link href={`/next/profile/${item.actor.id}`} className="next-btn-ghost text-center px-4 py-2 rounded-[10px] text-[12.5px] font-bold">
+              {profilePost.isOwn ? 'Your profile' : 'View profile'}
+            </Link>
+            {profilePost.isOwn ? (
+              <button type="button" onClick={deleteProfilePost} disabled={deleting}
+                className="next-btn-ghost text-center px-4 py-2 rounded-[10px] text-[12.5px] font-bold" style={{ color: 'var(--down)' }}>
+                {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            ) : (
+              <button type="button" onClick={reportProfilePost} disabled={reportState !== 'idle'}
+                className="next-btn-ghost text-center px-4 py-2 rounded-[10px] text-[12.5px] font-bold" style={{ color: 'var(--text-faint)' }}>
+                {reportState === 'reported' ? 'Reported' : reportState === 'sending' ? 'Reporting…' : 'Report'}
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <ReactionBar feedEventId={item.id} initialCounts={item.reactionCounts} initialViewerReaction={item.viewerReaction} />
           <div className="flex items-center gap-3 text-[11.5px]" style={{ color: 'var(--text-faint)' }}>
@@ -311,7 +372,7 @@ export default function FeedCard({
             >
               Hide
             </button>
-            {artist && !isOwnPost && (
+            {artist && !isOwnPost && !profilePost?.isOwn && (
               <button
                 type="button"
                 className="hover:underline"
