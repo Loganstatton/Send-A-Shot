@@ -144,7 +144,7 @@ The app is iPhone-only (`TARGETED_DEVICE_FAMILY = 1`), so no iPad screenshots ar
 
 - [ ] Production deployed with the App Store changes, and the 14 scanned artists retired (holders paid back).
 - [ ] "Only artists who join NEXT" turned on (Admin → NEXT roster).
-- [ ] Sign-ups open (`SIGNUP_MODE` not `invite`) so reviewers and new players can join without an invite.
+- [x] Sign-ups open (`SIGNUP_MODE` not `invite`; set to `open` on 7 Dec 2026) so reviewers and new players can join without an invite.
 - [ ] At least a handful of real artists listed, so Discover isn't empty for the reviewer.
 - [ ] `SUPPORT_EMAIL` set on Render (optional: the Support page works without it).
 - [ ] APNs key added on Render (optional for v1: without it, there are just no pushes).
