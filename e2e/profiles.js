@@ -90,7 +90,7 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
     check('the follower is notified of the Artist\'s new post', (await fan.page.locator('#main-content').innerText()).includes('Nova Reyes posted on their Artist profile'));
     await fan.page.goto(`${BASE}/next/feed`, { waitUntil: 'networkidle' });
     const artistCard = fan.page.getByTestId('feed-card-profile_post').filter({ hasText: 'Night Bus' });
-    check('the Artist\'s post is on the Feed, marked as an Artist post', (await artistCard.count()) === 1 && (await artistCard.innerText()).includes('Artist posted'));
+    check('the Artist\'s post is on the Feed, marked as an Artist post', (await artistCard.count()) === 1 && /artist posted/i.test(await artistCard.innerText()));
     await ari.page.goto(`${BASE}/next/profile/${ari.id}`, { waitUntil: 'networkidle' });
     const commentId = sql(`SELECT id FROM profile_post_comments WHERE post_id = ${postId}`);
     ari.page.once('dialog', (d) => d.accept());
