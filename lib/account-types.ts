@@ -329,6 +329,14 @@ export async function adminSetAccountType(
   const before = (await db.prepare('SELECT account_type, account_status FROM users WHERE id = ?').get(userId)) as
     { account_type: string | null; account_status: string | null } | undefined;
   if (!before) return { ok: false, error: 'User not found.' };
+  // An approved Artist needs their NEXT stock, and that only comes from an Artist application (bio code checked,
+  // stock created on approval). Setting the label here would make an "artist" nobody can find or back.
+  if (type === 'artist' && status === 'approved' && !(before.account_type === 'artist' && before.account_status === 'approved')) {
+    const owns = await db.prepare('SELECT 1 FROM artists WHERE claimed_by_user_id = ? LIMIT 1').get(userId);
+    if (!owns) {
+      return { ok: false, error: 'This account has no NEXT stock yet, so there would be nothing to back. Set them to "Not chosen", let them sign up as an Artist, then approve their application in Applications with "Create their NEXT stock".' };
+    }
+  }
   await db.prepare('UPDATE users SET account_type = ?, account_status = ?, account_type_set_at = ? WHERE id = ?')
     .run(type, status, new Date().toISOString(), userId);
   const fmt = (t: string | null, s: string | null) => (t ? `${t}${s && s !== 'approved' ? ` (${s})` : ''}` : 'not chosen');

@@ -14,6 +14,8 @@ import { headers } from 'next/headers';
 import ArtistPromoKit from '@/components/next/ArtistPromoKit';
 import { appBaseUrl, artistShareUrl, FOUNDING_EDITION_SPOTS, foundingSpotsLeft, getArtistLinkStats, promoPosts } from '@/lib/artist-promo';
 import { ARTIST_EARNINGS_SHARE_PCT } from '@/lib/artist-signup';
+import { getArtistBackers } from '@/lib/artist-backers';
+import ArtistBackersList from '@/components/next/ArtistBackersList';
 
 export async function generateMetadata(props: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const params = await props.params;
@@ -64,6 +66,7 @@ export default async function MyArtistDashboardPage(props: { params: Promise<{ i
   const link = artistShareUrl(id, appBaseUrl(origin));
   const spotsLeft = foundingSpotsLeft(earlyBackerCount);
   const linkStats = await getArtistLinkStats(id, 30);
+  const backers = await getArtistBackers(id);
 
   return (
     <div className="flex flex-col gap-6">
@@ -87,6 +90,8 @@ export default async function MyArtistDashboardPage(props: { params: Promise<{ i
           {spotsLeft > 0 ? 'Your first 10 backers get a Founding Edition card with their backer number — your best reason for fans to come now.' : `All ${FOUNDING_EDITION_SPOTS} of your first backers have their Founding Edition cards.`}
         </span>
       </div>
+
+      <ArtistBackersList backers={backers.backers} total={backers.total} stillBacking={backers.stillBacking} />
 
       <ArtistPromoKit artistName={artist.name} link={link} qrUrl={`/api/next/artists/${id}/qr`} imageUrl={`/api/next/artists/${id}/promo-image`} posts={promoPosts(artist.name, link, spotsLeft)} />
 

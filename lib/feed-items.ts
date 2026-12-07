@@ -14,6 +14,7 @@ import { ALERT_PRICE_PCT_THRESHOLD, ALERT_SCORE_THRESHOLD, changePctForWindow, c
 import { getFoundingBelieverTier, foundingBelieverSerial } from './founding-believer';
 import { MIN_BACKERS_FOR_MOMENTUM, MIN_TAKES_FOR_MOMENTUM, MIN_WATCHERS_FOR_MOMENTUM, VOLUME_CHANGE_PCT_THRESHOLD } from './feed-signals';
 import { FeedEvent, FeedEventType, FeedUserPost, NextMarketRow, ReactionType, ScoreChange, User } from './types';
+import { getFollowedUserIds, getProfilePostsByIds, type FeedProfilePost } from './profile-social';
 
 const EMPTY_REACTION_COUNTS: Record<ReactionType, number> = { fire: 0, eyes: 0, early: 0 };
 
@@ -38,6 +39,7 @@ export type FeedItemDTO = {
     logMessage?: string;
     founding?: { tierKey: string; tierLabel: string; serial: string; discoveryRank: number };
     userPost?: { id: number; body: string; isOwn: boolean };
+    profilePost?: { id: number; body: string; linkUrl: string | null; isOwn: boolean; byArtist: boolean };
   };
   reactionCounts: Record<ReactionType, number>;
   viewerReaction: ReactionType | null;
@@ -61,6 +63,8 @@ export type FeedAssemblyContext = {
   reactionCountsByEventId: Map<number, Record<ReactionType, number>>;
   viewerReactionByEventId: Map<number, ReactionType>;
   userPostsByRefId: Map<number, FeedUserPost>;
+  profilePostsByRefId: Map<number, FeedProfilePost>;
+  followedUserIds: Set<number>; // profile follows, for profile posts
 };
 
 function clamp01(n: number): number {
@@ -88,6 +92,8 @@ const EVENT_TYPE_BASE_STRENGTH: Record<FeedEventType, number> = {
   // event — reactions (the engagement factor) are what should actually
   // carry a strong take upward, not this baseline.
   user_take: 0.4,
+  // Something an artist (or a player you follow) wrote themselves: a little ahead of a Take.
+  profile_post: 0.5,
 };
 
 // How far past the "worth posting at all" threshold an event's own numbers
@@ -183,6 +189,15 @@ async function buildExtra(event: FeedEvent, ctx: FeedAssemblyContext): Promise<F
     if (!post || post.deleted_at || post.hidden_at) return undefined;
     return { userPost: { id: post.id, body: post.body, isOwn: post.user_id === ctx.viewerUserId } };
   }
+  if (event.event_type === 'profile_post' && event.ref_id != null) {
+    const post = ctx.profilePostsByRefId.get(Number(event.ref_id));
+    if (!post || post.deleted_at || post.hidden_at) return undefined;
+    const author = ctx.usersById.get(post.author_id);
+    return { profilePost: {
+      id: post.id, body: post.body, linkUrl: post.link_url, isOwn: post.author_id === ctx.viewerUserId,
+      byArtist: author?.account_type === 'artist' && author?.account_status === 'approved',
+    } };
+  }
   return undefined;
 }
 
@@ -211,7 +226,8 @@ async function buildFeedItem(event: FeedEvent, ctx: FeedAssemblyContext): Promis
     reactionCounts,
     viewerReaction: ctx.viewerReactionByEventId.get(event.id) ?? null,
     factors: {
-      isFollowed: artist != null && ctx.followedArtistIds.has(artist.id),
+      isFollowed: (artist != null && ctx.followedArtistIds.has(artist.id))
+        || (event.event_type === 'profile_post' && event.actor_user_id != null && ctx.followedUserIds.has(Number(event.actor_user_id))),
       genreMatch: artist?.genre != null && ctx.favoriteGenres.has(artist.genre),
       baseStrength: EVENT_TYPE_BASE_STRENGTH[event.event_type],
       unusualness: unusualness(event.event_type, metadata),
@@ -233,7 +249,13 @@ async function buildFeedItem(event: FeedEvent, ctx: FeedAssemblyContext): Promis
 // reused), but nothing renders for it, for anyone.
 export async function buildFeedItems(events: FeedEvent[], ctx: FeedAssemblyContext): Promise<FeedItemDTO[]> {
   const visible = events
-    .filter((e) => e.artist_id == null || ctx.marketByArtistId.has(e.artist_id))
+    // A profile post stays even if the author's stock left NEXT: it just loses its artist row.
+    .filter((e) => e.event_type === 'profile_post' || e.artist_id == null || ctx.marketByArtistId.has(e.artist_id))
+    .filter((e) => {
+      if (e.event_type !== 'profile_post') return true;
+      const post = e.ref_id != null ? ctx.profilePostsByRefId.get(Number(e.ref_id)) : undefined;
+      return post != null && !post.deleted_at && !post.hidden_at;
+    })
     .filter((e) => {
       if (e.event_type !== 'user_take') return true;
       const post = e.ref_id != null ? ctx.userPostsByRefId.get(e.ref_id) : undefined;
@@ -264,6 +286,7 @@ export async function buildFeedAssemblyContext(userId: number, events: FeedEvent
   const actorIds = events.map((e) => e.actor_user_id).filter((id): id is number => id != null);
   const eventIds = events.map((e) => e.id);
   const userPostRefIds = events.filter((e) => e.event_type === 'user_take' && e.ref_id != null).map((e) => e.ref_id as number);
+  const profilePostRefIds = events.filter((e) => e.event_type === 'profile_post' && e.ref_id != null).map((e) => Number(e.ref_id));
   return {
     viewerUserId: userId,
     followedArtistIds,
@@ -274,5 +297,7 @@ export async function buildFeedAssemblyContext(userId: number, events: FeedEvent
     reactionCountsByEventId: await getFeedReactionCountsForEvents(eventIds),
     viewerReactionByEventId: await getUserFeedReactionsForEvents(userId, eventIds),
     userPostsByRefId: await getUserTakePostsByIds(userPostRefIds),
+    profilePostsByRefId: await getProfilePostsByIds(profilePostRefIds),
+    followedUserIds: await getFollowedUserIds(userId),
   };
 }

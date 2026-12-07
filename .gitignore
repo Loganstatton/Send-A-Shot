@@ -13,3 +13,4 @@ data/pre-restore-*.db
 data/pg/
 next-env.d.ts
 e2e/screenshots/
+__pycache__/

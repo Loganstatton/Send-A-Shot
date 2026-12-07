@@ -154,6 +154,12 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-tA', '-c', `SET search_path T
     check('…what her link brought in: 1 visit, 1 sign-up, 1 backer (a second buy isn\'t counted again)', /Visits\s*1\b/.test(ls) && /Signed up\s*1\b/.test(ls) && /Backed you\s*1\b/.test(ls), ls.replace(/\s+/g, ' '));
     check('…and Earnings: not active yet, $0.00', /Not active yet/.test(await dash.getByTestId('earnings').innerText()) && /\$0\.00/.test(await dash.getByTestId('earnings').innerText()));
     check('…and her spots left', /8 of 10 Founding Edition spots left/.test(await dash.getByTestId('founding-spots').innerText()));
+    const bk = dash.getByTestId('your-backers');
+    check('…and her backers in order: the first fan is #1, the link fan #2, both Founding Edition',
+      /2 people have backed you · 2 still backing/.test(await bk.getByTestId('backers-summary').innerText())
+      && /#1[\s\S]*Fan[\s\S]*Founding Edition/.test(await bk.getByTestId('backer-1').innerText())
+      && /#2[\s\S]*Link Fan[\s\S]*Founding Edition/.test(await bk.getByTestId('backer-2').innerText()),
+      (await bk.innerText()).replace(/\s+/g, ' ').slice(0, 300));
     const outsider = await (await browser.newContext({ storageState: await fanApi.storageState() })).newPage();
     const denied = await outsider.goto(`${BASE}/next/my-artist/${artistId}`);
     check('nobody else can open her dashboard', denied.status() >= 400 || !(await outsider.content()).includes('data-testid="promo-kit"'));

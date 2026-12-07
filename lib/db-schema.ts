@@ -1195,4 +1195,20 @@ CREATE TABLE IF NOT EXISTS push_tokens (
 CREATE INDEX IF NOT EXISTS idx_push_tokens_user ON push_tokens (user_id);
 `,
   },
+  {
+    // Profile posts go on the Feed (lib/profile-social.ts createPost). This brings the last two weeks' posts along,
+    // oldest first so the Feed keeps their order; dedupe_key makes it safe to run on any database.
+    id: '027_profile_posts_on_feed',
+    sql: `
+INSERT INTO feed_events (event_type, actor_user_id, artist_id, ref_type, ref_id, visibility, dedupe_key, created_at)
+SELECT 'profile_post', p.author_id,
+  (SELECT a.id FROM artists a WHERE a.claimed_by_user_id = p.author_id AND a.next_listed AND a.next_retired_at IS NULL ORDER BY a.id LIMIT 1),
+  'profile_post', p.id, 'public', 'profile_post:' || p.id, p.created_at
+FROM profile_posts p JOIN users u ON u.id = p.author_id
+WHERE p.deleted_at IS NULL AND p.hidden_at IS NULL
+  AND p.created_at >= to_char((now() AT TIME ZONE 'UTC') - interval '14 days', 'YYYY-MM-DD"T"HH24:MI:SS')
+ORDER BY p.id
+ON CONFLICT DO NOTHING;
+`,
+  },
 ];

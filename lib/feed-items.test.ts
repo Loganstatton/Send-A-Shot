@@ -119,7 +119,7 @@ describe('buildFeedItems', () => {
     // A context that never resolved this artist (simulating a stale/missing row).
     const emptyCtx = {
       viewerUserId: user.id, followedArtistIds: new Set<number>(), favoriteGenres: new Set<string>(), marketByArtistId: new Map(), scoreChanges: {},
-      usersById: new Map(), reactionCountsByEventId: new Map(), viewerReactionByEventId: new Map(), userPostsByRefId: new Map(),
+      usersById: new Map(), reactionCountsByEventId: new Map(), viewerReactionByEventId: new Map(), userPostsByRefId: new Map(), profilePostsByRefId: new Map(), followedUserIds: new Set<number>(),
     };
     expect(await buildFeedItems([event], emptyCtx)).toHaveLength(0);
   });

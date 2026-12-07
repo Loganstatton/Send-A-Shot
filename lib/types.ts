@@ -1046,7 +1046,10 @@ export type FeedEventType =
   // this needed a real content table instead of a pointer, unlike
   // artist_update (points at contact_log) or founding_believer_share
   // (points at next_founding_believers).
-  | 'user_take';
+  | 'user_take'
+  // A post from someone's own profile (lib/profile-social.ts). Seen by everyone when the author is an approved Artist,
+  // otherwise only by the author's followers (lib/db.ts getFeedEvents). The post itself stays in profile_posts.
+  | 'profile_post';
 
 // Room to grow (e.g. a future 'followers_only' visibility for a Following-
 // only post) — a single real value today rather than a boolean, so adding

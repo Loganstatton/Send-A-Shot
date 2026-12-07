@@ -88,6 +88,9 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
     check('the Artist is notified of the new follower and the comment', notes.includes('Tess Trader started following you') && notes.includes('Tess Trader commented on your post'));
     await fan.page.goto(`${BASE}/next/notifications`, { waitUntil: 'networkidle' });
     check('the follower is notified of the Artist\'s new post', (await fan.page.locator('#main-content').innerText()).includes('Nova Reyes posted on their Artist profile'));
+    await fan.page.goto(`${BASE}/next/feed`, { waitUntil: 'networkidle' });
+    const artistCard = fan.page.getByTestId('feed-card-profile_post').filter({ hasText: 'Night Bus' });
+    check('the Artist\'s post is on the Feed, marked as an Artist post', (await artistCard.count()) === 1 && /artist posted/i.test(await artistCard.innerText()));
     await ari.page.goto(`${BASE}/next/profile/${ari.id}`, { waitUntil: 'networkidle' });
     const commentId = sql(`SELECT id FROM profile_post_comments WHERE post_id = ${postId}`);
     ari.page.once('dialog', (d) => d.accept());
@@ -104,6 +107,17 @@ const sql = (q) => execFileSync('psql', [DEV_DB, '-qAt', '-c', `SET search_path=
     check('nobody can follow themselves', r.status() >= 400);
     r = await ari.api.post(`${BASE}/api/next/profile-follow/${fan.id}`, { data: { follow: true } });
     check('…but anyone can follow a Trader', r.ok() && (await r.json()).followers === 1);
+    await ari.page.goto(`${BASE}/next/feed`, { waitUntil: 'networkidle' });
+    check('a Trader\'s post reaches the Feed of people who follow them', (await ari.page.getByTestId('feed-card-profile_post').filter({ hasText: 'Called Nova early' }).count()) === 1);
+    const outsider = await player('Out Sider', 'outsider@example.com');
+    await outsider.api.post(`${BASE}/api/next/account-type`, { data: { type: 'trader' } });
+    await outsider.api.post(`${BASE}/api/next/onboarding/complete`);
+    await outsider.page.goto(`${BASE}/next/feed`, { waitUntil: 'networkidle' });
+    const outsiderPosts = outsider.page.getByTestId('feed-card-profile_post');
+    check('…but not of people who don\'t, while the Artist\'s post reaches everyone',
+      (await outsiderPosts.filter({ hasText: 'Called Nova early' }).count()) === 0 && (await outsiderPosts.filter({ hasText: 'Night Bus' }).count()) === 1);
+    r = await founder.patch(`/api/admin/users/${fan.id}/account-type`, { data: { type: 'artist', status: 'approved' } });
+    check('an admin can\'t make an approved Artist with no NEXT stock from the Users page', r.status() === 400 && /no NEXT stock/.test((await r.json()).error || ''));
 
     // Reports: three people hide it, an admin restores it
     for (const n of [1, 2, 3]) {

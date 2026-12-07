@@ -1,0 +1,130 @@
+# Opens the real NEXT iPhone app in an iPhone simulator and uses it like a person would: sign in, allow notifications,
+# open an artist, share, buy and see the Founding card reveal, open the profile, then go offline. Screenshots of every
+# step are uploaded as the "simulator-run" artifact. Nothing touches production: the app is pointed at a private demo
+# copy of NEXT running on this Mac (scripts/demo-server.mjs, made-up artists and players). No Apple account needed.
+name: iOS simulator test
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ['mobile/sim-test/**', '.github/workflows/ios-simulator.yml', 'scripts/demo-server.mjs', 'scripts/demo-seed.mjs']
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - name: Use the newest Xcode on the runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$XC" ] && sudo xcode-select -s "$XC"
+          xcodebuild -version
+
+      # ---- the demo copy of NEXT ----
+      - name: Postgres
+        run: |
+          brew install postgresql@16 >/dev/null
+          echo "$(brew --prefix postgresql@16)/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      # The demo seeding uses Playwright's HTTP client (no browser); it isn't a project dependency.
+      - run: npm install --no-save playwright@1.63.0
+      - run: npm run build
+      - run: npm run db:dev
+      - name: Start the demo server
+        env:
+          PORT: '3000'
+          DEMO_INFO: ${{ runner.temp }}/demo-info.json
+        run: |
+          nohup node scripts/demo-server.mjs > "$RUNNER_TEMP/demo-server.log" 2>&1 &
+          for i in $(seq 1 180); do [ -s "$DEMO_INFO" ] && break; sleep 2; done
+          [ -s "$DEMO_INFO" ] || { tail -50 "$RUNNER_TEMP/demo-server.log"; exit 1; }
+          cat "$DEMO_INFO"
+
+      # NEXT's session cookie is Secure, so the app must reach the demo over HTTPS: a certificate made for this run,
+      # trusted only inside this run's simulator.
+      - name: HTTPS for the demo
+        run: |
+          D="$RUNNER_TEMP/tls"; mkdir -p "$D"; cd "$D"
+          OSSL="$(brew --prefix openssl@3 2>/dev/null)/bin/openssl"; [ -x "$OSSL" ] || OSSL=openssl
+          "$OSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -keyout ca.key -out ca.pem -days 2 -subj "/CN=NEXT simulator test CA" \
+            -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+          "$OSSL" req -newkey rsa:2048 -nodes -sha256 -keyout key.pem -out req.csr -subj "/CN=localhost"
+          printf "subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\n" > ext.cnf
+          "$OSSL" x509 -req -sha256 -in req.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out cert.pem -days 2 -extfile ext.cnf
+          nohup node "$GITHUB_WORKSPACE/mobile/sim-test/https-proxy.mjs" 3443 3000 cert.pem key.pem > "$RUNNER_TEMP/https-proxy.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf --cacert ca.pem https://localhost:3443/api/health >/dev/null && break; sleep 1; done
+          curl -sf --cacert ca.pem https://localhost:3443/api/health
+
+      # ---- the app, pointed at the demo copy (this test build only) ----
+      - name: Build the app for the simulator
+        working-directory: mobile
+        run: |
+          npm ci
+          jq '.server.url = "https://localhost:3443/next" | .server.allowNavigation = ["localhost"] | .ios.webContentsDebuggingEnabled = true' capacitor.config.json > c.json && mv c.json capacitor.config.json
+          npx cap sync ios
+          PL=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PL" || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PL" || true
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build | tail -20
+
+      - name: Boot an iPhone simulator and install the app
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          c = [(k, x) for k, v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')]
+          c.sort(key=lambda t: (t[0], 'Pro' in t[1]['name'], 'Max' in t[1]['name']))
+          print(c[-1][1]['udid']); print(c[-1][1]['name'] + ' / ' + c[-1][0], file=sys.stderr)")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl keychain "$UDID" add-root-cert "$RUNNER_TEMP/tls/ca.pem"
+          xcrun simctl install "$UDID" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          # Let a brand-new simulator finish settling (SpringBoard, first-run services) before the app's first launch.
+          sleep 45
+
+      # Appium drives the app: the web view through its Web Inspector connection (Debug builds are inspectable),
+      # and iOS's own prompts and share sheet through XCUITest.
+      - name: Appium
+        run: |
+          npm install -g appium@3 >/dev/null
+          appium driver install xcuitest
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q Appium-Python-Client
+          nohup appium --address 127.0.0.1 --port 4723 > "$RUNNER_TEMP/appium.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4723/status >/dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:4723/status
+
+      - name: Use the app
+        env:
+          OUT: ${{ runner.temp }}/simulator-run
+          DEMO_INFO: ${{ runner.temp }}/demo-info.json
+          DATABASE_URL: postgresql://postgres@127.0.0.1:54329/sas_dev
+        run: |
+          export SCHEMA=$(jq -r .schema "$DEMO_INFO")
+          "$RUNNER_TEMP/py/bin/python" mobile/sim-test/drive_appium.py || { echo "--- appium log (tail) ---"; tail -60 "$RUNNER_TEMP/appium.log"; exit 1; }
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-run
+          path: |
+            ${{ runner.temp }}/simulator-run
+            ${{ runner.temp }}/demo-server.log
+            ${{ runner.temp }}/appium.log
+          retention-days: 14

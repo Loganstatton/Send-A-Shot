@@ -88,6 +88,8 @@ describe('Account types — who can trade', () => {
     const u = await newPlayer('Converted');
     await chooseTrader(u.id);
     expect((await executeTrade(u.id, artist.id, 'buy', 20_000)).ok).toBe(true);
+    const own = await makeArtist('ConvertedOwn');
+    await db.prepare('UPDATE artists SET claimed_by_user_id = ? WHERE id = ?').run(u.id, own.id);   // their NEXT stock
     expect((await adminSetAccountType(u.id, 'artist', 'approved', admin)).ok).toBe(true);
     expect((await executeTrade(u.id, artist.id, 'buy', 1_000)).ok).toBe(false);
     expect((await executeTrade(u.id, artist.id, 'sell', 999_999_999)).ok).toBe(true);
@@ -142,6 +144,19 @@ describe('Account types — locked once chosen', () => {
     const after = (await getUserById(u.id))!;
     expect(after.account_type).toBe('trader');
     expect(canTrade(after)).toBe(true);
+  });
+
+  it('an admin can’t make an approved Artist out of an account with no NEXT stock (that comes from an Artist application)', async () => {
+    const u = await newPlayer('NoStock');
+    await chooseTrader(u.id);
+    const r = await adminSetAccountType(u.id, 'artist', 'approved', admin);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/no NEXT stock/);
+    expect((await getUserById(u.id))!.account_type).toBe('trader');
+    // Pending or rejected is still fine (fixing an application's state), and so is "not chosen" to let them apply.
+    expect((await adminSetAccountType(u.id, 'artist', 'pending', admin)).ok).toBe(true);
+    expect((await adminSetAccountType(u.id, null, null, admin)).ok).toBe(true);
+    expect((await getUserById(u.id))!.account_type).toBeNull();
   });
 
   it('an admin change is logged with before and after', async () => {
