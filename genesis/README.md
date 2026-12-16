@@ -136,6 +136,20 @@ No `pip install` is needed. Genesis uses only the Python standard library.
 
 To watch on your **phone**, double-click **`Genesis-Phone.bat`** and open the full link it prints (with `?key=...`) on a phone on the same Wi-Fi. If Windows asks, allow Python through the firewall on *Private* networks only. The key is random on every launch. On the phone you can tap an agent to open its mind, pinch to zoom, drag to pan, and use ⇕ to enlarge the panel. You can also "Add to Home Screen".
 
+### Remote access (checking on them away from home)
+
+Genesis keeps running on your PC while you're out; your phone just needs a private route to it.
+Use **Tailscale** (free for personal use): it links your own devices into a private network without opening
+any port on your router, so nobody else on the internet can reach the observatory.
+
+1. Install Tailscale on the PC (https://tailscale.com/download/windows) and on your phone (App Store / Play Store),
+   and sign in to both with the same account.
+2. Start `Genesis-Phone.bat`. It prints an extra line: `Away from home (Tailscale on): http://100.x.y.z:8765/?key=...`
+3. Open that link on your phone, from anywhere, with Tailscale switched on in the phone app.
+4. Keep the PC awake: Settings → System → Power → "When plugged in, put my device to sleep after: Never".
+
+Do **not** port-forward Genesis on your router: it is a plain HTTP server meant for private networks.
+
 ### Command line
 
 ```

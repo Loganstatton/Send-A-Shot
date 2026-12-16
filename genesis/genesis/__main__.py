@@ -151,6 +151,32 @@ def warmup(client):
         return False
 
 
+def tailscale_ip():
+    """Tailscale gives each device a 100.64.0.0/10 address reachable only by your own devices."""
+    import ipaddress
+    cgnat = ipaddress.ip_network("100.64.0.0/10")
+    exe = shutil.which("tailscale")
+    if not exe and platform.system() == "Windows":
+        p = os.path.join(os.environ.get("ProgramFiles", ""), "Tailscale", "tailscale.exe")
+        exe = p if os.path.exists(p) else None
+    if exe:
+        try:
+            out = subprocess.run([exe, "ip", "-4"], capture_output=True, text=True, timeout=5).stdout.split()
+            for ip in out:
+                if ipaddress.ip_address(ip) in cgnat:
+                    return ip
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ipaddress.ip_address(ip) in cgnat:
+                return ip
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def lan_ip():
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -240,6 +266,11 @@ def main(argv=None):
     if args.lan:
         ip = lan_ip()
         print(f"On your phone (same Wi-Fi): http://{ip or '<this-pc-ip>'}:{port}/?key={token}")
+        ts = tailscale_ip()
+        if ts:
+            print(f"Away from home (Tailscale on):   http://{ts}:{port}/?key={token}")
+        else:
+            print("Away from home: install Tailscale on this PC and your phone (see README, 'Remote access').")
         print("Windows may ask to allow Python through the firewall: allow it on Private networks only.")
     print("The simulation starts paused. Press Ctrl+C here to save and quit.\n")
     if not args.no_browser:
