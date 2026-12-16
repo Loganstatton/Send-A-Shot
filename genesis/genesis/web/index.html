@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Genesis — Observation Laboratory</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand">GENESIS<span id="expName"></span></div>
+  <div id="clock" class="clock">—</div>
+  <div class="controls">
+    <span id="llmDot" class="dot" title="language model status"></span>
+    <button id="playBtn" class="btn primary" aria-label="play or pause">▶</button>
+    <select id="speedSel" aria-label="speed">
+      <option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option>
+      <option value="4">4×</option><option value="8">8×</option><option value="16">16×</option>
+      <option value="32">32×</option><option value="64">64×</option>
+    </select>
+  </div>
+</header>
+<div id="banner" class="banner hidden"></div>
+<main id="layout">
+  <section id="viewWrap">
+    <canvas id="view"></canvas>
+    <div class="overlay tl">
+      <button class="chip" data-follow="A">Follow A</button>
+      <button class="chip" data-follow="B">Follow B</button>
+      <button class="chip" data-follow="">Free</button>
+    </div>
+    <div class="overlay tr">
+      <button class="chip" id="zoomIn" aria-label="zoom in">＋</button>
+      <button class="chip" id="zoomOut" aria-label="zoom out">－</button>
+      <button class="chip" id="labelsBtn" title="show true identities (observer only)">Labels</button>
+    </div>
+    <div id="thoughtA" class="bubble hidden"></div>
+    <div id="thoughtB" class="bubble hidden"></div>
+    <button id="panelToggle" class="chip panel-toggle" aria-label="expand panel">⇕</button>
+  </section>
+  <section id="panel">
+    <nav id="tabs">
+      <button data-tab="subjects" class="on">Subjects</button>
+      <button data-tab="mind">Mind</button>
+      <button data-tab="voice">Voice</button>
+      <button data-tab="dialogue">Dialogue</button>
+      <button data-tab="knowledge">Knowledge</button>
+      <button data-tab="memory">Memory</button>
+      <button data-tab="history">History</button>
+      <button data-tab="lab">Lab</button>
+    </nav>
+    <div id="tabBody">
+      <div class="tab on" id="tab-subjects"><div id="subjects" class="cards"></div></div>
+      <div class="tab" id="tab-mind">
+        <div class="seg" data-sel="mind"><button data-a="A" class="on">Subject A</button><button data-a="B">Subject B</button></div>
+        <div id="mind"></div>
+      </div>
+      <div class="tab" id="tab-voice">
+        <p class="hint">Your words arrive in their minds as an unexplained inner voice. They do not know who or what you are, and may believe, doubt, fear or ignore you.</p>
+        <div class="seg" id="voiceTarget"><button data-t="A">A</button><button data-t="both" class="on">Both</button><button data-t="B">B</button></div>
+        <form id="voiceForm" class="voice-form">
+          <textarea id="voiceText" rows="2" maxlength="1000" placeholder="Speak into their minds…"></textarea>
+          <button class="btn primary" type="submit">Send</button>
+        </form>
+        <div id="voiceLog" class="log"></div>
+      </div>
+      <div class="tab" id="tab-dialogue">
+        <div class="seg" id="dlgFilter"><button data-f="speech" class="on">Speech</button><button data-f="thought">Thoughts</button><button data-f="all">All</button></div>
+        <div id="dialogue" class="log"></div>
+      </div>
+      <div class="tab" id="tab-knowledge">
+        <div class="seg" data-sel="knowledge"><button data-a="A" class="on">Subject A</button><button data-a="B">Subject B</button></div>
+        <div id="knowledge"></div>
+      </div>
+      <div class="tab" id="tab-memory">
+        <div class="seg" data-sel="memory"><button data-a="A" class="on">Subject A</button><button data-a="B">Subject B</button></div>
+        <div class="row"><input id="memQ" type="search" placeholder="Search memories"><label class="tog"><input type="checkbox" id="memLT"> long-term</label></div>
+        <div id="memory" class="log"></div>
+      </div>
+      <div class="tab" id="tab-history"><div id="history" class="log"></div></div>
+      <div class="tab" id="tab-lab"><div id="lab"></div></div>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
