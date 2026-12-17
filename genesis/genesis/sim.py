@@ -212,8 +212,7 @@ class Simulation:
                 b.inbox.insert(0, msg)
                 self.error = str(e); self._log("error", w.minute, f"The mind could not think: {e}"); self.speed = 0.0
                 raise
-            if reply:
-                self._log("being_speaks", w.minute, reply["text"], mode=reply["mode"] + (" (in a dream)" if dream else ""))
+            # the reply itself is logged once, by the mind, as voice_reply
             if dream:  # blacked out: the words reached it as a dream, and are remembered on waking
                 b.interrupts.append(f"You remember a dream from the darkness: words came to you, \u00ab{msg['text']}\u00bb.")
                 b.plan = []
