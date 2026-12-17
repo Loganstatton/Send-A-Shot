@@ -365,7 +365,9 @@ R.inhabitant = () => {
   const list = a => (a || []).map(x => typeof x === "string" ? x : `${x.what}${x.where ? " — " + x.where : ""}`);
   return `<div class="row" style="margin-top:2px">${stateChip(b)}<span class="tag">Age ${esc(b.age)}</span>${b.voice_heard ? `<span class="tag">Has heard your voice ${b.voice_heard} times</span>` : ""}</div>
     <h3>Through his eyes <span class="muted" style="text-transform:none;letter-spacing:0">(looking ${esc(b.facing || "north")}${b.sees ? "" : " · his mind is not receiving pictures"})</span></h3>
-    <img class="eyes" alt="What he sees" src="/api/view?m=${S.clock.minute}">
+    ${b.unconscious || b.asleep
+      ? `<div class="eyes closed"><div>${ic("eye-off")}<b>His eyes are closed</b><span>${b.unconscious ? "He has blacked out" : "He is asleep"}, so he sees nothing. He'll see again when he wakes.</span></div></div>`
+      : `<img class="eyes" alt="What he sees" src="/api/view?m=${S.clock.minute}">`}
     <h3>Body</h3>
     ${V.map(x => `<div class="bigmeter"><div class="top"><span>${ic(x.icon)} ${x.lab}</span><span class="c-${x.w[1]}">${x.w[0]} <span class="muted small">${x.v.toFixed(2)}</span></span></div>${meter(x.v, x.w[1])}</div>`).join("")}
     ${body.pain > 0.02 ? `<div class="bigmeter"><div class="top"><span>Pain</span><span class="c-warn">${Math.round(body.pain * 100)}%</span></div>${meter(body.pain, "warn")}</div>` : ""}
