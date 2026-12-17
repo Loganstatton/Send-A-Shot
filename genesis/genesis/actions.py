@@ -744,6 +744,8 @@ def act_put(world, being, a):
         if o.get("material") == "clay" and not o.get("vessel"):
             world.remove(o["id"]); return _r(True, 2, "It softens and washes away into the water.")
         return _r(True, 2, ("The flame hisses out. " if doused else "") + "It " + ("floats." if world.prop(o, "density") < 1 else "sinks to the bottom."))
+    if any(w in into.lower() for w in ("ground", "floor", "here", "down", "feet", "earth")) and not re.match(r"\s*o?\d", into):
+        return act_drop(world, being, {"item": a.get("item")})
     tgt = resolve(world, being, into)
     if not tgt:
         return _r(False, 1, "You cannot reach where you want to put it.")

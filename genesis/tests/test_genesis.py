@@ -361,6 +361,11 @@ class WorldPhysics(unittest.TestCase):
         self.assertTrue(seen and seen[0] and seen[0][0][:4] == b"\x89PNG")
         st.close()
 
+    def test_putting_something_on_the_ground_sets_it_down(self):
+        g = self._hold("dry_grass")
+        r = A.execute(self.w, self.b, {"action": "put", "args": {"item": f"o{g['id']}", "into": "ground"}})
+        self.assertTrue(r["ok"]); self.assertIsNone(g["held_by"])
+
     def test_sticks_in_burning_grass_usually_catch(self):
         caught = 0
         for seed in range(20):
