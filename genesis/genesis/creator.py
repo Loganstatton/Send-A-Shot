@@ -12,13 +12,14 @@ while it is awake, it perceives the change as it would any sudden change.
 from __future__ import annotations
 
 from .perception import DIR_VEC, view_radius
-from .world import (APPEARANCE, BEACH, FOREST, GRASS, LAKE, MATERIALS, MIN_PER_DAY, MIN_PER_YEAR, MOUNTAIN, OCEAN, ROCK, TILE_M)
+from .world import (APPEARANCE, BEACH, CAVE, FOREST, GRASS, LAKE, MATERIALS, MIN_PER_DAY, MIN_PER_YEAR, MOUNTAIN, OCEAN, ROCK, TILE_M)
 
 OPS = {
     "set_weather": "args {kind: clear|cloudy|rain|storm|snow|fog, hours}",
     "set_sky_color": "args {color: a colour word, or null for normal}",
     "place_object": "args {kind: one of " + ", ".join(sorted(k for k in APPEARANCE if k not in ('composite', 'carving'))) + "; direction; distance_m; count}",
     "terrain": "args {feature: mountain|hill|island|lake|forest|meadow, direction, distance_m, size_m}",
+    "cave": "args {direction, distance_m} makes a rock outcrop with a cave mouth (full shelter from rain and cold) at that spot; distance 0 puts it right where he stands",
     "start_fire": "args {direction, distance_m}",
     "eclipse": "args {in_hours}",
     "stop_sun": "args {}", "resume_sun": "args {}",
@@ -112,6 +113,19 @@ def execute(sim, commands: list[dict]) -> list[str]:
                             if feat in ("mountain", "lake") and o["kind"] not in ("structure",): w.remove(o["id"])
                 results.append(f"terrain: {feat} of {changed} tiles around ({tx},{ty}){note}")
                 if changed and visible(tx, ty): seen_changes.append(f"The land itself has changed: where it was not before, there is now {feat if feat != 'island' else 'new land rising from the water'}.")
+            elif op == "cave":
+                tx, ty, note = _target(w, b, a)
+                if w.terrain[ty][tx] in (OCEAN, LAKE) or w.tile(tx, ty) in ("r",):
+                    results.append(f"refused: ({tx},{ty}) is water; a cave needs dry ground{note}"); continue
+                w.terrain[ty][tx] = CAVE
+                w.elev[ty][tx] = max(w.elev[ty][tx], 0.3)
+                for o in w.at(tx, ty):
+                    if o.get("plant"): w.remove(o["id"])
+                results.append(f"cave made at ({tx},{ty}){note}")
+                if visible(tx, ty):
+                    here = (tx, ty) == (b.x, b.y)
+                    seen_changes.append("Rock has risen around you: you are now inside a cave, out of the wind and rain." if here
+                                        else "Where there was none before, a rock outcrop now stands with a dark cave mouth in it.")
             elif op == "start_fire":
                 tx, ty, note = _target(w, b, a)
                 o = next((o for o in w.at(tx, ty) if w.prop(o, "flammability") > 0.2), None) or w.add("log", tx, ty)

@@ -454,7 +454,7 @@ const WORLD_IDEAS = [
   ["Weather", "cloud-rain", ["Make it rain for 6 hours", "Clear skies for a whole day", "A snowstorm for 3 hours", "Thick fog until morning", "A thunderstorm for 2 hours"]],
   ["Sky", "sun", ["Turn the sky red", "An eclipse in 2 hours", "Give the world a second moon", "Stop the sun", "Let the sun move again"]],
   ["Place things", "package", ["Put 5 roots 20 m north of him", "Leave some branches and dry grass near him", "Put a deer 40 m east of him", "Put flint 10 m south of him", "A mysterious monolith 50 m west"]],
-  ["Land", "mountain", ["Raise a hill 60 m north of him", "Make a small lake 50 m east", "Grow a forest 80 m south", "A meadow 40 m west"]],
+  ["Land", "mountain", ["Make a cave 10 m from him", "Raise a hill 60 m north of him", "Make a small lake 50 m east", "Grow a forest 80 m south", "A meadow 40 m west"]],
   ["Fire", "flame", ["Start a fire 10 m from him"]],
   ["Gravity", "orbit", ["Turn gravity off for 10 seconds", "Make gravity half as strong for a minute"]],
   ["Restore", "undo-2", ["Restore the last shelter he built that was destroyed"]],

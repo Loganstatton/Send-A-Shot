@@ -193,6 +193,14 @@ class WorldPhysics(unittest.TestCase):
         r = A.execute(self.w, self.b, {"action": "examine", "args": {"target": f"o{p['id']}"}})
         self.assertIn("nothing to pick or dig", r["text"])
 
+    def test_creator_can_make_a_cave(self):
+        from genesis import creator
+        class Sim: pass
+        sim = Sim(); sim.world, sim.being = self.w, self.b
+        res, _ = creator.execute(sim, [{"op": "cave", "args": {"direction": "east", "distance_m": 10}}])
+        self.assertIn("cave made", res[0])
+        self.assertEqual(self.w.shelter_at(self.b.x + 1, self.b.y), 1.0)
+
     def test_wet_wood_does_not_ignite(self):
         stick = self._hold("stick", wet=1.0)
         log = self.w.add("log", self.b.x, self.b.y, wet=1.0)
