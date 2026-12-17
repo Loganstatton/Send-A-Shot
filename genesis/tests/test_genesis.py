@@ -288,6 +288,16 @@ class WorldPhysics(unittest.TestCase):
         r = A.execute(w, b, {"action": "move", "args": {"direction": "north", "steps": 1}})
         self.assertIn("out of the cave", r["text"])
 
+    def test_creator_here_means_his_own_spot_and_fire_lasts(self):
+        from genesis import creator
+        class Sim: pass
+        sim = Sim(); sim.world, sim.being = self.w, self.b
+        for d in ("here", "right where he is", "", None):
+            self.assertEqual(creator._target(self.w, self.b, {"direction": d, "distance_m": 0})[:2], (self.b.x, self.b.y))
+        res, _ = creator.execute(sim, [{"op": "start_fire", "args": {"direction": "here"}}])
+        log = next(o for o in self.w.at(self.b.x, self.b.y) if o.get("burning"))
+        self.assertGreater(log["fuel"], 10)
+
     def test_sticks_in_burning_grass_usually_catch(self):
         caught = 0
         for seed in range(20):
@@ -436,6 +446,18 @@ class SimulationTests(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_an_event_breaks_off_resting(self):
+        st = S.Store(self.d, "intr"); sim = Simulation(st, TestDoubleLLM(), seed=4)
+        w, b = sim.world, sim.being
+        sim.advance(5, "high")
+        b.busy_until = w.minute + 300; b.current = "rest"
+        b.interrupts.append("Flames leap up.")
+        t0 = w.minute
+        sim.advance(30, "high")
+        self.assertFalse(b.interrupts)
+        self.assertLess(b.busy_until, t0 + 300)
+        st.close()
 
     def test_historical_idle_does_not_ask_for_sleep_that_cannot_come(self):
         st = S.Store(self.d, "idle"); sim = Simulation(st, TestDoubleLLM(), seed=4)

@@ -113,6 +113,8 @@ class Simulation:
                 b, w = self.being, self.world
                 if self._handle_body_and_inbox(fid):
                     continue
+                if b.interrupts and b.busy_until > w.minute and not b.body.unconscious(w.minute):
+                    b.busy_until = w.minute  # something happened: break off resting, waiting or sleeping and take notice
                 if b.busy_until <= w.minute and not b.body.unconscious(w.minute):
                     if b.body.asleep:
                         b.body.asleep = False

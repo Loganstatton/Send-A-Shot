@@ -37,6 +37,7 @@ SCHEMA = {"type": "object", "properties": {"commands": {"type": "array", "items"
 SYSTEM = ("You translate an administrator's request about a simulated world into commands. Use only these operations:\n" +
           "\n".join(f"- {k}: {v}" for k, v in OPS.items()) +
           "\nDirections are compass words (north, north-east, ...), relative to the inhabitant; distance_m is in metres. "
+          "For 'here', 'right where he is', 'on him' or 'next to him' use direction 'here' and distance_m 0. "
           "A 'mysterious structure' is a monolith. Several commands are allowed, but include only what the request asks for. Never invent effects that no operation can produce; "
           "use 'unsupported' with a reason for anything you cannot express. Answer with JSON only.")
 
@@ -47,8 +48,11 @@ def translate(llm, request: str) -> list[dict]:
 
 
 def _target(world, being, args):
-    d = DIR_VEC.get(str(args.get("direction", "")).lower().replace(" ", "-"), (0, -1) if args.get("direction") else (0, 0))
-    dist_m = float(args.get("distance_m", 20) or 0)
+    dname = str(args.get("direction") or "").strip().lower().replace(" ", "-")
+    d = DIR_VEC.get(dname)
+    if d is None:  # "here", "right where he is", "" or anything unknown means his own spot, never a guess
+        d = (0, 0)
+    dist_m = float(args.get("distance_m", 20 if d != (0, 0) else 0) or 0)
     steps = max(0 if d == (0, 0) else 1, round(dist_m / TILE_M))
     tx, ty = being.x + d[0] * steps, being.y + d[1] * steps
     note = ""
@@ -129,8 +133,9 @@ def execute(sim, commands: list[dict]) -> list[str]:
                                         else "Where there was none before, a rock outcrop now stands with a shallow cave in it, just deep enough to shelter in.")
             elif op == "start_fire":
                 tx, ty, note = _target(w, b, a)
-                o = next((o for o in w.at(tx, ty) if w.prop(o, "flammability") > 0.2), None) or w.add("log", tx, ty)
-                w.ignite(o, 0.7); results.append(f"fire started at ({tx},{ty}){note}")
+                o = w.add("log", tx, ty, wet=0.0)  # a proper log fire that lasts hours, not a flash of his tinder
+                w.ignite(o, 0.7, text="Flames leap up from a log that was not there before." if (tx, ty) == (b.x, b.y) or visible(tx, ty) else "Flames leap up.")
+                results.append(f"fire started at ({tx},{ty}){note}; a log fire that burns for about {o['fuel'] * 10 / 60:.0f} hours")
             elif op == "eclipse":
                 hrs = max(0.1, float(a.get("in_hours", 24)))
                 t = w.minute + int(hrs * 60)
