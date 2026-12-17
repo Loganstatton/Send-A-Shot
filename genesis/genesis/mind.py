@@ -202,10 +202,14 @@ class Mind:
         bel = [x for x in mem.beliefs(0.15)][:10]
         if bel:
             lines.append("WHAT YOU SUSPECT ABOUT BIG QUESTIONS: " + "; ".join(f"{x['question']}: {x['hypothesis']} ({int(x['credence'] * 100)}%)" for x in bel))
-        if b.voice_heard:
+        if b.voice_heard and b.last_voice_t is not None and now - b.last_voice_t <= 6 * 60:
+            # the voice spoke recently: the exchange is fresh in mind
             vs = [c for c in mem.conversation(12)]
-            lines.append(f"\nTHE VOICE: you have perceived it {b.voice_heard} times; last {_ago(now - b.last_voice_t)}. Exchanges: " +
-                         " | ".join(f"{'voice' if c['who'] == 'creator' else 'you'}: {c['text'][:160]}" for c in vs[-8:]))
+            lines.append(f"\nTHE VOICE: you have perceived it {b.voice_heard} times; last {_ago(now - b.last_voice_t)}. Recent exchange: " +
+                         " | ".join(f"{'voice' if c['who'] == 'creator' else 'you'}: {c['text'][:160]}" for c in vs[-4:]))
+        elif b.voice_heard:
+            # otherwise it is a background memory, recalled in detail only when relevant
+            lines.append(f"\nAn unseen voice has spoken to you {b.voice_heard} times, most recently {_ago(now - b.last_voice_t)}.")
         if b.skills:
             lines.append("Practised skills: " + ", ".join(f"{k} {'(skilled)' if v > 0.6 else '(some practice)' if v > 0.25 else '(novice)'}" for k, v in sorted(b.skills.items(), key=lambda kv: -kv[1])[:8]))
         if include_actions:
@@ -213,6 +217,11 @@ class Mind:
         return "\n".join(lines)
 
     # ------------------------------------------------------------ decisions
+    def _may_address(self, t):
+        b = self.b
+        last_addr = getattr(b, "last_address_t", -10**9)
+        return (b.last_voice_t or -1) > last_addr or t - last_addr >= 12 * 60
+
     def decide(self, world, fidelity="high"):
         b = self.b
         perc = perceive(world, b)
@@ -221,9 +230,10 @@ class Mind:
         ask = ("\nDecide what you do next. Give your current thought, one action to do now, optionally a short plan of the next "
                "few actions, your intention, any changes to your goals, how this moment affects your feelings (small numbers), "
                "and how important this moment is to you (0-1).")
-        if b.voice_heard:
-            ask += " If you wish to direct words inwardly at the voice, put them in address_the_voice; otherwise leave it empty."
-        out = self.llm.chat_json(SYSTEM, ctx + ask, DECIDE_SCHEMA_VOICE if b.voice_heard else DECIDE_SCHEMA, purpose="decide")
+        may_address = b.voice_heard and self._may_address(world.minute)
+        if may_address:
+            ask += " Only if you genuinely want to say something to the voice, put it in address_the_voice; usually leave it empty."
+        out = self.llm.chat_json(SYSTEM, ctx + ask, DECIDE_SCHEMA_VOICE if may_address else DECIDE_SCHEMA, purpose="decide")
         b.stats["llm_decisions"] += 1
         t = world.minute
         thought = str(out.get("thought", ""))[:600]
@@ -239,9 +249,7 @@ class Mind:
             b.importance_since_reflect += imp
         addr = str(out.get("address_the_voice") or "").strip()
         said = [c["text"] for c in self.mem.conversation(6) if c["who"] == "being"]
-        last_addr = getattr(b, "last_address_t", -10**9)
-        fresh = (b.last_voice_t or -1) > last_addr or t - last_addr >= 12 * 60
-        if addr and addr not in said and fresh:  # speaks up again only if the voice spoke since, or after half a day
+        if addr and addr not in said and self._may_address(t):  # speaks up again only if the voice spoke since, or after half a day
             self.mem.say(t, "being", addr)
             self.mem.add_episode(t, b.x, b.y, "voice", f"I directed words inwardly at the voice: \"{addr}\"", importance=0.6, tags=("voice",))
             self.log("being_speaks", t, addr, mode="inward")
