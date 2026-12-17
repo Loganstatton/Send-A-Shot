@@ -410,6 +410,17 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(any("Dig for roots" in i for i in b.interrupts))     # remembered when it wakes
         st.close()
 
+    def test_being_may_reach_out_but_not_repeat_itself(self):
+        st = S.Store(self.d, "reach"); sim = Simulation(st, TestDoubleLLM(), seed=7); m = sim.mind
+        sim.being.voice_heard = 1; sim.being.last_voice_t = 0
+        said = ["Still on probation. I credit nothing until I eat."]
+        self.assertTrue(m._may_address(600, "Are you still there? Why have you gone quiet?", said))
+        self.assertFalse(m._may_address(600, "Still on probation. I credit nothing until I have eaten.", said))
+        sim.being.last_address_t = 590
+        self.assertFalse(m._may_address(600, "Where are you?", said))       # already spoke this hour, no answer since
+        self.assertTrue(m._may_address(700, "Where are you?", said))
+        st.close()
+
     def test_world_command_changes_world_and_is_admin_only(self):
         st = S.Store(self.d, "d"); llm = TestDoubleLLM()
         sim = Simulation(st, llm, seed=7)

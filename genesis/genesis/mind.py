@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 
 from . import actions as A
 from .body import Body
@@ -208,8 +209,12 @@ class Mind:
             lines.append(f"\nTHE VOICE: you have perceived it {b.voice_heard} times; last {_ago(now - b.last_voice_t)}. Recent exchange: " +
                          " | ".join(f"{'voice' if c['who'] == 'creator' else 'you'}: {c['text'][:160]}" for c in vs[-4:]))
         elif b.voice_heard:
-            # otherwise it is a background memory, recalled in detail only when relevant
-            lines.append(f"\nAn unseen voice has spoken to you {b.voice_heard} times, most recently {_ago(now - b.last_voice_t)}.")
+            # otherwise a background memory: the silence itself is something it can notice and wonder about
+            theory = str(mem.self_model().get("the_voice") or "").strip()
+            mine = [c for c in mem.conversation(12) if c["who"] == "being"]
+            lines.append(f"\nAn unseen voice has spoken to you {b.voice_heard} times; it has been silent since {_ago(now - b.last_voice_t)}."
+                         + (f" What you currently make of it: {theory[:200]}" if theory else "")
+                         + (f" The last thing you said to it: \"{mine[-1]['text'][:140]}\"" if mine else ""))
         if b.skills:
             lines.append("Practised skills: " + ", ".join(f"{k} {'(skilled)' if v > 0.6 else '(some practice)' if v > 0.25 else '(novice)'}" for k, v in sorted(b.skills.items(), key=lambda kv: -kv[1])[:8]))
         if include_actions:
@@ -217,10 +222,16 @@ class Mind:
         return "\n".join(lines)
 
     # ------------------------------------------------------------ decisions
-    def _may_address(self, t):
+    def _may_address(self, t, text, said):
+        """Its choice to speak is kept unless it is a near-repeat of something it just said, or it already spoke this
+        past hour with no answer since (a running commentary is not a new act of speaking)."""
         b = self.b
+        words = lambda x: set(re.findall(r"[a-z']+", x.lower()))
+        w = words(text)
+        if any(w and len(w & words(p)) / len(w | words(p)) >= 0.6 for p in said):
+            return False
         last_addr = getattr(b, "last_address_t", -10**9)
-        return (b.last_voice_t or -1) > last_addr or t - last_addr >= 12 * 60
+        return (b.last_voice_t or -1) > last_addr or t - last_addr >= 60
 
     def decide(self, world, fidelity="high"):
         b = self.b
@@ -230,9 +241,9 @@ class Mind:
         ask = ("\nDecide what you do next. Give your current thought, one action to do now, optionally a short plan of the next "
                "few actions, your intention, any changes to your goals, how this moment affects your feelings (small numbers), "
                "and how important this moment is to you (0-1).")
-        may_address = b.voice_heard and self._may_address(world.minute)
+        may_address = bool(b.voice_heard)
         if may_address:
-            ask += " Only if you genuinely want to say something to the voice, put it in address_the_voice; usually leave it empty."
+            ask += " You can speak to the voice at any time, about anything, or not at all; if you want to, put it in address_the_voice, otherwise leave it empty."
         out = self.llm.chat_json(SYSTEM, ctx + ask, DECIDE_SCHEMA_VOICE if may_address else DECIDE_SCHEMA, purpose="decide")
         b.stats["llm_decisions"] += 1
         t = world.minute
@@ -249,7 +260,7 @@ class Mind:
             b.importance_since_reflect += imp
         addr = str(out.get("address_the_voice") or "").strip()
         said = [c["text"] for c in self.mem.conversation(6) if c["who"] == "being"]
-        if addr and addr not in said and self._may_address(t):  # speaks up again only if the voice spoke since, or after half a day
+        if addr and self._may_address(t, addr, said):
             self.mem.say(t, "being", addr)
             self.mem.add_episode(t, b.x, b.y, "voice", f"I directed words inwardly at the voice: \"{addr}\"", importance=0.6, tags=("voice",))
             self.log("being_speaks", t, addr, mode="inward")
