@@ -73,7 +73,8 @@ def perceive(world, being) -> dict:
         else:
             desc = world.describe(o)
         if d <= 2:
-            things.append({"ref": f"o{o['id']}", "what": desc, "where": where(dx, dy)})
+            things.append({"ref": f"o{o['id']}", "what": desc, "where": where(dx, dy),
+                           "within_reach": d <= 1})  # hands reach one step; farther things need a step closer first
         elif o.get("animal") or o["kind"] in ("structure", "monolith", "gold_cube") or o.get("burning") or (o["kind"] == "tree" and o.get("stock")):
             far.append({"ref": f"o{o['id']}", "what": desc, "where": where(dx, dy)})
     things.sort(key=lambda t: (t["where"] != "right here", t["where"]))

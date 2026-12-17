@@ -35,7 +35,8 @@ class App:
         self.job_stop = False
         self.job_thread = None
         self.perf = {"effective_speed": 0.0, "tick_real_s": 0.0}
-        self.budget_wait = None  # speed to restore when a spent daily model budget renews
+        self.budget_wait = None
+        self.error_wait = None   # (speed, retry time) after a model failure, cloud mode only  # speed to restore when a spent daily model budget renews
         self.open_slot(cfg["slot"])
         threading.Thread(target=self._runner, daemon=True).start()
 
@@ -58,6 +59,11 @@ class App:
             sim = self.sim
             if not sim or self.job_thread:
                 continue
+            if self.error_wait and time.time() >= self.error_wait[1]:
+                if sim.speed <= 0:  # unattended server: try thinking again after a pause (nothing is substituted meanwhile)
+                    sim.speed = self.error_wait[0]
+                    sim._log("environment", sim.world.minute, "Retrying after the mind failed to think.")
+                self.error_wait = None
             if self.budget_wait and sim.speed <= 0 and getattr(self.llm, "budget_ok", lambda: True)():
                 sim.speed, sim.error, self.budget_wait = self.budget_wait, "", None  # new day: the mind may think again
                 sim._log("environment", sim.world.minute, "The daily model budget was renewed; the clock resumes.")
@@ -79,6 +85,8 @@ class App:
                 sim.status = "mind unavailable"; carry = 0
                 if "Daily budget" in str(e):
                     self.budget_wait = spd
+                elif self.cfg.get("auto_resume_seconds"):
+                    self.error_wait = (spd, time.time() + self.cfg["auto_resume_seconds"])
             except Exception as e:
                 sim.status = "error"; sim.error = f"{e}"; sim.speed = 0; traceback.print_exc()
             el = max(1e-3, time.time() - t0)

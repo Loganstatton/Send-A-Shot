@@ -86,6 +86,29 @@ class WorldPhysics(unittest.TestCase):
         self.w = World(seed=42)
         self.b = Being(self.w)
 
+    def test_go_to_arrives_within_reach(self):
+        import random
+        r, tried = random.Random(3), 0
+        objs = [o for o in self.w.objects.values() if o["held_by"] is None]
+        for _ in range(200):
+            o = r.choice(objs)
+            x, y = o["x"] + r.randint(-12, 12), o["y"] + r.randint(-12, 12)
+            if not self.w.inside(x, y) or A.step_cost(self.w, self.b, x, y) is None or A.step_cost(self.w, self.b, o["x"], o["y"]) is None:
+                continue
+            self.b.x, self.b.y, self.b.held = x, y, []
+            if max(abs(o["x"] - x), abs(o["y"] - y)) > 1 and not A._route(self.w, self.b, o["x"], o["y"], near=True):
+                continue  # genuinely unreachable (e.g. across open sea)
+            for _ in range(3):  # long detours take more than one trip
+                A.execute(self.w, self.b, {"action": "go_to", "args": {"target": f"o{o['id']}"}})
+            self.assertLessEqual(max(abs(o["x"] - self.b.x), abs(o["y"] - self.b.y)), 1)
+            self.assertIsNotNone(A.resolve(self.w, self.b, f"o{o['id']}"))   # and can then touch it
+            tried += 1
+        self.assertGreater(tried, 50)
+
+    def test_json_after_a_sentence_is_read(self):
+        from genesis.llm import _strip_fences
+        self.assertEqual(json.loads(_strip_fences('I want to look.\n\n{"thought": "x", "a": {"b": 1}}')), {"thought": "x", "a": {"b": 1}})
+
     def test_generation_is_deterministic_and_varied(self):
         w2 = World(seed=42)
         self.assertEqual(self.w.terrain, w2.terrain)

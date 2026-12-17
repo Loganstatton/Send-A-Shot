@@ -92,7 +92,7 @@ def cloud(cfg):
         print("GENESIS_ACCESS_KEY must be set (at least 12 characters); refusing to start without access protection.", flush=True)
         return 1
     data = env.get("GENESIS_DATA_DIR", "/var/data")
-    cfg.update(listen_host="0.0.0.0", port=int(env.get("PORT", 10000)), access_key=key, background_simulation=True,
+    cfg.update(listen_host="0.0.0.0", port=int(env.get("PORT", 10000)), access_key=key, background_simulation=True, auto_resume_seconds=120,
                saves_dir=os.path.join(data, "saves"), slot=env.get("GENESIS_SLOT", cfg.get("slot") or "first_world"))
     llm = ClaudeClient(env.get("GENESIS_MODEL", "claude-haiku-5-5"), int(env.get("GENESIS_MAX_CALLS_PER_DAY", 1500)))
     print(f"GENESIS cloud mode: model {llm.model}, data in {data}, cap {llm.max_calls_per_day} calls/day.", flush=True)

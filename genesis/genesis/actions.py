@@ -128,6 +128,33 @@ def act_move(world, being, a):
     return _r(True, mins, f"You walk {moved} step{'s' if moved > 1 else ''} {a.get('direction')}." + (" " + stop if stop else ""), moved=moved)
 
 
+def _route(world, being, tx, ty, near=False):
+    """Cheapest walkable route (Dijkstra over the tile grid) to (tx, ty), or to a tile next to it when `near`.
+    Returns the tiles to step on, or [] if there is no way."""
+    import heapq
+    start = (being.x, being.y)
+    def done(p): return p == (tx, ty) or (near and max(abs(tx - p[0]), abs(ty - p[1])) <= 1)
+    if done(start): return []
+    dist, prev, pq = {start: 0}, {}, [(0, start)]
+    while pq:
+        d, p = heapq.heappop(pq)
+        if d > dist.get(p, 1e18): continue
+        if done(p):
+            path = []
+            while p != start: path.append(p); p = prev[p]
+            return path[::-1]
+        for ox in (-1, 0, 1):
+            for oy in (-1, 0, 1):
+                q = (p[0] + ox, p[1] + oy)
+                if q == p: continue
+                c = step_cost(world, being, *q)
+                if c is None: continue
+                nd = d + c
+                if nd < dist.get(q, 1e18):
+                    dist[q], prev[q] = nd, p; heapq.heappush(pq, (nd, q))
+    return []
+
+
 def act_go_to(world, being, a):
     tgt = a.get("target")
     tx = ty = None
@@ -143,20 +170,9 @@ def act_go_to(world, being, a):
     if tx is None:
         return _r(False, 1, f"You do not know how to get to '{tgt}'.")
     mins, moved = 0, 0
-    for _ in range(40):
-        if (being.x, being.y) == (tx, ty) or (o is not None and max(abs(tx - being.x), abs(ty - being.y)) <= 1):
-            break
-        dx = (tx > being.x) - (tx < being.x); dy = (ty > being.y) - (ty < being.y)
-        opts = [(dx, dy), (dx, 0), (0, dy), (dx, -dy if dy else 1), (-dx if dx else 1, dy)]
-        best = None
-        for ox, oy in opts:
-            if (ox, oy) == (0, 0): continue
-            c = step_cost(world, being, being.x + ox, being.y + oy)
-            if c is not None and (best is None or c < best[0]):
-                best = (c, ox, oy)
-        if not best:
-            break
-        being.x += best[1]; being.y += best[2]; mins += best[0]; moved += 1
+    for nx, ny in _route(world, being, tx, ty, near=o is not None)[:40]:
+        c = step_cost(world, being, nx, ny)
+        being.x, being.y = nx, ny; mins += c; moved += 1
         if world.tile(being.x, being.y) in WATER: being.body.wet = 1.0
         for i in being.held:
             h = world.objects.get(i)
