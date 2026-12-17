@@ -182,6 +182,8 @@ def make_handler(app: App):
                     return self._send(200, sim.map_data())
                 if u.path == "/api/feed":
                     since = float(q.get("since", 0))
+                    top = sim.feed[-1]["seq"] if sim.feed else 0
+                    if since > top: since = 0  # the page is ahead of a restarted server: send it all again
                     return self._send(200, [f for f in sim.feed if f["seq"] > since][-200:])
                 if u.path == "/api/timeline":
                     kinds = q.get("kinds", "").split(",") if q.get("kinds") else None

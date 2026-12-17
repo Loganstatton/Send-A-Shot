@@ -277,6 +277,16 @@ class SimulationTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.d, ignore_errors=True)
 
+    def test_live_feed_survives_a_restart(self):
+        st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
+        sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()
+        self.assertGreater(n, 0)
+        st = S.Store(self.d, "feed"); again = Simulation(st, TestDoubleLLM())
+        self.assertEqual(len(again.feed), n)
+        again._log("thought", again.world.minute, "after restart")
+        self.assertEqual(again.feed[-1]["seq"], top + 1)                # numbering continues, so open pages keep up
+        st.close()
+
     def test_collapsed_being_wakes_up_in_the_running_simulation(self):
         st = S.Store(self.d, "starve"); sim = Simulation(st, TestDoubleLLM(), seed=6)
         b = sim.being

@@ -66,6 +66,8 @@ class Simulation:
         self.meta = self.store.get("meta", {})
         self.memory = Memory(self.store.db, embedder=self.llm.embed if self.llm else None)
         self.memory.working = self.store.get("working", [])
+        self.feed = self.store.get("feed", [])          # the live panel survives a restart
+        self._seq = self.feed[-1]["seq"] if self.feed else 0
 
     def save(self, backup=False):
         with self.lock:
@@ -74,6 +76,7 @@ class Simulation:
                 self.store.put("world", self.world.to_dict())
                 self.store.put("being", self.being.to_dict())
                 self.store.put("working", self.memory.working)
+                self.store.put("feed", self.feed[-300:])
                 self.meta["sim_time"] = fmt_time(self.world.minute)
                 self.meta["self_name"] = self.memory.self_model().get("name")
                 self.store.put("meta", self.meta)
