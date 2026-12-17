@@ -184,8 +184,9 @@ class Mind:
         sens = b.body.sensations()
         lines.append("Your body: " + ("; ".join(sens) if sens else "nothing pressing"))
         lines.append("Feelings: " + b.emotions.words())
-        if b.places:
-            lines.append("Places you have named: " + "; ".join(f"{p['name']} ({where(p['x'] - b.x, p['y'] - b.y)})" for p in list(b.places.values())[:12]))
+        named = [p for p in b.places.values() if not p.get("habit")]  # habit spots are bookkeeping, not names it chose
+        if named:
+            lines.append("Places you have named: " + "; ".join(f"{p['name']} ({where(p['x'] - b.x, p['y'] - b.y)})" for p in named[:12]))
         goals = mem.goals()
         lines.append("Your goals: " + ("; ".join(f"{g['text']}" + (f" (progress: {g['progress']})" if g['progress'] else "") for g in goals) if goals else "none at the moment"))
         if b.intention:

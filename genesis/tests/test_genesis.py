@@ -115,6 +115,11 @@ class WorldPhysics(unittest.TestCase):
         from genesis.llm import _strip_fences
         self.assertEqual(json.loads(_strip_fences('I want to look.\n\n{"thought": "x", "a": {"b": 1}}')), {"thought": "x", "a": {"b": 1}})
 
+    def test_json_followed_by_more_text_is_read(self):
+        from genesis.llm import _strip_fences
+        self.assertEqual(json.loads(_strip_fences('{"thought": "eat {first}"} {"thought": "again"}')), {"thought": "eat {first}"})
+        self.assertEqual(json.loads(_strip_fences('{"a": 1}\nThat is my choice.')), {"a": 1})
+
     def test_generation_is_deterministic_and_varied(self):
         w2 = World(seed=42)
         self.assertEqual(self.w.terrain, w2.terrain)
@@ -281,6 +286,16 @@ class SimulationTests(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_historical_idle_does_not_ask_for_sleep_that_cannot_come(self):
+        st = S.Store(self.d, "idle"); sim = Simulation(st, TestDoubleLLM(), seed=4)
+        w, b = sim.world, sim.being
+        while w.daylight() >= 0.1: w.minute += 30
+        b.body.energy = 0.8
+        self.assertEqual(sim._historical_idle()["action"], "wait")
+        b.body.energy = 0.5
+        self.assertEqual(sim._historical_idle()["action"], "sleep")
+        st.close()
 
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)

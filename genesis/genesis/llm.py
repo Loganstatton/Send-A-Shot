@@ -189,8 +189,12 @@ def _strip_fences(t: str) -> str:
         t = t.split("\n", 1)[1] if "\n" in t else t[3:]
         t = t.rsplit("```", 1)[0]
     t = t.strip()
-    if not t.startswith("{"):  # a model sometimes writes a sentence before its JSON object
-        i, j = t.find("{"), t.rfind("}")
-        if 0 <= i < j:
-            t = t[i:j + 1]
-    return t
+    i = t.find("{")
+    if i < 0:
+        return t
+    try:  # a model sometimes writes a sentence before its JSON object, or more text after it
+        _, end = json.JSONDecoder().raw_decode(t, i)
+        return t[i:end]
+    except json.JSONDecodeError:
+        j = t.rfind("}")
+        return t[i:j + 1] if i < j else t

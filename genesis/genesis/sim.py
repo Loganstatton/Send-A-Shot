@@ -240,6 +240,9 @@ class Simulation:
             action, source = habit, "habit"
         elif b.plan:
             action, source = b.plan.pop(0), "plan"
+        elif fid != "high" and self._needs_unmet() and w.minute - getattr(b, "last_need_think", -10**9) >= 240:
+            b.last_need_think = w.minute  # hungry or thirsty and no habit covers it: think, rather than wait it out
+            action, source = mind.decide(w, fid), "llm"
         elif fid == "historical":
             action, source = self._historical_idle(), "habit"
         else:
@@ -255,6 +258,10 @@ class Simulation:
             b.plan = []  # the plan no longer fits reality; think again
         b.busy_until = w.minute + max(1 if fid == "high" else 5, int(res["minutes"]))
 
+    def _needs_unmet(self):
+        n = self.being.body.needs()
+        return n["hunger"] > 0.6 or n["thirst"] > 0.6
+
     def _historical_idle(self):
         """Between routine passes during a historical jump: follow the day's rhythm."""
         b, w = self.being, self.world
@@ -263,7 +270,7 @@ class Simulation:
             self._routine_passes = {day: self._routine_passes.get(day, 0) + 1}
             b.plan = [dict(r) for r in self._routine[1:]]
             return dict(self._routine[0])
-        if w.daylight() < 0.1 and b.body.energy < 0.9:
+        if w.daylight() < 0.1 and b.body.energy <= 0.75:  # the same threshold at which sleep actually comes
             return {"action": "sleep", "args": {"hours": 8}}
         return {"action": "wait", "args": {"hours": 2}}
 
