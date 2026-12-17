@@ -7,11 +7,11 @@ from __future__ import annotations
 import re
 
 from .perception import DIR_VEC, where
-from .world import CAVE, LAKE, MATERIALS, MOVE_COST, OCEAN, RIVER, SOIL, WATER, GRASS, FOREST, BEACH
+from .world import CAVE, TERRAIN_NAMES, LAKE, MATERIALS, MOVE_COST, OCEAN, RIVER, SOIL, WATER, GRASS, FOREST, BEACH
 
 ACTIONS_HELP = """move {direction: north|north-east|east|south-east|south|south-west|west|north-west, steps: 1-20}
 go_to {target: a thing ref like "o12", or the name of a place you have named}
-examine {target}                         look closely, touch, smell, weigh it in your hands
+examine {target}                         look closely, touch, smell, weigh it in your hands ("ground" feels the place you stand)
 take {target}                            pick something up (you can carry limited weight)
 drop {item}
 eat {item}                               put something in your mouth and swallow it
@@ -103,7 +103,16 @@ def step_cost(world, being, nx, ny):
     return MOVE_COST[t]
 
 
+def _cave_note(world, before, being):
+    was, now = world.tile(*before) == CAVE, world.tile(being.x, being.y) == CAVE
+    if now and not was: return " You step in under the rock: you are inside the cave now, out of the wind and rain. It goes no deeper than this."
+    if was and not now: return " You step out of the cave into the open."
+    if now: return " You are inside the cave."
+    return ""
+
+
 def act_move(world, being, a):
+    start = (being.x, being.y)
     d = DIR_VEC.get(str(a.get("direction", "")).lower())
     if not d:
         return _r(False, 1, "You are not sure which way that is.")
@@ -125,7 +134,7 @@ def act_move(world, being, a):
     if not moved:
         return _r(False, 1, stop)
     practice(being, "travel", 0.002 * moved)
-    return _r(True, mins, f"You walk {moved} step{'s' if moved > 1 else ''} {a.get('direction')}." + (" " + stop if stop else ""), moved=moved)
+    return _r(True, mins, f"You walk {moved} step{'s' if moved > 1 else ''} {a.get('direction')}." + (" " + stop if stop else "") + _cave_note(world, start, being), moved=moved)
 
 
 def _route(world, being, tx, ty, near=False):
@@ -171,7 +180,7 @@ def act_go_to(world, being, a):
             tx, ty = place["x"], place["y"]
     if tx is None:
         return _r(False, 1, f"You do not know how to get to '{tgt}'.")
-    mins, moved = 0, 0
+    mins, moved, start = 0, 0, (being.x, being.y)
     for nx, ny in _route(world, being, tx, ty, near=o is not None)[:40]:
         c = step_cost(world, being, nx, ny)
         being.x, being.y = nx, ny; mins += c; moved += 1
@@ -184,15 +193,41 @@ def act_go_to(world, being, a):
         return _r(False, 1, "You cannot find a way there.")
     practice(being, "travel", 0.002 * moved)
     left = max(abs(tx - being.x), abs(ty - being.y))
-    return _r(True, max(1, mins), "You arrive." if arrived else f"You travel {moved} steps; it is still {left} steps away.",
+    return _r(True, max(1, mins), ("You arrive." if arrived else f"You travel {moved} steps; it is still {left} steps away.") + _cave_note(world, start, being),
               moved=moved, arrived=arrived)
 
 
 # ------------------------------------------------------------------ handling
+GROUND_WORDS = ("ground", "here", "floor", "earth", "soil", "cave", "place", "around", "spot", "terrain", "dirt", "sand", "rock")
+
+
+def _examine_ground(world, being):
+    x, y = being.x, being.y
+    t = world.tile(x, y)
+    bits = [f"You crouch and feel the ground where you stand: {TERRAIN_NAMES.get(t, 'ground')}"]
+    if t == CAVE:
+        bits.append("dry, cold stone under you, rock walls and a low roof close around; no wind or rain reaches in, and it goes no deeper than this")
+    elif t == SOIL:
+        bits.append("loose earth that has already been dug over")
+    elif t in (GRASS, FOREST):
+        bits.append("living grass and earth" + (" under trees that break the wind a little" if t == FOREST else ""))
+    if t != CAVE:
+        sh = world.shelter_at(x, y)
+        bits.append("there is cover over you" if sh >= 0.5 else "nothing overhead shelters you")
+        wet = world.weather["kind"] in ("rain", "storm", "snow") and sh < 0.5
+        bits.append("it is wet" if wet else "it is dry")
+    things = [world.describe(o) for o in world.at(x, y)]
+    bits.append(("lying here: " + ", ".join(things[:6])) if things else "nothing lies here")
+    return _r(True, 2, "; ".join(bits) + ".")
+
+
 def act_examine(world, being, a):
     o = resolve(world, being, a.get("target"), reach=1)
     if not o:
-        return _r(False, 1, "You cannot reach that to examine it.")
+        ref = str(a.get("target") or "").lower()
+        if not ref or any(w in ref for w in GROUND_WORDS) and not re.match(r"\s*o?\d", ref):
+            return _examine_ground(world, being)
+        return _r(False, 1, "You cannot reach that to examine it. Only things one step away or closer, or what you hold, can be examined; you can also examine \"ground\" to feel where you stand.")
     m = MATERIALS.get(o.get("material") or "", {})
     feel = []
     if m:

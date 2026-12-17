@@ -23,7 +23,7 @@ TILE_M = 10
 OCEAN, LAKE, RIVER, BEACH, GRASS, FOREST, ROCK, MOUNTAIN, CAVE, SOIL = "~", "o", "r", "b", "g", "f", "k", "M", "c", "s"
 WATER = {OCEAN, LAKE, RIVER}
 TERRAIN_NAMES = {OCEAN: "the sea", LAKE: "still water", RIVER: "flowing water", BEACH: "sand", GRASS: "grassland",
-                 FOREST: "forest", ROCK: "bare rock", MOUNTAIN: "steep mountain slope", CAVE: "a cave mouth", SOIL: "dug soil"}
+                 FOREST: "forest", ROCK: "bare rock", MOUNTAIN: "steep mountain slope", CAVE: "a shallow cave", SOIL: "dug soil"}
 MOVE_COST = {OCEAN: 0, LAKE: 0, RIVER: 4, BEACH: 2, GRASS: 2, FOREST: 3, ROCK: 3, MOUNTAIN: 6, CAVE: 2, SOIL: 2}
 
 # Materials and their physical properties. Nothing here says what a material

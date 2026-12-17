@@ -43,6 +43,8 @@ def perceive(world, being) -> dict:
     x, y = being.x, being.y
     r = view_radius(world, x, y)
     out = {"ground": TERRAIN_NAMES.get(world.tile(x, y), "ground"), "view_radius": r}
+    if world.tile(x, y) == CAVE:  # one tile is the whole cave: say he is in it, or he keeps looking for an "inside"
+        out["ground"] = "dry rock floor inside a shallow cave. Rock walls and a roof are around you; wind and rain cannot reach you here. The cave goes no deeper than where you stand"
     # landscape by direction
     land = []
     for name, dx, dy in DIRS:

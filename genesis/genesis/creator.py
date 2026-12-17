@@ -126,7 +126,7 @@ def execute(sim, commands: list[dict]) -> list[str]:
                 if visible(tx, ty):
                     here = (tx, ty) == (b.x, b.y)
                     seen_changes.append("Rock has risen around you: you are now inside a cave, out of the wind and rain." if here
-                                        else "Where there was none before, a rock outcrop now stands with a dark cave mouth in it.")
+                                        else "Where there was none before, a rock outcrop now stands with a shallow cave in it, just deep enough to shelter in.")
             elif op == "start_fire":
                 tx, ty, note = _target(w, b, a)
                 o = next((o for o in w.at(tx, ty) if w.prop(o, "flammability") > 0.2), None) or w.add("log", tx, ty)

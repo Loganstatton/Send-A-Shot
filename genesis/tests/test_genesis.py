@@ -275,6 +275,19 @@ class WorldPhysics(unittest.TestCase):
         self.assertGreaterEqual(bd.warmth, 0.55); self.assertEqual(bd.wet, 0); self.assertEqual(bd.satiety, 1.0)
         self.assertIsNone(creator.body_request("dance"))
 
+    def test_cave_says_he_is_inside_and_ground_can_be_examined(self):
+        from genesis.perception import perceive
+        w, b = self.w, self.b
+        b.x, b.y = next((x, y) for y in range(1, w.h - 1) for x in range(1, w.w - 1) if w.tile(x, y) == "g" and w.tile(x, y + 1) == "g")
+        w.terrain[b.y + 1][b.x] = "c"
+        r = A.execute(w, b, {"action": "move", "args": {"direction": "south", "steps": 1}})
+        self.assertIn("inside the cave", r["text"])
+        self.assertIn("inside a shallow cave", perceive(w, b)["ground"])
+        r = A.execute(w, b, {"action": "examine", "args": {"target": "ground"}})
+        self.assertTrue(r["ok"]); self.assertIn("no deeper", r["text"])
+        r = A.execute(w, b, {"action": "move", "args": {"direction": "north", "steps": 1}})
+        self.assertIn("out of the cave", r["text"])
+
     def test_sticks_in_burning_grass_usually_catch(self):
         caught = 0
         for seed in range(20):
