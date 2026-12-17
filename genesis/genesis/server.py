@@ -35,6 +35,7 @@ class App:
         self.job_stop = False
         self.job_thread = None
         self.perf = {"effective_speed": 0.0, "tick_real_s": 0.0}
+        self.budget_wait = None  # speed to restore when a spent daily model budget renews
         self.open_slot(cfg["slot"])
         threading.Thread(target=self._runner, daemon=True).start()
 
@@ -57,6 +58,9 @@ class App:
             sim = self.sim
             if not sim or self.job_thread:
                 continue
+            if self.budget_wait and sim.speed <= 0 and getattr(self.llm, "budget_ok", lambda: True)():
+                sim.speed, sim.error, self.budget_wait = self.budget_wait, "", None  # new day: the mind may think again
+                sim._log("environment", sim.world.minute, "The daily model budget was renewed; the clock resumes.")
             if not self.cfg.get("background_simulation") and now - self.last_client > 45:
                 continue  # nobody is watching and background simulation is off
             if sim.speed <= 0:
@@ -67,11 +71,14 @@ class App:
                 continue
             mins = int(carry); carry -= mins
             t0 = time.time(); m0 = sim.world.minute
+            spd = sim.speed
             try:
                 sim.status = "running"
                 sim.advance(mins)
-            except LLMError:
+            except LLMError as e:
                 sim.status = "mind unavailable"; carry = 0
+                if "Daily budget" in str(e):
+                    self.budget_wait = spd
             except Exception as e:
                 sim.status = "error"; sim.error = f"{e}"; sim.speed = 0; traceback.print_exc()
             el = max(1e-3, time.time() - t0)
@@ -126,7 +133,7 @@ def make_handler(app: App):
 
         def _allowed(self):
             """The PC itself is always allowed. Other devices (phone mode) need the access key once; it is then kept in a cookie."""
-            if self.client_address[0] in ("127.0.0.1", "::1"):
+            if self.client_address[0] in ("127.0.0.1", "::1") or urlparse(self.path).path == "/healthz":
                 return True
             key = app.cfg.get("access_key")
             if not key:
@@ -149,6 +156,8 @@ def make_handler(app: App):
         def do_GET(self):
             if not self._gate(): return
             u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if u.path == "/healthz":
+                return self._send(200, {"ok": True})
             app.last_client = time.time()
             sim = app.sim
             try:
@@ -268,13 +277,15 @@ def local_ips():
     return sorted(ip for ip in ips if not ip.startswith("127.")) or ["<this PC's IP address>"]
 
 
-def serve(cfg, llm):
+def serve(cfg, llm, speed=None):
     app = App(cfg, llm)
+    if speed is not None:
+        app.sim.speed = speed
     host = cfg.get("listen_host") or "127.0.0.1"
     srv = ThreadingHTTPServer((host, int(cfg["port"])), make_handler(app))
     url = f"http://127.0.0.1:{cfg['port']}/"
     print(f"\nGENESIS is running. Open {url} in your browser. Press Ctrl+C here to stop (it saves first).\n", flush=True)
-    if host != "127.0.0.1":
+    if host != "127.0.0.1" and not os.environ.get("RENDER"):
         print("PHONE MODE: on your phone, open one of these links (keep the key private):")
         for ip in local_ips():
             print(f"    http://{ip}:{cfg['port']}/?key={cfg['access_key']}")

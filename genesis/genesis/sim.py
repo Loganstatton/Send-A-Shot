@@ -404,7 +404,8 @@ class Simulation:
                 },
                 "self_model": sm, "goals": mem.goals(), "beliefs": mem.beliefs(0.0)[:40],
                 "knowledge": mem.knowledge(None, 40), "memory_counts": mem.counts(), "retrieval": mem.retrieval_mode(),
-                "llm": self.llm.stats.to_dict() if self.llm else None, "model": getattr(self.llm, "model", None),
+                "llm": dict(self.llm.stats.to_dict(), **({"est_cost_usd": self.llm.cost_usd(), "calls_today": self.llm.calls_today(),
+                                                          "max_calls_per_day": self.llm.max_calls_per_day} if hasattr(self.llm, "cost_usd") else {})) if self.llm else None, "model": getattr(self.llm, "model", None),
             }
 
     def map_data(self):

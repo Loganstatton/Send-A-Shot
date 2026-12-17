@@ -374,6 +374,66 @@ class SimulationTests(unittest.TestCase):
         st4.close()
 
 
+class ClaudeClientTests(unittest.TestCase):
+    """The cloud mind against a local stand-in for the Anthropic API: checks the real SDK request and our parsing."""
+    def setUp(self):
+        try:
+            import anthropic  # noqa: F401
+        except ImportError:
+            self.skipTest("anthropic package not installed (cloud mode only)")
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        self.requests, self.replies = [], []
+        outer = self
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                outer.requests.append(body)
+                text, stop = outer.replies.pop(0)
+                out = json.dumps({"id": "msg_1", "type": "message", "role": "assistant", "model": body["model"], "stop_reason": stop,
+                                  "stop_sequence": None, "content": [{"type": "thinking", "thinking": "", "signature": "x"}, {"type": "text", "text": text}],
+                                  "usage": {"input_tokens": 1000, "output_tokens": 200}}).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out)))
+                self.end_headers(); self.wfile.write(out)
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        os.environ["ANTHROPIC_API_KEY"] = "test-key"
+        os.environ["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        os.environ["NO_PROXY"] = "127.0.0.1"
+
+    def tearDown(self):
+        if hasattr(self, "srv"): self.srv.shutdown()
+        for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"): os.environ.pop(k, None)
+
+    def test_json_answer_budget_and_refusal(self):
+        from genesis.claude_llm import ClaudeClient
+        from genesis.llm import LLMError
+        c = ClaudeClient(max_calls_per_day=3)
+        schema = {"type": "object", "properties": {"word": {"type": "string"}}, "required": ["word"]}
+        self.replies = [('```json\n{"word": "hi"}\n```', "end_turn")]
+        self.assertEqual(c.chat_json("sys", "u", schema, temperature=0.5), {"word": "hi"})
+        req = self.requests[-1]
+        self.assertEqual(req["model"], "claude-haiku-5-5")
+        self.assertNotIn("temperature", req)                     # Haiku 5.5 rejects it
+        self.assertEqual(req["thinking"], {"type": "adaptive"}); self.assertEqual(req["output_config"], {"effort": "low"})
+        self.assertIn('"required":["word"]', req["system"])
+        self.replies = [("", "refusal"), ('{"nope": 1}', "end_turn")]
+        with self.assertRaises(LLMError):                       # refusal, then invalid JSON: no invented answer
+            c.chat_json("sys", "u", schema, retries=1)
+        with self.assertRaises(LLMError) as e:                  # 3 calls used: the daily cap stops the mind
+            c.chat_json("sys", "u", schema)
+        self.assertIn("Daily budget", str(e.exception))
+        self.assertGreater(c.cost_usd(), 0)
+
+    def test_missing_key_is_reported(self):
+        from genesis.claude_llm import ClaudeClient
+        from genesis.llm import LLMError
+        os.environ.pop("ANTHROPIC_API_KEY")
+        with self.assertRaises(LLMError) as e:
+            ClaudeClient().chat_json("s", "u", {"type": "object", "required": []})
+        self.assertIn("ANTHROPIC_API_KEY", str(e.exception))
+
+
 class ServerTests(unittest.TestCase):
     def test_phone_mode_requires_key(self):
         from genesis import server

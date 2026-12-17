@@ -21,7 +21,7 @@ from .llm import OllamaClient
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="genesis")
-    ap.add_argument("command", nargs="?", default="run", choices=["run", "setup", "check", "test"])
+    ap.add_argument("command", nargs="?", default="run", choices=["run", "setup", "check", "test", "cloud"])
     ap.add_argument("--model"); ap.add_argument("--port", type=int); ap.add_argument("--slot")
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--phone", action="store_true", help="let your phone (same Wi-Fi or Tailscale) open GENESIS, protected by an access key")
@@ -35,6 +35,8 @@ def main(argv=None):
         if not cfg.get("access_key"):
             cfg["access_key"] = secrets.token_urlsafe(12)
             C.save(cfg)
+    if a.command == "cloud":
+        return cloud(cfg)
     if a.command == "setup":
         return 0 if D.setup(cfg, a.model) else 1
     if a.command == "check":
@@ -66,6 +68,44 @@ def main(argv=None):
     if not a.no_browser:
         threading.Timer(1.5, lambda: webbrowser.open(f"http://127.0.0.1:{cfg['port']}/")).start()
     serve(cfg, client)
+    return 0
+
+
+def cloud(cfg):
+    """Always-on server mode (Render): Claude as the mind, data on a persistent disk, phone access by key.
+    Settings come from environment variables:
+      ANTHROPIC_API_KEY            required for the mind to think
+      GENESIS_ACCESS_KEY           required; the key in the phone link
+      PORT                         set by Render
+      GENESIS_DATA_DIR             persistent disk path (default /var/data)
+      GENESIS_MODEL                default claude-haiku-5-5
+      GENESIS_MAX_CALLS_PER_DAY    spending cap, default 1500 model calls per UTC day
+      GENESIS_SPEED                clock speed after a restart, default 1 (real time)
+    """
+    import os
+    from .claude_llm import ClaudeClient
+    from .llm import LLMError
+    from .server import serve
+    env = os.environ
+    key = env.get("GENESIS_ACCESS_KEY", "").strip()
+    if len(key) < 12:
+        print("GENESIS_ACCESS_KEY must be set (at least 12 characters); refusing to start without access protection.", flush=True)
+        return 1
+    data = env.get("GENESIS_DATA_DIR", "/var/data")
+    cfg.update(listen_host="0.0.0.0", port=int(env.get("PORT", 10000)), access_key=key, background_simulation=True,
+               saves_dir=os.path.join(data, "saves"), slot=env.get("GENESIS_SLOT", cfg.get("slot") or "first_world"))
+    llm = ClaudeClient(env.get("GENESIS_MODEL", "claude-haiku-5-5"), int(env.get("GENESIS_MAX_CALLS_PER_DAY", 1500)))
+    print(f"GENESIS cloud mode: model {llm.model}, data in {data}, cap {llm.max_calls_per_day} calls/day.", flush=True)
+    if llm.client is None:
+        print("WARNING: ANTHROPIC_API_KEY is not set. The world will load, but the mind cannot think until it is added.", flush=True)
+    else:
+        try:
+            llm.chat_json("You answer with JSON.", "Say hello in one word.", {"type": "object", "properties": {"word": {"type": "string"}},
+                          "required": ["word"]}, purpose="startup check", max_tokens=50)
+            print("Model check passed: Claude answered.", flush=True)
+        except LLMError as e:
+            print(f"Model check FAILED: {e}", flush=True)
+    serve(cfg, llm, speed=float(env.get("GENESIS_SPEED", 1)))
     return 0
 
 

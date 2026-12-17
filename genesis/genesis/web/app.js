@@ -352,6 +352,7 @@ TABS.perf = async () => {
       <tr><th>Average / last latency</th><td>${l.avg_latency ?? "—"} s / ${l.last_latency ?? "—"} s</td></tr>
       <tr><th>Generation speed</th><td>${l.tokens_per_sec ?? "—"} tokens/s</td></tr>
       <tr><th>Tokens in / out</th><td>${l.prompt_tokens ?? 0} / ${l.output_tokens ?? 0}</td></tr>
+      ${l.est_cost_usd != null ? `<tr><th>Estimated API cost</th><td>$${l.est_cost_usd.toFixed(4)} since the server started · ${l.calls_today} of ${l.max_calls_per_day} calls used today (UTC)</td></tr>` : ""}
       <tr><th>Last model error</th><td class="${l.last_error ? "bad" : ""}">${esc(l.last_error || "none")}</td></tr>
       <tr><th>Clock</th><td>target ${S.speed}× · measured ${S.perf.effective_speed}× · last tick ${S.perf.tick_real_s}s</td></tr>
       <tr><th>Memory retrieval</th><td>${esc(S.retrieval)}</td></tr>
