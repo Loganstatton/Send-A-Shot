@@ -149,6 +149,8 @@ def _route(world, being, tx, ty, near=False):
                 if q == p: continue
                 c = step_cost(world, being, *q)
                 if c is None: continue
+                if world.tile(*q) in WATER and not done(q):
+                    c += 25  # wading soaks you: go around unless there is no other way
                 nd = d + c
                 if nd < dist.get(q, 1e18):
                     dist[q], prev[q] = nd, p; heapq.heappush(pq, (nd, q))

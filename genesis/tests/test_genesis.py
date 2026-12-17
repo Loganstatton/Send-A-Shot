@@ -115,6 +115,26 @@ class WorldPhysics(unittest.TestCase):
         from genesis.llm import _strip_fences
         self.assertEqual(json.loads(_strip_fences('I want to look.\n\n{"thought": "x", "a": {"b": 1}}')), {"thought": "x", "a": {"b": 1}})
 
+    def test_route_goes_around_water_when_it_can(self):
+        from genesis.world import WATER, GRASS, RIVER
+        w = World(3); b = Being(w)
+        for y in range(10, 15):
+            for x in range(10, 20): w.terrain[y][x] = GRASS
+        w.terrain[12][14] = w.terrain[11][14] = w.terrain[13][14] = RIVER
+        b.x, b.y = 11, 12
+        path = A._route(w, b, 17, 12)
+        self.assertTrue(path)
+        self.assertFalse(any(w.tile(*p) in WATER for p in path))
+
+    def test_a_fire_dries_and_snow_soaks_slowly(self):
+        w = World(3); b = Being(w); b.body.wet = 1.0
+        w.weather["kind"] = "clear"
+        w.fires[999] = {"x": b.x, "y": b.y, "size": 1.0}
+        b.body.tick(60, w, b.x, b.y); self.assertLessEqual(b.body.wet, 0.0)
+        w.fires.clear(); w.weather["kind"] = "snow"; b.body.wet = 0.0
+        b.body.tick(60, w, b.x, b.y)
+        if w.shelter_at(b.x, b.y) < 0.5: self.assertAlmostEqual(b.body.wet, 0.1, places=2)
+
     def test_json_followed_by_more_text_is_read(self):
         from genesis.llm import _strip_fences
         self.assertEqual(json.loads(_strip_fences('{"thought": "eat {first}"} {"thought": "again"}')), {"thought": "eat {first}"})

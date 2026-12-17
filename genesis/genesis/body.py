@@ -35,11 +35,12 @@ class Body:
             self.energy = max(0.0, self.energy - (0.035 if active else 0.015) * h)
         t = world.temperature(x, y)
         shelter = world.shelter_at(x, y)
-        rain = world.weather["kind"] in ("rain", "storm", "snow") and shelter < 0.5
-        if rain:
-            self.wet = min(1.0, self.wet + 0.3 * h)
+        kind = world.weather["kind"]
+        fire_near = any(max(abs(f["x"] - x), abs(f["y"] - y)) <= 1 for f in world.fires.values())
+        if kind in ("rain", "storm", "snow") and shelter < 0.5 and not (fire_near and kind == "snow"):
+            self.wet = min(1.0, self.wet + (0.1 if kind == "snow" else 0.3) * h)  # snow mostly stays on the surface
         else:
-            self.wet = max(0.0, self.wet - 0.25 * h * (2 if t > 15 else 1))
+            self.wet = max(0.0, self.wet - 0.25 * h * (4 if fire_near else 2 if t > 15 else 1))  # a fire dries you fast
         if world.tile(x, y) in WATER:
             self.wet = 1.0
         felt = t + 12 * worn_warmth + 6 * shelter - 10 * self.wet - 6 * world.weather["wind"] * (1 - shelter)
