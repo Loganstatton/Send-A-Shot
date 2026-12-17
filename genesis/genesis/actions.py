@@ -718,17 +718,26 @@ def act_name_place(world, being, a):
 
 
 def act_rest(world, being, a):
-    h = max(0.25, min(12.0, float(a.get("hours", 1) or 1)))
+    h = max(0.25, min(12.0, _hours(a, 1)))
     return _r(True, int(h * 60), "You rest.", resting=True)
 
 
+def _hours(a, default):
+    """Hours asked for; 0 means 'a moment' (the floor applies), only a missing value takes the default."""
+    try:
+        v = a.get("hours")
+        return default if v is None or v == "" else float(v)
+    except (TypeError, ValueError):
+        return default
+
+
 def act_wait(world, being, a):
-    h = max(0.25, min(24.0, float(a.get("hours", 1) or 1)))
+    h = max(0.25, min(24.0, _hours(a, 1)))
     return _r(True, int(h * 60), "You stay where you are and watch.", resting=True)
 
 
 def act_sleep(world, being, a):
-    h = max(1.0, min(14.0, float(a.get("hours", 8) or 8)))
+    h = max(1.0, min(14.0, _hours(a, 8)))
     if being.body.energy > 0.75:
         return _r(True, 30, "You lie down, but you are not tired; sleep does not come.", resting=True)
     being.body.asleep = True

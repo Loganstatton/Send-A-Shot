@@ -106,6 +106,11 @@ class WorldPhysics(unittest.TestCase):
             tried += 1
         self.assertGreater(tried, 50)
 
+    def test_wait_zero_hours_is_a_moment_not_an_hour(self):
+        w = World(3); b = Being(w)
+        self.assertEqual(A.act_wait(w, b, {"hours": 0})["minutes"], 15)
+        self.assertEqual(A.act_wait(w, b, {})["minutes"], 60)
+
     def test_json_after_a_sentence_is_read(self):
         from genesis.llm import _strip_fences
         self.assertEqual(json.loads(_strip_fences('I want to look.\n\n{"thought": "x", "a": {"b": 1}}')), {"thought": "x", "a": {"b": 1}})
