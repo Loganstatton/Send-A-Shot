@@ -90,6 +90,8 @@ def perceive(world, being) -> dict:
     # sounds and sights of recent events
     heard = []
     for ev in world.events:
+        if not ev.get("text") or (ev.get("holder") is not None and ev["holder"] != being.id):
+            continue  # silent bookkeeping events would otherwise show up as blank sounds
         if ev.get("x") is None:
             heard.append(ev["text"]); continue
         d = max(abs(ev["x"] - x), abs(ev["y"] - y))

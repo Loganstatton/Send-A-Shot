@@ -411,8 +411,13 @@ class World:
             if k != old:
                 if k == "storm": self._emit("storm_start", text="Dark clouds pile up; wind roars and rain lashes down.", loud=True)
                 elif k == "snow" and old != "snow": self._emit("first_snow", text="Cold white flakes begin to fall.")
-                else: self._emit("weather", text={"clear": "The clouds break apart and the sky clears.", "cloudy": "Clouds cover the sky.",
-                                                     "rain": "Rain begins to fall.", "fog": "A thick fog rolls in.", "snow": "Snow begins to fall."}[k])
+                else:
+                    txt = {"clear": "The clouds break apart and the sky clears.", "cloudy": "Clouds cover the sky.",
+                           "rain": "Rain begins to fall.", "fog": "A thick fog rolls in.", "snow": "Snow begins to fall."}[k]
+                    if old == "storm" and k == "rain": txt = "The storm eases into steady rain."
+                    elif old in ("rain", "storm", "snow") and k not in ("rain", "storm", "snow"):
+                        txt = {"rain": "The rain stops.", "storm": "The storm passes and the wind drops.", "snow": "The snow stops falling."}[old] + " " + txt
+                    self._emit("weather", text=txt)
         if w["kind"] == "storm" and r.random() < 0.004 * dt:
             x, y = r.randrange(self.w), r.randrange(self.h)
             self._emit("lightning", x, y, text="A blinding flash and a deafening crack split the sky.", loud=True)
@@ -421,13 +426,13 @@ class World:
                     self.ignite(o, 0.8)
                     break
 
-    def ignite(self, o, size=0.4):
+    def ignite(self, o, size=0.4, text="Flames leap up."):
         if o.get("burning") or self.prop(o, "flammability") <= 0: return False
         o["burning"] = True
         o["fuel"] = o.get("fuel", (o.get("mass") or 1) * self.prop(o, "flammability") * (30 if o.get("kind") == "tree" else 1))
         self.fires[o["id"]] = {"x": o["x"], "y": o["y"], "size": size}
         if o["held_by"] is None:
-            self._emit("fire_start", o["x"], o["y"], text="Flames leap up.", obj=o["id"])
+            self._emit("fire_start", o["x"], o["y"], text=text, obj=o["id"])
         return True
 
     def _fire(self, dt):
@@ -443,7 +448,8 @@ class World:
             o["fuel"] -= burn
             f["size"] = min(1.0, 0.2 + o["fuel"] / 10)
             if raining and o["held_by"] is None and self.shelter_at(o["x"], o["y"]) < 0.5 and self.rng.random() < 0.02 * dt:
-                o["fuel"] = 0; self._emit("fire_out", o["x"], o["y"], text="Hissing, the rain puts the fire out.", obj=oid)
+                o["fuel"] = 0; o["rained_out"] = True
+                self._emit("fire_out", o["x"], o["y"], text="Hissing, the rain puts the fire out.", obj=oid)
             # cooking and heating things in the same place
             for t in self.at(o["x"], o["y"]):
                 if t is o: continue
@@ -459,8 +465,13 @@ class World:
                     t["smelt"] = t.get("smelt", 0) + dt
                     if t["smelt"] > 180:
                         t["material"] = "copper"; t["kind"] = "copper"
-                if self.prop(t, "flammability") > 0.3 and t.get("wet", 0) < 0.3 and not t.get("burning") and self.rng.random() < 0.01 * dt * self.prop(t, "flammability"):
-                    self.ignite(t, 0.3)
+                # dry things lying in the flames catch: small kindling quickly, heavy logs only once the fire is established
+                fl = self.prop(t, "flammability")
+                if fl > 0.3 and t.get("wet", 0) < 0.3 and not t.get("burning") and t["kind"] not in ("structure",) and not t.get("plant"):
+                    small = (t.get("mass") or 1) <= 3
+                    p = 0.55 * fl if small else (0.06 * fl if f["size"] >= 0.4 else 0.0)
+                    if p and self.rng.random() < 1 - (1 - p) ** dt:
+                        self.ignite(t, 0.3 if small else 0.6, text=f"The flames spread to {self.describe(t)} lying in them; the fire grows.")
             # spreading to neighbouring tiles in dry windy weather
             if not raining and o["held_by"] is None and self.rng.random() < 0.0015 * dt * (0.5 + self.weather["wind"]) * f["size"]:
                 nx, ny = o["x"] + self.rng.randint(-1, 1), o["y"] + self.rng.randint(-1, 1)
@@ -472,7 +483,7 @@ class World:
             if o["fuel"] <= 0:
                 self.fires.pop(oid, None)
                 o["burning"] = False
-                if o["kind"] != "structure":  # without this the being never learns its fire went out
+                if o["kind"] != "structure" and not o.pop("rained_out", False):  # without this the being never learns its fire went out
                     self._emit("fire_burnt_out", o["x"], o["y"], text=f"The fire in {self.describe(o)} burns down and goes out.", obj=oid)
                 if o["kind"] == "tree":
                     o["burnt"] = True; o["stock"] = 0
@@ -516,6 +527,9 @@ class World:
                 if o.get("cooked"): rate *= 0.5
                 o["rot"] = o.get("rot", 0) + rate * days
                 if o["rot"] >= 1.0:
+                    if o["held_by"] is not None:  # otherwise it would silently vanish from his hands
+                        self._emit("rotted_away", o["x"], o["y"], text=f"{APPEARANCE.get(o['kind'], o['kind']).capitalize()} you were carrying has rotted into a soft stinking mess; you let it fall.",
+                                   holder=o["held_by"], obj=o["id"])
                     if o["held_by"] is None and o["material"] in ("berry", "fruit", "dark_berry") and self.tile(o["x"], o["y"]) in (GRASS, FOREST, SOIL) and self.rng.random() < 0.15:
                         self.add("sprout", o["x"], o["y"], plant=True, grows_into={"berry": "berry_bush", "fruit": "tree", "dark_berry": "dark_bush"}[o["material"]], size=0.05, stock=0)
                     self.remove(o["id"])

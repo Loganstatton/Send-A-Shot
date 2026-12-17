@@ -203,12 +203,19 @@ def act_examine(world, being, a):
         elif m["brittleness"] > 0.7: feel.append("it feels like it could chip or crack")
         if m["conductivity"] > 0.5: feel.append("cold to the touch")
         if o.get("material") == "unknown": feel = ["perfectly smooth, it does not warm under your hand, and nothing you do leaves any mark"]
-    if o.get("heat", 0) > 0.5: feel.append("hot")
-    if o.get("wet", 0) > 0.5: feel.append("wet")
+    if o.get("burning"): feel.append("it is on fire")
+    elif o.get("heat", 0) > 0.5: feel.append("hot")
+    if o.get("cooked"): feel.append("it has been cooked")
+    if o.get("holds_water"): feel.append("it holds water")
+    if o.get("sharpness", 0) > 0.5: feel.append("it has a sharp edge")
+    if o.get("wet", 0) > 0.5 and world.prop(o, "flammability") > 0.3: feel.append("too wet to burn until it dries")
+    elif world.prop(o, "flammability") >= 0.8 and o.get("wet", 0) < 0.2 and not o.get("burning"): feel.append("dry enough to catch a spark")
+    if o.get("wet", 0) > 0.5 and not world.prop(o, "flammability") > 0.3: feel.append("wet")
     smell = {"meat": "it smells of blood", "fish": "it smells strongly", "berry": "it smells sweet", "dark_berry": "it smells faintly bitter",
              "fruit": "it smells sweet and ripe", "pale_mushroom": "it smells earthy and sharp", "mushroom": "it smells earthy"}.get(o.get("material"))
     if smell: feel.append(smell)
-    if o.get("rot", 0) > 0.5: feel.append("it is starting to rot")
+    if o.get("rot", 0) > 0.8: feel.append("it is soft and rotten and will not last much longer")
+    elif o.get("rot", 0) > 0.5: feel.append("it is starting to rot")
     if o.get("marks"): feel.append("scratched signs on it: " + "; ".join(f'"{m}"' for m in o["marks"][-3:]))
     if o.get("plant") and o.get("stock"): feel.append(f"there is something to pick from it ({o['stock']})")
     elif o.get("plant") and o["kind"] in ("tree", "berry_bush", "dark_bush", "root_plant"):
@@ -230,7 +237,7 @@ def act_take(world, being, a):
             kind = {"tree": "fruit", "berry_bush": "berry", "dark_bush": "dark_berry", "reeds": "fiber", "root_plant": "root"}[o["kind"]]
             if kind == "root":
                 if skill(being, "digging") < 0.1 and being.rng.random() < 0.5:
-                    practice(being, "digging", 0.05)
+                    practice(being, "digging", 0.05); o["stock"] += 1
                     return _r(False, 15, "You tug at the plant; the stem snaps and the root stays in the ground.")
             n = world.add(kind, being.x, being.y)
             n["held_by"] = being.id; being.held.append(n["id"])
@@ -406,8 +413,15 @@ def _sparks(world, being, tool, target):
     if tinder and being.rng.random() < 0.15 + 0.5 * skill(being, "firemaking"):
         world.ignite(tinder[0], 0.3)
         world.events.append({"t": world.minute, "kind": "made_fire", "x": being.x, "y": being.y, "text": "", "loud": False})
-        return _r(True, 3, "Bright sparks jump from the stone and land in the dry stuff beside you. A thread of smoke rises, then a small flame.", fire=True)
-    return _r(True, 2, "Bright sparks jump from the stone and vanish." + (" A spark lands on the dry stuff but does not catch." if tinder else ""))
+        return _r(True, 3, "Bright sparks jump from the stone and land in the dry stuff beside you. A thread of smoke rises, then a small flame. "
+                  + ("It flares fast and is already burning down; it will be gone in minutes unless something bigger catches." if world.prop(tinder[0], "flammability") >= 0.9 else ""), fire=True)
+    if tinder:
+        return _r(True, 2, "Bright sparks jump from the stone. One lands on the dry stuff but does not catch this time.")
+    damp = [o for o in world.at(being.x, being.y) + [world.objects[i] for i in being.held if i in world.objects]
+            if world.prop(o, "flammability") >= 0.8 and o is not tool and o is not target]
+    if damp:
+        return _r(True, 2, "Bright sparks land on the grass here but it is damp; they die on it at once.")
+    return _r(True, 2, "Bright sparks jump from the stone and vanish. Nothing here is dry and fine enough for a spark to catch in.")
 
 
 def act_rub(world, being, a):
@@ -527,7 +541,7 @@ def act_dig(world, being, a):
     practice(being, "digging", 0.03)
     if t in WATER:
         return _r(False, 2, "Your hands sink into mud and water.")
-    if t in ("k", "M"):
+    if t in ("k", "M", CAVE):
         if being.rng.random() < 0.2 + (0.3 if tool else 0):
             kind = being.rng.choice(["stone", "stone", "flint", "copper_ore", "pyrite"])
             o = world.add(kind, being.x, being.y)
@@ -556,8 +570,11 @@ def act_dig(world, being, a):
     if t == SOIL:
         if any(world.tile(being.x + dx, being.y + dy) == RIVER for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
             o = world.add("clay", being.x, being.y); return _r(True, mins, "Near the water the earth turns into sticky clay.", made=o["id"])
-        return _r(True, mins, "You dig deeper into soft earth.")
-    return _r(True, mins, "You dig.")
+        found = being.rng.random()
+        if found < 0.08:
+            o = world.add("stone", being.x, being.y); return _r(True, mins, "You dig deeper and strike a stone.", made=o["id"])
+        return _r(True, mins, "You dig deeper into earth that has already been turned. There is nothing new in it; this spot is dug out.")
+    return _r(True, mins, "You scrape at the ground but find nothing.")
 
 
 def act_plant(world, being, a):
@@ -658,10 +675,12 @@ def act_put(world, being, a):
         if not f:
             return _r(False, 1, "There is no fire within reach.")
         being.held.remove(o["id"]); o["held_by"] = None; o["x"], o["y"] = f["x"], f["y"]
+        if world.prop(o, "flammability") > 0.3 and o.get("wet", 0) >= 0.3:
+            return _r(True, 2, "It hisses and steams in the flames. It is too wet to catch yet; it may once it dries out.")
         if world.prop(o, "flammability") > 0.3:
-            world.ignite(o, 0.5)
+            world.ignite(o, 0.5, text="The flames take hold of what you added.")
             return _r(True, 2, "It catches and the flames grow bigger.")
-        return _r(True, 2, "You set it in the fire. It begins to heat.")
+        return _r(True, 2, "You set it in the fire. It does not burn, but it begins to heat.")
     if into == "water":
         t = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if world.tile(being.x + dx, being.y + dy) in WATER]
         if not t:
@@ -670,12 +689,13 @@ def act_put(world, being, a):
         if o.get("vessel") and o.get("material") == "fired_clay":
             o["holds_water"] = True
             return _r(True, 2, "You dip it; it comes up holding water.")
-        if o.get("burning"):
-            o["fuel"] = 0; world.fires.pop(o["id"], None); o["burning"] = False
+        doused = bool(o.get("burning"))
+        if doused:
+            world.fires.pop(o["id"], None); o["burning"] = False
         being.held.remove(o["id"]); o["held_by"] = None; o["x"], o["y"] = being.x + dx, being.y + dy; o["wet"] = 1.0
         if o.get("material") == "clay" and not o.get("vessel"):
             world.remove(o["id"]); return _r(True, 2, "It softens and washes away into the water.")
-        return _r(True, 2, "It " + ("floats." if world.prop(o, "density") < 1 else "sinks to the bottom."))
+        return _r(True, 2, ("The flame hisses out. " if doused else "") + "It " + ("floats." if world.prop(o, "density") < 1 else "sinks to the bottom."))
     tgt = resolve(world, being, into)
     if not tgt:
         return _r(False, 1, "You cannot reach where you want to put it.")

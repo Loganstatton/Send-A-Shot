@@ -152,6 +152,9 @@ class Simulation:
         # environmental events the being can perceive interrupt routine activity
         r = view_radius(w, b.x, b.y)
         for ev in w.events:
+            if ev["kind"] == "rotted_away" and ev.get("holder") == b.id:
+                b.held = [i for i in b.held if i in w.objects]
+                if not b.body.unconscious(w.minute): b.interrupts.append(ev["text"])
             if ev["kind"] in ("storm_start", "lightning", "fire_start", "fire_spread", "structure_collapse", "eclipse", "plant_grown", "gravity_return", "fire_out", "fire_burnt_out"):
                 near = ev.get("x") is None or max(abs(ev["x"] - b.x), abs(ev["y"] - b.y)) <= (25 if ev.get("loud") else r)
                 if near and not b.body.unconscious(w.minute):

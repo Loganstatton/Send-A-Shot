@@ -201,6 +201,76 @@ class WorldPhysics(unittest.TestCase):
         self.assertIn("cave made", res[0])
         self.assertEqual(self.w.shelter_at(self.b.x + 1, self.b.y), 1.0)
 
+    def _hold(self, kind, **kw):
+        o = self.w.add(kind, self.b.x, self.b.y, **kw); o["held_by"] = self.b.id; self.b.held.append(o["id"]); return o
+
+    def test_sweep_every_outcome_is_told(self):
+        w, b = self.w, self.b
+        w.weather.update(kind="clear", forced_until=10**9)
+        do = lambda name, **args: A.execute(w, b, {"action": name, "args": args})
+        # sparks with nothing to catch say why
+        for o in w.at(b.x, b.y): w.remove(o["id"])
+        flint = self._hold("flint")
+        b.skills["firemaking"] = 0
+        self.assertIn("Nothing here is dry", do("strike", tool=f"o{flint['id']}", target="ground")["text"])
+        # a wet stick put into a fire steams instead of catching at once
+        g = w.add("dry_grass", b.x, b.y); w.ignite(g, 0.5)
+        wet = self._hold("stick"); wet["wet"] = 1.0
+        r = do("put", item=f"o{wet['id']}", into="fire")
+        self.assertIn("too wet", r["text"]); self.assertFalse(wet.get("burning"))
+        # examining a burning thing says so
+        self.assertIn("on fire", do("examine", target=f"o{g['id']}")["text"])
+        # dousing a burning stick says the flame went out and keeps the unburnt wood
+        st = self._hold("stick"); w.ignite(st, 0.3); fuel = st["fuel"]
+        b.x, b.y = next((x, y) for y in range(w.h) for x in range(w.w) if w.tile(x, y) == "g" and
+                        any(w.tile(x + dx, y + dy) == "r" for dx in (-1, 0, 1) for dy in (-1, 0, 1)))
+        r = do("put", item=f"o{st['id']}", into="water")
+        self.assertIn("hisses out", r["text"]); self.assertEqual(st["fuel"], fuel)
+        # digging already-turned soil says it is dug out instead of a bare "you dig deeper"
+        b.x, b.y = next((x, y) for y in range(w.h) for x in range(w.w) if w.tile(x, y) == "g" and
+                        not any(w.tile(x + dx, y + dy) == "r" for dx in (-1, 0, 1) for dy in (-1, 0, 1)))
+        w.terrain[b.y][b.x] = "s"
+        texts = [do("dig")["text"] for _ in range(6)]
+        self.assertTrue(any("dug out" in t or "stone" in t for t in texts))
+
+    def test_weather_ending_is_said(self):
+        w = World(seed=5); w.weather.update(kind="rain", until=0, forced_until=0)
+        seen = []
+        for _ in range(400):
+            w.events = []; w.step(60)
+            seen += [e["text"] for e in w.events if e["kind"] == "weather"]
+            if w.weather["kind"] in ("clear", "cloudy", "fog"): break
+        self.assertTrue(any("stops" in t or "passes" in t for t in seen), seen)
+
+    def test_food_rotting_in_hand_is_announced(self):
+        f = self._hold("berry"); f["rot"] = 0.999
+        self.w.events = []; self.w.step(60 * 24)
+        ev = [e for e in self.w.events if e["kind"] == "rotted_away"]
+        self.assertTrue(ev and ev[0]["holder"] == self.b.id)
+        self.assertNotIn(f["id"], self.w.objects)
+
+    def test_rain_putting_a_fire_out_is_said_once(self):
+        for seed in range(30):
+            w = World(seed=seed); w.weather.update(kind="rain", forced_until=10**9)
+            x, y = next((x, y) for y in range(w.h) for x in range(w.w) if w.terrain[y][x] == "g")
+            lg = w.add("branch", x, y); w.ignite(lg, 0.5)
+            kinds = []
+            for _ in range(60): w.step(1); kinds += [e["kind"] for e in w.events]
+            if "fire_out" in kinds:
+                self.assertNotIn("fire_burnt_out", kinds); return
+        self.fail("rain never put a fire out")
+
+    def test_sticks_in_burning_grass_usually_catch(self):
+        caught = 0
+        for seed in range(20):
+            w = World(seed=seed); w.weather.update(kind="clear", forced_until=10**9)
+            x, y = next((x, y) for y in range(w.h) for x in range(w.w) if w.terrain[y][x] == "g")
+            g = w.add("dry_grass", x, y); st = w.add("stick", x, y)
+            w.ignite(g, 0.3)
+            for _ in range(6): w.step(1)
+            caught += bool(st.get("burning") or st["id"] not in w.objects)
+        self.assertGreaterEqual(caught, 14, "a dry stick lying in burning grass should usually catch before the grass burns out")
+
     def test_wet_wood_does_not_ignite(self):
         stick = self._hold("stick", wet=1.0)
         log = self.w.add("log", self.b.x, self.b.y, wet=1.0)
