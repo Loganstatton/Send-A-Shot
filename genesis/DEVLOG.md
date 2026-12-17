@@ -38,3 +38,17 @@ The tests use a clearly labelled test double in place of the model; it lives onl
 
 **Not verified yet (needs the PC):** the qwen3:14b download and its speed on the RTX 5070 Ti, and the Windows launcher itself (it was
 written for Windows 11 cmd and checked for CRLF line endings, but could not be run here).
+
+## Cloud deployment (Render + Claude Haiku 5.5)
+
+Runs unattended on Render (`render.yaml`), with an access key, a daily call budget and auto-resume after model errors.
+Measured live: a 30-day jump took 54 s and 15 model calls (about $0.009); a 1-day full-detail jump takes about 6 min and 70 calls.
+
+Bugs found on the live deployment and fixed:
+* The model sometimes wrote a sentence before its JSON; the JSON is now extracted, and the server retries after an error.
+* `go_to` stopped short or wandered around water; it now follows a shortest path and arrives within reach.
+* A month jump ran at accelerated fidelity (about 70 min); beyond 7 days the auto setting now uses historical.
+* A collapsed being never woke: the collapse check ran before the wake-up check while integrity was still at the floor.
+* While the mind was thinking, the screen showed the body from before a jump; the live body is now shown.
+* The activity panel was emptied by every restart, and an open page stopped updating; the feed is now saved and numbering continues.
+* `wait` with 0 hours made the being idle for a full hour; 0 now means a short pause (15 min).
