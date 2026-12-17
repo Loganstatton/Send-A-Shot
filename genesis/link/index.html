@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Genesis</title>
-<meta name="claude:search" content="Genesis is a living two-agent world simulation: two beings start with no memories, names or knowledge and learn to survive by trial and error in a world of water, plants, animals, weather and seasons. You watch the map, follow either being, read their thoughts, memories and beliefs, and speak to them as an unexplained voice. It looks like a dark, top-down terrain map with a lab dashboard of tabs beside it. Similar to an artificial-life sandbox or emergence observatory.">
+<meta name="claude:search" content="Genesis is an artificial-life world where two blank beings learn to survive from nothing, invent their own sounds, and have children who learn from them. No language model drives them. A translator reads what each being has learned and turns your words into their own sounds when they have one. It looks like a dark, top-down terrain map with a lab dashboard of tabs beside it. Similar to an emergence or evolution sandbox.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -31,7 +31,6 @@ canvas{display:block;width:100%;height:100%}
 .ctl button{background:#0a0f0cc7;color:#f4efe6;border-color:#ffffff2a;min-width:44px;padding:0 10px}
 .ctl button.on{background:#f4efe6;color:#0a0f0c}
 .ctl .sp{flex:1}
-.mindbtn{position:absolute;right:12px;top:12px}
 .zoom{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:6px}
 .zoom button{background:#0a0f0cc7;color:#f4efe6;border-color:#ffffff2a;width:44px;padding:0}
 .side{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--bg)}
@@ -54,6 +53,8 @@ canvas{display:block;width:100%;height:100%}
 .tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--line);margin-right:6px}
 .tag.lt{background:var(--moss);color:var(--bg)}
 .tag.leak{background:var(--bad);color:#fff}
+.snd{font-family:Sora,Inter,sans-serif;color:var(--moss)}
+details{margin-top:8px}summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
 textarea{width:100%;min-height:90px;resize:vertical}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 .flex{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -65,7 +66,7 @@ td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertic
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
 #toast.show{opacity:1}
 .load{position:absolute;inset:0;display:grid;place-items:center;color:#f4efe6;background:#0a0f0c;font-family:Sora;font-size:20px;text-align:center;padding:20px}
-@media(max-width:900px){.app{grid-template-columns:1fr;grid-template-rows:48dvh minmax(0,1fr)}.side{border-left:0;border-top:1px solid var(--line)}.brand{font-size:20px}.ctl{bottom:8px;left:8px;right:8px;gap:4px;flex-wrap:nowrap}.ctl button{min-width:0;padding:0 9px;font-size:14px}.zoom{right:8px}.mindbtn{top:auto;bottom:60px;right:8px}}
+@media(max-width:900px){.app{grid-template-columns:1fr;grid-template-rows:48dvh minmax(0,1fr)}.side{border-left:0;border-top:1px solid var(--line)}.brand{font-size:20px}.ctl{bottom:8px;left:8px;right:8px;gap:4px;flex-wrap:nowrap}.ctl button{min-width:0;padding:0 9px;font-size:14px}.zoom{right:8px}}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 [hidden]{display:none!important}
 </style>
@@ -75,7 +76,6 @@ td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertic
   <div class="stage" id="stage">
     <canvas id="map" aria-label="Map of the world"></canvas>
     <div class="bar"><span class="brand">Genesis</span><span class="clock" id="clock">Loading…</span></div>
-    <button class="mindbtn hot" id="mindbtn" hidden>Wake the minds</button>
     <div class="ctl">
       <button id="sp0" title="Pause" aria-label="Pause">❚❚</button>
       <button id="sp1" title="Normal speed">1×</button>
@@ -83,8 +83,9 @@ td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertic
       <button id="sp3" title="Faster">15×</button>
       <button id="sp4" title="Fastest">60×</button>
       <span class="sp"></span>
-      <button id="fa" title="Follow subject A">A</button>
-      <button id="fb" title="Follow subject B">B</button>
+      <button id="fprev" aria-label="Previous being">‹</button>
+      <button id="fol" title="Follow this being">A</button>
+      <button id="fnext" aria-label="Next being">›</button>
     </div>
     <div class="zoom"><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button></div>
     <div class="load" id="loading">Opening the world…</div>
@@ -104,8 +105,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), 2600); };
 const SPEEDS = [0, 4, 16, 60, 240];
-const ui = { tab: 'subjects', who: 'A', follow: 'A', zoom: innerWidth > 900 ? 14 : 11, cx: 0, cy: 0, speed: 1, memq: '' };
-let sim = null, expId = null, store = null, sample = null, dirty = false, lastSave = Date.now(), minds = false;
+const ui = { tab: 'beings', who: 'A', follow: 'A', vt: 'all', zoom: innerWidth > 900 ? 14 : 11, cx: 0, cy: 0, speed: 1, memq: '' };
+let sim = null, expId = null, store = null, sample = null, dirty = false, lastSave = Date.now();
 
 /* -------------------------------------------------------------- storage */
 async function pack(obj) {
@@ -174,7 +175,7 @@ async function save(why) {
   if (saving) { again = why || again || 'auto'; return; }
   saving = true;
   try {
-    const meta = { name: sim.meta.name, seed: sim.meta.seed, day: sim.world.day, tick: sim.world.tick, updated: Date.now(), alive: sim.agents.filter(a => a.body.alive).length, created: sim.meta.created };
+    const meta = { v: 2, name: sim.meta.name, seed: sim.meta.seed, day: sim.world.day, tick: sim.world.tick, updated: Date.now(), alive: sim.agents.filter(a => a.body.alive).length, created: sim.meta.created };
     await store.save(expId, meta, await pack(sim));
     dirty = false; lastSave = Date.now();
     if (why === 'manual') toast('Saved');
@@ -187,21 +188,27 @@ async function save(why) {
 const newId = () => 'e' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
 async function setPref(p) { try { await store.setPref(Object.assign(await store.getPref(), p)); } catch (e) { } }
 
-/* -------------------------------------------------------------- minds */
-async function think(system, prompt) {
-  const v = await sample.json(system + '\n\n' + prompt, { modelTier: 'quick' });
-  if (!v || typeof v !== 'object') throw new Error('the mind returned no JSON');
-  return v;
-}
-async function wakeMinds(fromClick) {
-  if (!sample) { toast('Asking Claude is not available in this view.'); return; }
-  minds = true; sim.think = think; sim.llmError = ''; sim.backoffUntil = 0;
-  $('mindbtn').hidden = true;
-  if (fromClick) setPref({ minds: true });
-  for (const a of sim.agents) a.last_think = sim.world.tick - sim.cfg.think_interval + 5;
+/* -------------------------------------------------------------- fluent translation (optional) */
+const fluent = {};
+async function fluentTranslate(aid) {
+  const a = sim.agent(aid); if (!a || !sample) return;
+  const data = G.readMind(sim, a);
+  fluent[aid] = { busy: true, tick: sim.world.tick }; render(true);
+  const prompt = `You are a translator. Below is data read out of one simulated being's learned associations: what it is doing, feeling, has learned from its own experience, and the sounds it uses. Rewrite it as a short first-person statement in very plain words, 3 to 6 short sentences, as a translation of what is in its head.
+Rules: use only facts present in the data. Do not add knowledge, reasons, names or ideas that are not in it. Call things only by the English labels in the data. If the data is thin, keep it short and simple. If it uses sounds, you may quote them with their meaning in brackets.
+Reply as JSON: {"translation": "..."}
+
+DATA:
+${JSON.stringify({ doing: data.doing, feels: data.feels, emotions: data.emotions, knows: data.knows.map(k => k.text), words: data.words.slice(0, 10).map(w => `"${w.sound}" = ${w.means} (${w.conf}% sure)`), voice: data.voice, bonds: data.bonds, young: data.young })}`;
+  try {
+    const v = await sample.json(prompt, { modelTier: 'quick' });
+    const t = v && typeof v.translation === 'string' ? v.translation.trim().slice(0, 900) : '';
+    fluent[aid] = { text: t || 'The translator returned nothing.', tick: sim.world.tick };
+  } catch (e) {
+    fluent[aid] = { error: e && e.code === 'rate_limited' ? 'Too many requests just now; try again in a minute.' : e && e.code === 'not_granted' ? 'Permission to ask Claude was not given.' : 'Claude could not be reached just now.', tick: sim.world.tick };
+  }
   render(true);
 }
-function sleepMinds() { minds = false; sim.think = null; sim.queue = []; $('mindbtn').hidden = !sample; setPref({ minds: false }); render(true); }
 
 /* -------------------------------------------------------------- map */
 const cv = $('map'), ctx = cv.getContext('2d');
@@ -258,13 +265,25 @@ function drawMap() {
   const st = w.weather.state;
   if (st === 'rain' || st === 'storm' || st === 'snow') { ctx.fillStyle = st === 'snow' ? 'rgba(240,245,255,.10)' : 'rgba(120,150,190,.14)'; ctx.fillRect(0, 0, W, H); }
   for (const a of sim.agents) {
-    const [px, py] = P(a.x, a.y), col = a.aid === 'A' ? '#ffd24a' : '#6fd0ff';
-    ctx.strokeStyle = col; ctx.lineWidth = 2 * d; ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(px, py, viewRadius(a) * z, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
-    circ(px, py, Math.max(6 * d, z * 0.55), a.body.alive ? col : '#777');
-    ctx.fillStyle = '#0a0f0c'; ctx.font = `700 ${Math.max(9 * d, z * 0.6)}px Sora, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(a.aid, px, py + d);
+    const [px, py] = P(a.x, a.y), col = colorOf(a.aid), young = a.isYoung(w.tick), sel = a.aid === ui.who;
+    if (a.body.alive && (sel || sim.agents.length <= 3)) { ctx.strokeStyle = col; ctx.lineWidth = 2 * d; ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(px, py, viewRadius(a) * z, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
+    const r = Math.max((young ? 4.5 : 6) * d, z * (young ? 0.38 : 0.55));
+    if (sel) circ(px, py, r + 2.5 * d, '#f4efe6');
+    circ(px, py, r, a.body.alive ? col : '#777');
+    ctx.fillStyle = '#0a0f0c'; ctx.font = `700 ${Math.max((young ? 7 : 9) * d, z * (young ? 0.42 : 0.6))}px Sora, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(a.aid, px, py + d);
+  }
+  // recent sounds float above the speaker
+  for (const e of sim.mem.logs.slice(-12)) {
+    if (e.ch !== 'sound' || w.tick - e.tick > 40) continue;
+    const a = sim.agent(e.aid); if (!a) continue;
+    const [px, py] = P(a.x, a.y); ctx.globalAlpha = 1 - (w.tick - e.tick) / 40;
+    ctx.font = `600 ${12 * d}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 3 * d; ctx.strokeStyle = '#0a0f0c'; ctx.strokeText('“' + e.sound + '”', px, py - z * 0.9 - 8 * d); ctx.fillStyle = '#f4efe6'; ctx.fillText('“' + e.sound + '”', px, py - z * 0.9 - 8 * d);
+    ctx.globalAlpha = 1;
   }
 }
 const viewRadius = a => G.viewRadius(sim.world, a.x, a.y);
+const PAL = ['#ffd24a', '#6fd0ff', '#ff8fb1', '#9dff7a', '#c39bff', '#ffb347', '#7af0d0', '#ff6b6b', '#e8e8e8', '#b8e05a'];
+const colorOf = id => { const n = (id.charCodeAt(0) - 65) + 26 * ((parseInt(id.slice(1), 10) || 1) - 1); return PAL[n % PAL.length]; };
 // pan / pinch / wheel
 {
   const pts = new Map(); let pd = 0, pz = 0;
@@ -279,81 +298,100 @@ const viewRadius = a => G.viewRadius(sim.world, a.x, a.y);
 }
 
 /* -------------------------------------------------------------- panels */
-const TABS = [['subjects', 'Subjects'], ['mind', 'Mind'], ['voice', 'Voice'], ['dialogue', 'Dialogue'], ['knowledge', 'Knowledge'], ['memory', 'Memory'], ['history', 'History'], ['lab', 'Lab']];
+const TABS = [['beings', 'Beings'], ['mind', 'Translator'], ['voice', 'Voice'], ['language', 'Language'], ['knowledge', 'Knowledge'], ['memory', 'Memory'], ['history', 'History'], ['lab', 'Lab']];
 $('tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('');
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { ui.tab = b.dataset.tab; render(true); } });
-const fmtT = t => { const d = Math.floor(t / 1440), m = t % 1440; return `day ${d}, ${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const fmtT = t => { const d = Math.floor(t / 1440), m = ((t % 1440) + 1440) % 1440; return `day ${d}, ${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const bar = (label, v, mode) => { const p = Math.round(G.clamp(v) * 100), inv = mode === 'inv', bad = inv ? v < 0.3 : v > 0.7, warn = inv ? v < 0.55 : v > 0.45, cls = mode === 'n' ? 'n' : bad ? 'bad' : warn ? 'warn' : ''; return `<div class="row"><span>${label}</span><span class="track"><i class="${cls}" style="width:${p}%"></i></span><span>${p}</span></div>`; };
-const name = a => a.emo.self_name ? `${esc(a.emo.self_name)} <span class="muted">(${a.aid})</span>` : 'Subject ' + a.aid;
-const whoSel = () => `<div class="who">${sim.agents.map(a => `<button data-who="${a.aid}" class="${ui.who === a.aid ? 'on' : ''}">${a.aid}${a.emo.self_name ? ' · ' + esc(a.emo.self_name) : ''}</button>`).join('')}</div>`;
+const dot = id => `<span class="dot" style="background:${colorOf(id)}"></span>`;
+const ageOf = a => Math.floor(a.age(sim.world.tick));
+const whoSel = () => { if (!sim.agent(ui.who)) ui.who = (sim.living()[0] || sim.agents[0] || {}).aid; return `<div class="who">${sim.agents.map(a => `<button data-who="${a.aid}" class="${ui.who === a.aid ? 'on' : ''}">${a.aid}${a.body.alive ? '' : ' †'}</button>`).join('')}</div>`; };
+const sndTag = s => `<b class="snd">“${esc(s)}”</b>`;
 let lastHTML = '', lastRender = 0;
 function render(force) {
   if (!sim) return;
   const now = performance.now(); if (!force && now - lastRender < 700) return; lastRender = now;
   const w = sim.world;
-  $('clock').textContent = `Day ${w.day} · ${String(Math.floor(w.hour)).padStart(2, '0')}:${String(w.tick % 60).padStart(2, '0')} · ${w.season} · ${w.weather.state} · ${Math.round(w.ambientTemp())}°C` + (sim.waiting() ? ' · thinking…' : '');
+  $('clock').textContent = `Day ${w.day} · ${String(Math.floor(w.hour)).padStart(2, '0')}:${String(w.tick % 60).padStart(2, '0')} · ${w.season} · ${w.weather.state} · ${Math.round(w.ambientTemp())}°C · ${sim.living().length} alive`;
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === ui.tab);
   const banner = $('banner');
-  if (!sample) { banner.hidden = false; banner.textContent = 'Asking Claude is unavailable in this view, so the beings act on learned habit alone and have no inner voice.'; }
-  else if (!minds) { banner.hidden = false; banner.textContent = 'The minds are asleep: the bodies act on learned habit only. Tap “Wake the minds” to give them thoughts and speech.'; }
-  else if (sim.llmError) { banner.hidden = false; banner.textContent = 'The minds could not be reached (' + sim.llmError.slice(0, 120) + '). Bodies continue on habit; retrying shortly.'; }
-  else banner.hidden = true;
+  if (!sim.living().length) { banner.hidden = false; banner.textContent = 'No beings are left alive in this world. Start a new world in Lab.'; } else banner.hidden = true;
+  syncCtl();
   if (document.activeElement && $('pane').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !force) return;
   const html = PANES[ui.tab]();
   if (html !== lastHTML) { const st = $('pane').scrollTop; $('pane').innerHTML = html; $('pane').scrollTop = st; lastHTML = html; }
   if (force && ui.tab === 'lab') fillExps();
 }
 const PANES = {
-  subjects() {
-    return sim.agents.map(a => {
+  beings() {
+    const t = sim.world.tick;
+    const cards = sim.agents.map(a => {
       const b = a.body, dc = a.disc(), e = a.emo.v;
-      return `<div class="card"><h3><span class="dot" style="background:${a.aid === 'A' ? 'var(--a)' : 'var(--b)'}"></span>${name(a)}</h3>
-      <p class="muted">${b.alive ? esc(a.action_label) : 'Died of ' + esc(b.cause_of_death)}${b.asleep && a.action_label !== 'sleeping' ? ' · asleep' : ''}${a.think_pending ? ' · thinking' : ''}</p>
-      ${a.thought ? `<p class="q">${esc(a.thought)}</p>` : ''}
-      ${bar('Health', b.health, 'inv')}${bar('Hunger', b.hunger)}${bar('Thirst', b.thirst)}${bar('Fatigue', b.fatigue)}${bar('Pain', b.pain)}${bar('Sickness', b.sickness)}${bar('Cold', dc.cold)}
-      <div class="muted" style="margin:6px 0">Body ${b.temp.toFixed(1)}°C · injury ${Math.round(b.injury * 100)} · wet ${Math.round(b.wet * 100)}</div>
-      <div class="muted" style="margin-top:8px">Feelings</div>
+      const kin = [a.parents.length ? 'child of ' + a.parents.join(' and ') : 'one of the first two', a.children.length ? 'parent of ' + a.children.join(', ') : ''].filter(Boolean).join(' · ');
+      const bonds = Object.entries(a.bond).filter(([, v]) => v > 0.05).sort((x, y) => y[1] - x[1]).slice(0, 4);
+      return `<div class="card"><h3>${dot(a.aid)}${a.aid} <span class="muted" style="font-family:Inter;font-weight:400">${ageOf(a)} days old · generation ${a.gen}${a.isYoung(t) ? ' · child' : ''}${a.preg ? ' · carrying a child' : ''}</span></h3>
+      <p class="muted">${esc(kin)}</p>
+      <p>${b.alive ? esc(a.action_label) + (b.asleep && a.action_label !== 'sleeping' ? ' · asleep' : '') : 'Died of ' + esc(b.cause_of_death)}</p>
+      ${b.alive ? `${bar('Health', b.health, 'inv')}${bar('Hunger', b.hunger)}${bar('Thirst', b.thirst)}${bar('Fatigue', b.fatigue)}${bar('Pain', b.pain)}${bar('Sickness', b.sickness)}${bar('Cold', dc.cold)}
+      <details><summary class="muted">Feelings and bonds</summary>
       ${['curiosity', 'fear', 'happiness', 'sadness', 'loneliness', 'anger'].map(k => bar(k[0].toUpperCase() + k.slice(1), e[k], 'n')).join('')}
-      ${bar('Trust other', a.emo.trust_other, 'n')}${bar('Attachment', a.emo.attachment, 'n')}${bar('Trust voice', a.emo.trust_voice, 'n')}
+      ${bar('Trust voice', a.emo.trust_voice, 'n')}
+      ${bonds.map(([id, v]) => bar('Bond ' + esc(id), v, 'n')).join('') || '<p class="muted">No bonds yet.</p>'}</details>` : ''}
       </div>`;
-    }).join('') + `<p class="note">Every value above comes from the simulation. Need bars turn orange, then red, as a need grows urgent; feelings are shown in blue-grey.</p>`;
+    }).join('');
+    const gr = sim.graves.slice(-12).reverse();
+    return cards + (gr.length ? `<div class="card"><h3>Gone</h3><ul class="list">${gr.map(g => `<li>${esc(g.aid)} · generation ${g.gen} · died of ${esc(g.cause)} at ${Math.floor((g.died - g.born) / G.DAY)} days</li>`).join('')}</ul></div>` : '')
+      + `<p class="note">Every value comes from the simulation. Beings become adults at ${G.ADULT_AGE} days. Two adults who have bonded can have a child; children start with no knowledge and no words.</p>`;
   },
   mind() {
-    const a = sim.agent(ui.who), leak = Object.entries(a.leak);
-    return whoSel() + `<div class="card"><h3>${name(a)}</h3>
-      <p class="q">${a.thought ? esc(a.thought) : '<span class="muted">No thought yet.</span>'}</p>
-      <p class="muted">Feeling: ${esc(a.feeling || '—')} · Intention: ${esc(a.llm_intent && sim.world.tick < a.llm_intent.until ? a.llm_intent.desc : 'none')}</p></div>
-      <div class="card"><h3>About the other being</h3><p>${esc(a.emo.impression_other) || '<span class="muted">No impression yet.</span>'}</p></div>
-      <div class="card"><h3>About the voice</h3><p>${esc(a.emo.impression_voice) || '<span class="muted">No opinion yet.</span>'}</p><p class="muted">Trust in the voice: ${Math.round(a.emo.trust_voice * 100)}%. It starts at 50% and moves only by what the being concludes.</p></div>
-      <div class="card"><h3>Beliefs</h3>${a.beliefs.length ? `<ul class="list">${a.beliefs.slice(-15).reverse().map(b => `<li>${esc(b.text)} <span class="muted">· ${fmtT(b.tick)}</span></li>`).join('')}</ul>` : '<p class="muted">None yet.</p>'}</div>
-      <div class="card"><h3>Words it made</h3>${Object.keys(a.lexicon).length ? `<ul class="list">${Object.entries(a.lexicon).map(([s, w]) => `<li><b>${esc(w)}</b> = ${esc(s.replace(/-/g, ' '))}</li>`).join('')}</ul>` : '<p class="muted">None yet.</p>'}</div>
-      <div class="card"><h3>Prior-knowledge leakage</h3><p class="muted">Words the language model used before the being could have learned them (nobody said them first). This measures contamination; it does not hide it.</p>${leak.length ? leak.sort((x, y) => y[1].count - x[1].count).map(([w, e]) => `<span class="tag leak">${esc(w)} ×${e.count}</span>`).join(' ') : '<p class="muted">None detected.</p>'}</div>`;
+    const a = sim.agent(ui.who); if (!a) return whoSel();
+    const m = G.readMind(sim, a), f = fluent[a.aid];
+    return whoSel() + `<div class="card"><h3>${dot(a.aid)}Reading ${a.aid}'s mind</h3>
+      <p class="muted">The translator reads only what ${a.aid} has learned for itself. English labels are the translator's; ${a.aid} has no English.</p>
+      <p><b>Doing:</b> ${esc(m.doing)}</p>
+      <p><b>Feels:</b> ${esc([...m.feels, ...m.emotions].join(', ') || 'at ease')}</p></div>
+      <div class="card"><h3>What it knows</h3>${m.knows.length ? `<ul class="list">${m.knows.map(k => `<li>${esc(k.text)} <span class="muted">· ${k.n} time${k.n !== 1 ? 's' : ''}${k.watched ? ', mostly by watching others' : ''}</span></li>`).join('')}</ul>` : '<p class="muted">Nothing settled yet.</p>'}</div>
+      <div class="card"><h3>Its sounds</h3>${m.words.length ? `<table><thead><tr><th>Sound</th><th>Means to it</th><th>Sure</th></tr></thead><tbody>${m.words.map(w => `<tr><td>${sndTag(w.sound)}${w.origin === 'voice' ? ' <span class="tag">from your voice</span>' : ''}</td><td>${esc(w.means)}</td><td>${w.conf}%</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No sounds with a meaning yet.</p>'}</div>
+      <div class="card"><h3>The voice</h3><p>It has heard you ${m.voice.heard} time${m.voice.heard !== 1 ? 's' : ''}. Following you helped it ${m.voice.helped} time${m.voice.helped !== 1 ? 's' : ''} and hurt it ${m.voice.misled}. Trust: ${m.voice.trust}%.</p></div>
+      ${m.bonds.length ? `<div class="card"><h3>Bonds</h3><ul class="list">${m.bonds.map(b => `<li>${dot(b.aid)} ${esc(b.aid)}${b.kin ? ' (' + b.kin + ')' : ''}: ${b.strength}%</li>`).join('')}</ul></div>` : ''}
+      <div class="card"><h3>Fluent translation</h3>
+      <p class="muted">Optional. Claude rewords the readout above as plain first-person speech. It is told to add nothing; it only changes the wording, never the being.</p>
+      ${f && f.busy ? '<p class="muted">Translating…</p>' : f && f.text ? `<p class="q">${esc(f.text)}</p><p class="muted">Worded by Claude from the data at ${fmtT(f.tick)}.</p>` : f && f.error ? `<p class="muted">${esc(f.error)}</p>` : ''}
+      ${sample ? `<button id="bfluent" ${f && f.busy ? 'disabled' : ''}>Translate fluently</button>` : '<p class="muted">Not available in this view.</p>'}</div>
+      <div class="card"><h3>Latest memories</h3><ul class="list">${m.recent.slice().reverse().map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
   },
   voice() {
-    const items = sim.voiceItems.slice(-40).reverse();
-    return `<div class="card"><h3>Speak as the voice</h3><p class="muted">They hear it inside their minds, from nowhere. They decide for themselves whether to trust it.</p>
-      <label for="vt">Speak to</label><select id="vt"><option value="both">Both</option><option value="A">A only</option><option value="B">B only</option></select>
-      <label for="vx">Words</label><textarea id="vx" placeholder="Say something to them…"></textarea>
-      <div class="flex" style="margin-top:8px"><button class="hot" id="vsend">Speak</button>${!minds ? '<span class="muted">Minds asleep: they will hear and remember, but cannot answer.</span>' : ''}</div></div>
-      <ul class="list">${items.map(v => `<li><span class="tag">${v.aid}</span><span class="muted">${fmtT(v.tick)}</span><div>“${esc(v.text)}”</div>
-      ${v.reply ? `<div class="q">${esc(v.reply)}</div>` : v.error ? `<div class="muted">${esc(v.error)}</div>` : v.reply === '' ? `<div class="muted">It chose not to answer.${v.thought ? ' Thought: “' + esc(v.thought) + '”' : ''}</div>` : '<div class="muted">Waiting for its mind…</div>'}</li>`).join('')}</ul>`;
+    const items = sim.voiceItems.slice(-40).reverse(), living = sim.living();
+    return `<div class="card"><h3>Speak to them</h3><p class="muted">Type in English. The translator swaps each word for that being's own sound if it has one. Words it has no sound for reach it as strange noise; if you keep using a word near the thing it means, it may learn it from you. Grammar words are dropped.</p>
+      <label for="vt">Speak to</label><select id="vt"><option value="all">Everyone alive</option>${living.map(a => `<option value="${a.aid}" ${ui.vt === a.aid ? 'selected' : ''}>${a.aid}</option>`).join('')}</select>
+      <label for="vx">Words</label><textarea id="vx" placeholder="e.g. water, wolf danger, eat red berries"></textarea>
+      <div class="flex" style="margin-top:8px"><button class="hot" id="vsend">Speak</button></div></div>
+      <ul class="list">${items.map(v => `<li><span class="tag">${esc(v.aid)}</span><span class="muted">${fmtT(v.tick)}</span>
+        <div>You: “${esc(v.text)}”</div>
+        <div>It heard: ${v.heard ? sndTag(v.heard) : '<span class="muted">nothing</span>'}</div>
+        <div class="muted">${v.parts.filter(p => !p.skip).map(p => `${esc(p.en)} → ${p.sound ? '“' + esc(p.sound) + '”' : 'no word (noise)'}`).join(' · ')}</div>
+        <div class="muted">${esc(v.reaction)}</div>
+        ${v.reply ? `<div class="q">It answered ${sndTag(v.reply.sound)}: ${esc(v.reply.gloss.text)}${v.reply.gloss.conf ? ` (${Math.round(v.reply.gloss.conf * 100)}% sure)` : ''}</div>` : ''}</li>`).join('')}</ul>`;
   },
-  dialogue() {
-    const L = sim.mem.logs.filter(e => e.ch === 'speech' || e.ch === 'thought').slice(-80).reverse();
-    return `<p class="muted">What they said aloud, and what they thought. Newest first.</p><ul class="list">${L.map(e => e.ch === 'speech'
-      ? `<li><span class="tag">${e.aid} said</span><span class="muted">${fmtT(e.tick)}${e.heard ? ' · heard' : ' · nobody heard'}</span><div><b>“${esc(e.words)}”</b></div></li>`
-      : `<li><span class="tag">${e.aid} thought</span><span class="muted">${fmtT(e.tick)} · ${esc(e.reason)}</span><div>${esc(e.thought)}</div>${e.intention ? `<div class="muted">Intends: ${esc(e.intention)}</div>` : ''}${e.leaked && e.leaked.length ? e.leaked.map(w => `<span class="tag leak">${esc(w)}</span>`).join('') : ''}</li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul>`;
+  language() {
+    const shared = sim.sharedLanguage(), t = sim.world.tick;
+    const L = sim.mem.logs.filter(e => e.ch === 'sound').slice(-60).reverse();
+    return `<div class="card"><h3>Shared words</h3><p class="muted">Sounds that two or more living beings now link to the same thing. Nobody gave them these words.</p>
+      ${shared.length ? `<table><thead><tr><th>Sound</th><th>Means</th><th>Used by</th></tr></thead><tbody>${shared.map(w => `<tr><td>${sndTag(w.sound)}</td><td>${esc(w.means)}</td><td>${w.speakers.map(esc).join(', ')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">None yet. Beings must spend time near each other for sounds to settle.</p>'}</div>
+      <div class="card"><h3>Sounds made</h3><ul class="list">${L.map(e => { const a = sim.agent(e.aid), g = a ? G.glossSound(a, e.sound) : null; return `<li>${dot(e.aid)} ${esc(e.aid)} ${sndTag(e.sound)} <span class="muted">${fmtT(e.tick)} · ${esc({ excited: 'excited', alarm: 'alarm', cry: 'cry', reply: 'answering you' }[e.why] || e.why)}${e.how === 'new' ? ' · new sound' : e.how === 'babble' ? ' · babble' : ''} · ${e.hearers.length ? 'heard by ' + e.hearers.join(', ') : 'nobody heard'}</span>${g && g.ref ? `<div class="muted">to ${esc(e.aid)} it means: ${esc(g.text)}</div>` : ''}</li>`; }).join('') || '<li class="muted">No sounds yet.</li>'}</ul></div>`;
   },
   knowledge() {
-    const a = sim.agent(ui.who), rows = Object.entries(a.learner.stats).sort((x, y) => y[1].n - x[1].n).slice(0, 60);
-    return whoSel() + `<p class="muted">What its body has actually learned from experience (or from watching the other). This is the only verified knowledge it has. Labels are what it perceives, never true names.</p>
-      <table class="stack"><thead><tr><th>Action</th><th>Thing</th><th>Learned effect</th><th>Tries</th></tr></thead><tbody>${rows.map(([k, s]) => { const i = k.indexOf('|'); const fx = G.effectWords(s.eff); return `<tr><td>${esc(k.slice(0, i).replace('_', ' '))}</td><td>${esc(k.slice(i + 1))}</td><td>${esc(fx.join(', ') || (s.notes[s.notes.length - 1] || '').slice(0, 70))}${s.delayed ? ' <span class="tag leak">later sick</span>' : ''}</td><td>${s.own}${s.seen ? ' +' + s.seen + ' seen' : ''}</td></tr>`; }).join('')}</tbody></table>`;
+    const a = sim.agent(ui.who); if (!a) return whoSel();
+    const rows = Object.entries(a.learner.stats).sort((x, y) => y[1].n - x[1].n).slice(0, 60);
+    return whoSel() + `<p class="muted">Raw learned associations: what each action did to its body, from doing it or watching others. Labels are appearances, never true names.</p>
+      <table><thead><tr><th>Action</th><th>Thing</th><th>Learned effect</th><th>Tries</th></tr></thead><tbody>${rows.map(([k, s]) => { const i = k.indexOf('|'); const fx = G.effectWords(s.eff); return `<tr><td>${esc(k.slice(0, i).replace('_', ' '))}</td><td>${esc(k.slice(i + 1))}</td><td>${esc(fx.join(', ') || (s.notes[s.notes.length - 1] || '').slice(0, 70))}${s.delayed ? ' <span class="tag leak">later sick</span>' : ''}</td><td>${s.own}${s.seen ? ' +' + s.seen + ' seen' : ''}</td></tr>`; }).join('')}</tbody></table>`;
   },
   memory() {
-    const a = sim.agent(ui.who), q = ui.memq.toLowerCase();
-    const m = sim.mem.m[a.aid].filter(r => !q || r.text.toLowerCase().includes(q)).slice(-120).reverse();
-    return whoSel() + `<label for="mq">Search memories</label><input id="mq" value="${esc(ui.memq)}" placeholder="e.g. sickness, voice, flicker">
-      <p class="muted">${sim.mem.m[a.aid].length} memories, ${sim.mem.m[a.aid].filter(r => r.lt).length} long-term. Salient memories become long-term during sleep; faint old ones fade.</p>
+    const a = sim.agent(ui.who); if (!a) return whoSel();
+    const q = ui.memq.toLowerCase(), all = sim.mem.m[a.aid] || [];
+    const m = all.filter(r => !q || r.text.toLowerCase().includes(q)).slice(-120).reverse();
+    return whoSel() + `<label for="mq">Search memories</label><input id="mq" value="${esc(ui.memq)}" placeholder="e.g. sickness, sound, flicker">
+      <p class="muted">${all.length} memories, ${all.filter(r => r.lt).length} long-term. Written by the simulator in English for you; the being itself has no words for them.</p>
       <ul class="list">${m.map(r => `<li>${r.lt ? '<span class="tag lt">long-term</span>' : ''}<span class="muted">${fmtT(r.tick)} · ${esc(r.kind)}</span><div>${esc(r.text)}</div></li>`).join('')}</ul>`;
   },
   history() {
@@ -361,96 +399,92 @@ const PANES = {
     return `<p class="muted">Milestones noticed by the observer. The beings never see these labels.</p><ul class="list">${h.map(e => `<li><span class="muted">${fmtT(e.tick)}</span><div>${esc(e.text)}</div></li>`).join('')}</ul>`;
   },
   lab() {
-    const c = sim.cfg;
     return `<div class="card"><h3>This experiment</h3><p>${esc(sim.meta.name)} · seed ${sim.meta.seed} · ${fmtT(sim.world.tick)}</p>
       <p class="muted">Saved to ${store.kind === 'cloud' ? 'your Claude account' : store.kind === 'browser' ? 'this browser only' : 'nowhere (storage unavailable)'} · last saved ${new Date(lastSave).toLocaleTimeString()}</p>
       <div class="flex"><button id="bsave">Save now</button><button id="bcopy">Copy summary</button><button id="bjson">Copy full save</button></div></div>
       <div class="card"><h3>Experiments</h3><div id="exps" class="muted">${expHTML}</div>
       <label for="ename">New experiment name</label><input id="ename" placeholder="Experiment ${new Date().toLocaleDateString()}">
       <label for="eseed">Seed (blank for random)</label><input id="eseed" inputmode="numeric">
-      <div class="flex" style="margin-top:8px"><button class="hot" id="bnew">Start new world</button><button id="brestart">Restart this world with blank minds</button></div></div>
-      <div class="card"><h3>Minds</h3>
-      <p class="muted">${minds ? 'Awake' : 'Asleep'} · ${sim.stats.calls} calls, ${sim.stats.fail} failed${sim.stats.latency ? ', last took ' + sim.stats.latency.toFixed(1) + 's' : ''}. Each thought is one request to Claude on your plan.</p>
-      <div class="flex">${minds ? '<button id="bsleep">Put minds to sleep</button>' : sample ? '<button class="hot" id="bwake">Wake the minds</button>' : ''}</div>
-      <label for="cthink">Minutes of world time between routine thoughts</label><select id="cthink">${[60, 120, 180, 360, 720].map(v => `<option ${c.think_interval === v ? 'selected' : ''} value="${v}">${v / 60} hour${v > 60 ? 's' : ''}</option>`).join('')}</select>
-      <label for="cint">How much a stated intention sways the body</label><select id="cint">${[[0, 'Not at all (ablation)'], [0.3, 'A little'], [0.6, 'Moderately'], [1.2, 'Strongly']].map(([v, n]) => `<option ${c.llm_intent_weight === v ? 'selected' : ''} value="${v}">${n}</option>`).join('')}</select>
-      <label><input type="checkbox" id="csync" ${c.sync_minds ? 'checked' : ''} style="min-height:auto;width:auto"> Hold the world still while a mind is thinking</label></div>
-      <div class="card"><h3>How this works</h3><p class="muted">The world, the bodies and the learning run in this page. Claude writes only the thoughts, speech, names and beliefs, and can only nudge which action the body tries next; the physics decides what happens. The beings perceive appearances, never names. Time passes only while this page is open. Nothing here is conscious; it is a model.</p></div>`;
+      <div class="flex" style="margin-top:8px"><button class="hot" id="bnew">Start new world</button><button id="brestart">Restart this world from the beginning</button></div></div>
+      <div class="card"><h3>Settings</h3><label for="cpop">Most beings alive at once</label><select id="cpop">${[4, 6, 10, 14].map(v => `<option ${sim.cfg.max_pop === v ? 'selected' : ''} value="${v}">${v}</option>`).join('')}</select></div>
+      <div class="card"><h3>How this works</h3><p class="muted">No language model runs any being. Bodies, learning, sounds and births all run in this page. A being learns what things do only by trying them or watching others. It invents sounds at random and links sounds to whatever it perceives when it hears them, so shared words appear only if they keep coinciding. Children start blank and learn from those around them.</p>
+      <p class="muted">The translator is yours, not theirs: it reads their learned links and maps your English onto their sounds. The optional fluent translation asks Claude to reword that readout and nothing else. Time passes only while this page is open. Nothing here is conscious; it is a model.</p></div>`;
   },
 };
 let expHTML = 'Loading…';
 async function fillExps() {
   try {
     const l = (await store.list()).sort((a, b) => (b.updated || 0) - (a.updated || 0));
-    expHTML = l.length ? `<ul class="list">${l.map(e => `<li class="flex"><span style="flex:1"><b>${esc(e.name)}</b>${e.id === expId ? ' <span class="tag lt">open</span>' : ''}<br><span class="muted">day ${e.day ?? 0} · ${e.alive ?? '?'} alive · seed ${esc(e.seed)}</span></span>${e.id !== expId ? `<button data-open="${esc(e.id)}">Open</button><button data-del="${esc(e.id)}" aria-label="Delete ${esc(e.name)}">Delete</button>` : ''}</li>`).join('')}</ul>` : 'None.';
+    expHTML = l.length ? `<ul class="list">${l.map(e => `<li class="flex"><span style="flex:1"><b>${esc(e.name)}</b>${e.id === expId ? ' <span class="tag lt">open</span>' : ''}<br><span class="muted">day ${e.day ?? 0} · ${e.alive ?? '?'} alive · seed ${esc(e.seed)}${e.v !== 2 ? ' · older version' : ''}</span></span>${e.id !== expId ? `${e.v === 2 ? `<button data-open="${esc(e.id)}">Open</button>` : ''}<button data-del="${esc(e.id)}" aria-label="Delete ${esc(e.name)}">Delete</button>` : ''}</li>`).join('')}</ul>` : 'None.';
   } catch (e) { expHTML = 'Could not list experiments.'; }
   if (ui.tab === 'lab') { lastRender = 0; render(false); }
 }
 function md() {
-  const L = [`# Genesis: ${sim.meta.name}`, `Seed ${sim.meta.seed}. Reached ${fmtT(sim.world.tick)}, ${sim.world.season}.`, ''];
+  const L = [`# Genesis: ${sim.meta.name}`, `Seed ${sim.meta.seed}. Reached ${fmtT(sim.world.tick)}, ${sim.world.season}. ${sim.living().length} alive.`, ''];
   for (const a of sim.agents) {
-    L.push(`## Subject ${a.aid}${a.emo.self_name ? ` ("${a.emo.self_name}")` : ''}`, a.body.alive ? 'Alive.' : `Died of ${a.body.cause_of_death}.`);
-    if (a.emo.impression_other) L.push(`- About the other: ${a.emo.impression_other}`);
-    if (a.emo.impression_voice) L.push(`- About the voice: ${a.emo.impression_voice}`);
-    for (const b of a.beliefs.slice(-10)) L.push(`- Belief: ${b.text}`);
-    for (const [s, w] of Object.entries(a.lexicon)) L.push(`- Word: "${w}" = ${s}`);
-    L.push('', 'Learned:', ...G.knowledge(a, 20), '');
+    const m = G.readMind(sim, a);
+    L.push(`## ${a.aid} (generation ${a.gen}, ${m.age} days)`, a.body.alive ? 'Alive.' : `Died of ${a.body.cause_of_death}.`);
+    for (const k of m.knows) L.push(`- Knows: ${k.text}`);
+    for (const w of m.words.slice(0, 12)) L.push(`- Sound "${w.sound}" = ${w.means} (${w.conf}%)`);
+    L.push('');
   }
+  const sh = sim.sharedLanguage(); if (sh.length) L.push('## Shared words', ...sh.map(w => `- "${w.sound}" = ${w.means} (${w.speakers.join(', ')})`), '');
   L.push('## History', ...sim.mem.hist.map(e => `- ${fmtT(e.tick)}: ${e.text}`));
   return L.join('\n');
 }
 async function copy(text, what) { try { await navigator.clipboard.writeText(text); toast(what + ' copied'); } catch (e) { toast('Copy was blocked by the browser.'); } }
 $('pane').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.who) { ui.who = b.dataset.who; render(true); return; }
+  if (b.dataset.who) { ui.who = b.dataset.who; if (ui.follow) ui.follow = ui.who; render(true); return; }
   if (b.id === 'vsend') {
     const t = $('vx').value.trim(); if (!t) return;
-    sim.creatorVoice($('vt').value, t); $('vx').value = ''; dirty = true; toast('They heard you'); render(true);
+    ui.vt = $('vt').value; const out = sim.creatorVoice(ui.vt, t); $('vx').value = ''; dirty = true;
+    toast(out.length ? 'Sent through the translator' : 'Nobody alive to hear it'); render(true);
   }
+  if (b.id === 'bfluent') fluentTranslate(ui.who);
   if (b.id === 'bsave') save('manual');
   if (b.id === 'bcopy') copy(md(), 'Summary');
   if (b.id === 'bjson') copy(JSON.stringify(sim), 'Full save');
-  if (b.id === 'bwake') wakeMinds(true);
-  if (b.id === 'bsleep') sleepMinds();
   if (b.id === 'bnew' || b.id === 'brestart') {
     const seed = b.id === 'brestart' ? sim.meta.seed : (parseInt($('eseed').value, 10) || undefined);
     const nm = b.id === 'brestart' ? sim.meta.name + ' (restart)' : ($('ename').value.trim() || 'Experiment ' + new Date().toLocaleDateString());
-    await save(); start(new G.Simulation({ seed, name: nm, cfg: { think_interval: sim.cfg.think_interval, llm_intent_weight: sim.cfg.llm_intent_weight, sync_minds: sim.cfg.sync_minds } }), newId());
-    await save(); toast('A new world began'); render(true); fillExps();
+    await save(); start(new G.Simulation({ seed, name: nm, cfg: { max_pop: sim.cfg.max_pop } }), newId());
+    await save(); setPref({ current: expId }); toast('A new world began'); render(true); fillExps();
   }
-  if (b.dataset.open) { await save(); try { start(new G.Simulation({ state: await store.load(b.dataset.open) }), b.dataset.open); setPref({ current: expId }); toast('Opened'); } catch (er) { toast('Could not open that experiment.'); } render(true); fillExps(); }
+  if (b.dataset.open) { await save(); try { start(new G.Simulation({ state: await store.load(b.dataset.open) }), b.dataset.open); setPref({ current: expId }); toast('Opened'); } catch (er) { toast(er && er.code === 'old_format' ? 'That world was made by the older version and cannot open here.' : 'Could not open that experiment.'); } render(true); fillExps(); }
   if (b.dataset.del) {
     if (b.dataset.sure) { await store.remove(b.dataset.del); toast('Deleted'); fillExps(); }
     else { b.dataset.sure = 1; b.textContent = 'Tap again to delete'; }
   }
 });
-$('pane').addEventListener('change', e => {
-  const t = e.target;
-  if (t.id === 'cthink') sim.cfg.think_interval = +t.value;
-  if (t.id === 'cint') sim.cfg.llm_intent_weight = +t.value;
-  if (t.id === 'csync') sim.cfg.sync_minds = t.checked;
-  dirty = true;
-});
+$('pane').addEventListener('change', e => { if (e.target.id === 'cpop') { sim.cfg.max_pop = +e.target.value; dirty = true; } if (e.target.id === 'vt') ui.vt = e.target.value; });
 $('pane').addEventListener('input', e => { if (e.target.id === 'mq') { ui.memq = e.target.value; const s = e.target.selectionStart; lastHTML = ''; render(true); const i = $('mq'); if (i) { i.focus(); i.setSelectionRange(s, s); } } });
 
 /* -------------------------------------------------------------- controls */
 function syncCtl() {
   SPEEDS.forEach((_, i) => $('sp' + i).classList.toggle('on', ui.speed === i));
-  $('fa').classList.toggle('on', ui.follow === 'A'); $('fb').classList.toggle('on', ui.follow === 'B');
+  if (sim && !sim.agent(ui.who)) ui.who = (sim.living()[0] || sim.agents[0] || {}).aid;
+  if (sim && ui.follow && !sim.agent(ui.follow)) ui.follow = ui.who;
+  $('fol').textContent = ui.who || '–'; $('fol').classList.toggle('on', !!ui.follow);
+}
+function cycle(dir) {
+  const ids = sim.agents.map(a => a.aid); if (!ids.length) return;
+  const i = ids.indexOf(ui.who); ui.who = ids[(i + dir + ids.length) % ids.length];
+  ui.follow = ui.who; render(true);
 }
 SPEEDS.forEach((_, i) => $('sp' + i).addEventListener('click', () => { ui.speed = i; syncCtl(); }));
-$('fa').addEventListener('click', () => { ui.follow = ui.follow === 'A' ? null : 'A'; ui.who = 'A'; syncCtl(); render(true); });
-$('fb').addEventListener('click', () => { ui.follow = ui.follow === 'B' ? null : 'B'; ui.who = 'B'; syncCtl(); render(true); });
+$('fol').addEventListener('click', () => { ui.follow = ui.follow ? null : ui.who; syncCtl(); });
+$('fprev').addEventListener('click', () => cycle(-1));
+$('fnext').addEventListener('click', () => cycle(1));
 $('zi').addEventListener('click', () => ui.zoom = Math.min(32, ui.zoom * 1.3));
 $('zo').addEventListener('click', () => ui.zoom = Math.max(3, ui.zoom / 1.3));
-$('mindbtn').addEventListener('click', () => wakeMinds(true));
-syncCtl();
 
 /* -------------------------------------------------------------- loop */
 function start(s, id) {
   sim = s; expId = id; sim.onChange = () => { dirty = true; };
-  if (minds) sim.think = think;
   terr = null; lastHTML = '';
+  if (!sim.agent(ui.who)) ui.who = (sim.living()[0] || sim.agents[0]).aid;
+  if (ui.follow) ui.follow = ui.who;
 }
 let acc = 0, last = performance.now();
 function frame(now) {
@@ -459,10 +493,7 @@ function frame(now) {
     const tps = SPEEDS[ui.speed];
     if (tps && !document.hidden) {
       acc += tps * dt; let n = 0; const t0 = performance.now();
-      while (acc >= 1 && n < 300 && performance.now() - t0 < 30) {
-        if (sim.waiting()) { acc = 0; break; }
-        sim.step(); acc--; n++; dirty = true;
-      }
+      while (acc >= 1 && n < 300 && performance.now() - t0 < 30) { sim.step(); acc--; n++; dirty = true; }
       if (acc > 30) acc = 30;
     }
     drawMap(); render(false);
@@ -485,15 +516,19 @@ async function boot() {
     $('retry').onclick = () => location.reload(); return;
   }
   const pref = await store.getPref().catch(() => ({}));
-  const pick = list.find(e => e.id === pref.current) || list.sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
+  const cur = list.filter(e => e.v === 2);
+  const pick = cur.find(e => e.id === pref.current) || cur.sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
+  let fresh = !pick;
   if (pick) {
     try { start(new G.Simulation({ state: await store.load(pick.id) }), pick.id); }
-    catch (e) { $('loading').textContent = 'That saved world could not be read. Open Lab to start another.'; start(new G.Simulation({ name: 'Experiment ' + new Date().toLocaleDateString() }), newId()); }
-  } else { start(new G.Simulation({ name: 'First world' }), newId()); await save(); }
+    catch (e) { fresh = true; }
+  }
+  if (fresh) {
+    start(new G.Simulation({ name: 'First world' }), newId()); await save();
+    if (list.length) toast('A new world began. Your earlier worlds used the old version and are kept in Lab.');
+  }
   setPref({ current: expId });
   $('loading').hidden = true;
-  $('mindbtn').hidden = !sample;
-  if (sample && pref.minds) wakeMinds(false);
   render(true);
 }
 requestAnimationFrame(frame);

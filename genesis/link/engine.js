@@ -1,9 +1,14 @@
-/* Genesis engine (browser port of the Python simulation).
+/* Genesis engine: the pure version.
  *
- * World physics, appearance-only perception, bodies, emotions and the
- * associative learner run here. The language mind is pluggable: the page
- * hands in an async think(system, prompt) function. Nothing in this file
- * fakes a thought when no mind is connected.
+ * World physics, appearance-only perception, bodies, emotions, an
+ * associative learner, vocal learning and reproduction all run here.
+ * No language model takes part in any being's mind. Every sound a being
+ * makes is either invented at random or learned from hearing others, and
+ * its meaning exists only as associations built from experience.
+ *
+ * The translator at the bottom reads those associations for the observer
+ * and turns the observer's words into the beings' own sounds where a
+ * learned equivalent exists. It never adds knowledge to a mind.
  */
 (function (root) {
 'use strict';
@@ -14,6 +19,7 @@ const DEEP = 'D', SHALLOW = 'S', RIVER = 'R', SAND = 's', GRASS = 'g', SOIL = 'd
 const WATER = new Set([DEEP, SHALLOW, RIVER]);
 const MOVE_COST = { D: 3, S: 2, R: 2, s: 1, g: 1, d: 1, f: 2, h: 2, m: 4, c: 1, b: 1 };
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+const ADULT_AGE = 8, OLD_AGE = 70, GESTATION = 2; // days
 const NEIGH8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 
 const ITEMS = {
@@ -103,7 +109,7 @@ class World {
     return v;
   }
   ambientTemp(x, y) {
-    const base = { spring: 12, summer: 24, autumn: 11, winter: -1 }[this.season];
+    const base = { spring: 12, summer: 24, autumn: 11, winter: 4 }[this.season];
     const di = 6 * Math.cos((this.hour - 15) / 24 * 2 * Math.PI);
     const wx = { clear: 0, cloudy: -1.5, rain: -3, storm: -5, snow: -3 }[this.weather.state];
     let t = base + di + wx;
@@ -478,7 +484,7 @@ function viewRadius(world, x, y) {
   for (const f of world.near(x, y, 6)) if (f.kind === 'fire') r = Math.max(r, 6 - cheb(f.x, f.y, x, y) + 2);
   return r;
 }
-function perceive(world, agent, other) {
+function perceive(world, agent, others) {
   const x = agent.x, y = agent.y, r = viewRadius(world, x, y), out = [];
   for (const th of world.near(x, y, r)) {
     if (th.kind === 'fish' && th.p.animal && cheb(th.x, th.y, x, y) > 2) continue;
@@ -501,12 +507,12 @@ function perceive(world, agent, other) {
     else [sig, desc] = TILE_DESC[key];
     out.push({ sig, desc, dist: d, x: xx, y: yy, target: ['tile', xx, yy], kind: 'tile:' + key, mobile: false });
   }
-  if (other) {
+  for (const other of others || []) {
     const d = cheb(other.x, other.y, x, y);
-    if (d <= r) {
-      const dead = !other.body.alive;
-      out.push({ sig: dead ? 'still-other-being' : 'other-being', desc: dead ? 'the other being, shaped like you, lying utterly still and silent' : 'the other being, shaped like you' + (other.body.asleep ? ', lying with eyes closed' : ''), dist: d, x: other.x, y: other.y, target: ['agent', other.aid], kind: 'agent', mobile: true });
-    }
+    if (d > r) continue;
+    const dead = !other.body.alive, small = other.isYoung(world.tick);
+    if (dead) out.push({ sig: 'still-other-being', desc: 'a being shaped like you, lying utterly still and silent', dist: d, x: other.x, y: other.y, target: ['agent', other.aid], kind: 'agent', mobile: false });
+    else out.push({ sig: small ? 'small-being' : 'other-being', desc: (small ? 'a small being shaped like you' : 'another being shaped like you') + (other.body.asleep ? ', lying with eyes closed' : ''), dist: d, x: other.x, y: other.y, target: ['agent', other.aid], kind: 'agent', mobile: true });
   }
   out.sort((a, b) => a.dist - b.dist);
   out.forEach((p, i) => p.ref = 'p' + (i + 1));
@@ -535,11 +541,11 @@ const FELT = {
   heat: ['you feel warm', 'heat presses on you and you are sweating', 'you are dizzy and burning with heat'],
   sickness: ['a slight unease inside', 'nausea churns inside you', 'you are wracked by violent churning and weakness'],
   wet: ['your surface is a little damp', 'you are soaked and chilled', 'you are drenched through'],
-  loneliness: ['a faint sense of something missing', 'an aching emptiness when you are alone', 'a desperate longing for the other being'],
+  loneliness: ['a faint sense of something missing', 'an aching emptiness when you are alone', 'a desperate longing for another being'],
 };
 class Body {
   constructor() {
-    Object.assign(this, { hunger: 0.25, thirst: 0.3, fatigue: 0.15, acute_pain: 0, temp: 37, health: 1, injury: 0, sickness: 0, toxin: 0, pathogen: 0, incubation: 0, wet: 0, asleep: false, alive: true, cause_of_death: null, insulation: 0 });
+    Object.assign(this, { hunger: 0.25, thirst: 0.3, fatigue: 0.15, acute_pain: 0, temp: 37, health: 1, injury: 0, sickness: 0, toxin: 0, pathogen: 0, incubation: 0, wet: 0, asleep: false, alive: true, cause_of_death: null, insulation: 0, rate: 1 });
   }
   get pain() { return clamp(this.acute_pain + this.injury * 0.8 + this.sickness * 0.3); }
   discomfort(lon = 0) {
@@ -555,8 +561,8 @@ class Body {
     if (eff < 12) this.temp -= (12 - eff) * 0.0006 * (1 - 0.6 * this.insulation); else if (eff > 31) this.temp += (eff - 31) * 0.0007;
     this.temp += (37 - this.temp) * 0.006;
     const cold = this.temp < 36.3, hot = this.temp > 37.8;
-    this.hunger = clamp(this.hunger + (1 / 3200) * (cold ? 1.2 : 1) * (moving ? 1.15 : 1));
-    this.thirst = clamp(this.thirst + (1 / 1800) * (hot ? 1.6 : 1) * (1 + this.sickness));
+    this.hunger = clamp(this.hunger + (this.rate / 3200) * (cold ? 1.2 : 1) * (moving ? 1.15 : 1));
+    this.thirst = clamp(this.thirst + (this.rate / 1800) * (hot ? 1.6 : 1) * (1 + this.sickness));
     if (this.asleep) this.fatigue = clamp(this.fatigue - 1 / 260); else this.fatigue = clamp(this.fatigue + (1 / 1000) * (inWater ? 1.6 : 1) * (moving ? 1.2 : 0.8));
     if (this.toxin > 0) { this.sickness = clamp(this.sickness + this.toxin * 0.03); this.toxin = Math.max(0, this.toxin - 0.01); }
     if (this.pathogen > 0) { this.incubation++; if (this.incubation > 240) { this.sickness = clamp(this.sickness + this.pathogen * 0.004); this.pathogen = Math.max(0, this.pathogen - 0.002); } } else this.incubation = 0;
@@ -568,7 +574,7 @@ class Body {
     if (this.hunger > 0.9) dmg += (this.hunger - 0.88) * 0.003;
     if (this.temp < 35) dmg += (35 - this.temp) * 0.002;
     if (this.temp > 39.5) dmg += (this.temp - 39.5) * 0.003;
-    if (this.sickness > 0.5) dmg += (this.sickness - 0.45) * 0.001;
+    if (this.sickness > 0.5) dmg += (this.sickness - 0.45) * 0.0005;
     if (this.injury > 0.7) dmg += (this.injury - 0.65) * 0.002;
     if (inWater && world.tile(x, y) === DEEP && this.fatigue > 0.85) dmg += 0.01;
     if (dmg === 0 && this.hunger < 0.6 && this.thirst < 0.6 && this.temp > 36 && this.temp < 38.5) this.health = clamp(this.health + 0.0005);
@@ -576,7 +582,7 @@ class Body {
     if (this.fatigue >= 0.99 && !this.asleep) this.asleep = true;
     if (this.health <= 0) {
       this.alive = false;
-      const c = [['thirst', this.thirst > 0.85], ['starvation', this.hunger > 0.9], ['cold', this.temp < 35], ['heat', this.temp > 39.5], ['sickness', this.sickness > 0.5], ['injury', this.injury > 0.7]].find(t => t[1]);
+      const c = [['thirst', this.thirst > 0.85], ['starvation', this.hunger > 0.9], ['cold', this.temp < 35], ['heat', this.temp > 39.5], ['sickness', this.sickness > 0.5], ['injury', this.injury > 0.7], ['drowning', inWater && this.fatigue > 0.85], ['injury', this.injury > 0.3 || this.acute_pain > 0.3]].find(t => t[1]);
       this.cause_of_death = c ? c[0] : 'unknown';
       return this.cause_of_death;
     }
@@ -595,13 +601,13 @@ class Emotions {
   constructor() {
     this.v = { curiosity: 0.6, fear: 0.1, happiness: 0.3, sadness: 0.1, loneliness: 0.1, anger: 0 };
     this.base = Object.assign({}, this.v);
-    Object.assign(this, { trust_other: 0.5, attachment: 0, trust_voice: 0.5, impression_other: '', impression_voice: '', self_name: '' });
+    Object.assign(this, { trust_other: 0.5, attachment: 0, trust_voice: 0.3 });
   }
   bump(n, a) { this.v[n] = clamp(this.v[n] + a); }
   step(nearOther, otherAlive) {
     for (const k of EMOTIONS) { this.v[k] += (this.base[k] - this.v[k]) * 0.004; this.base[k] += (this.v[k] - this.base[k]) * 0.00004; }
     if (nearOther && otherAlive) { this.v.loneliness = clamp(this.v.loneliness - 0.004 * (0.5 + this.attachment)); this.attachment = clamp(this.attachment + 0.00003 * (0.5 + this.trust_other)); }
-    else this.v.loneliness = clamp(this.v.loneliness + 0.0006 * (0.3 + this.attachment * 2));
+    else this.v.loneliness = clamp(this.v.loneliness + 0.0012 * (0.5 + this.attachment * 2));
   }
   words() { const o = []; for (const k of EMOTIONS) { const v = this.v[k]; if (v > 0.25) o.push((v > 0.65 ? 'strong ' : 'some ') + k); } return o.join(', ') || 'calm'; }
 }
@@ -648,7 +654,9 @@ class Learner {
     let nov = 0.25 / Math.sqrt(1 + n) + 0.2 / Math.sqrt(1 + sigN);
     if (['explore', 'approach', 'flee', 'call'].includes(a)) nov = 0;
     if (what.includes('>')) nov *= 0.5;
-    u += cur * nov * (1 + 0.8 * restless);
+    // innate drive, not knowledge: a pressing need narrows curiosity, except
+    // the urge to mouth things, which grows (how infants find what is food)
+    u += cur * nov * (a === 'mouth' ? 1 + 1.5 * restless : 1 / (1 + 3 * restless));
     return [u, n];
   }
 }
@@ -668,10 +676,10 @@ function effectWords(eff) {
 
 /* ---------------------------------------------------------------- memory */
 class MemoryStore {
-  constructor() { this.m = { A: [], B: [] }; this.seq = 1; this.logs = []; this.hist = []; this.lseq = 1; }
+  constructor() { this.m = {}; this.seq = 1; this.logs = []; this.hist = []; this.lseq = 1; }
   add(aid, tick, kind, text, val = 0, sal = 0.1, tags = []) {
-    const arr = this.m[aid]; arr.push({ id: this.seq++, tick, kind, text, val: Math.round(val * 100) / 100, sal: Math.round(sal * 100) / 100, tags: [...new Set(tags)].slice(0, 8), lt: 0 });
-    if (arr.length > 700) {
+    const arr = this.m[aid] || (this.m[aid] = []); arr.push({ id: this.seq++, tick, kind, text, val: Math.round(val * 100) / 100, sal: Math.round(sal * 100) / 100, tags: [...new Set(tags)].slice(0, 8), lt: 0 });
+    if (arr.length > 450) {
       // forget the faintest short-term memories first
       let wi = -1, ws = 9;
       for (let i = 0; i < arr.length - 50; i++) if (!arr[i].lt && arr[i].sal < ws) { ws = arr[i].sal; wi = i; }
@@ -679,14 +687,14 @@ class MemoryStore {
     }
   }
   consolidate(aid, since, th = 0.35) {
-    let n = 0; const arr = this.m[aid];
+    let n = 0; const arr = this.m[aid] || [];
     for (const r of arr) if (r.tick >= since && r.sal >= th && !r.lt) { r.lt = 1; n++; }
     this.m[aid] = arr.filter(r => r.lt || r.tick >= since - 2880 || r.sal >= 0.15);
     return n;
   }
   recall(aid, now, cues, limit = 6, excludeAfter = null) {
     const cs = new Set(cues), sc = [];
-    for (const r of this.m[aid]) {
+    for (const r of this.m[aid] || []) {
       if (excludeAfter !== null && r.tick >= excludeAfter) continue;
       const ov = r.tags.filter(t => cs.has(t)).length, age = Math.max(0, now - r.tick) / 1440;
       const s = r.sal * 1.5 + ov * 0.6 + 0.4 / (1 + age) + (r.lt ? 0.3 : 0);
@@ -698,25 +706,28 @@ class MemoryStore {
   log(tick, ch, data, aid = null) {
     const e = Object.assign({ id: this.lseq++, tick, ch, aid }, data);
     if (ch === 'history') { this.hist.push(e); if (this.hist.length > 400) this.hist.shift(); }
-    else { this.logs.push(e); if (this.logs.length > 500) this.logs.shift(); }
+    else { this.logs.push(e); if (this.logs.length > 800) this.logs.shift(); }
     return e;
   }
 }
 
 /* ----------------------------------------------------------------- agent */
 const VERB = { grab: 'grab', mouth: 'put your mouth to', strike: 'strike', touch: 'touch', enter: 'step into', sleep: 'lie down and close your eyes', explore: 'wander somewhere unfamiliar', flee: 'move away from', approach: 'go near' };
+const BEINGS = new Set(['other-being', 'small-being']);
 class Agent {
-  constructor(aid, x, y) {
+  constructor(aid, x, y, born = 0) {
     Object.assign(this, {
       aid, x, y, body: new Body(), emo: new Emotions(), learner: new Learner(), held: [], worn: null, places: {}, visited: new Set(), intent: null,
-      move_cd: 0, stm: [], lexicon: {}, beliefs: [], thought: '', feeling: '', ingested: [], last_sick: 0, percepts: [], candidates: [], llm_intent: null,
-      last_think: -10000, think_pending: false, leak: {}, introduced: new Set(), voice_inbox: [], voice_log: [], heard: [], huddle: 0,
-      sleep_key: 'sleep|near:open', first: [], sleep_start: null, sleep_disc: null, last_reflect_day: -1, action_label: 'just came into being', born: 0,
-      wander_target: null, salient_flag: false, last_bite_day: -1,
+      move_cd: 0, stm: [], ingested: [], last_sick: 0, percepts: [], candidates: [],
+      voice_log: [], huddle: 0, voc: {}, prime: null, bond: {}, parents: [], children: [], gen: 0, preg: null, last_birth: -1e9,
+      sleep_key: 'sleep|near:open', first: [], sleep_start: null, sleep_disc: null, action_label: 'just came into being', born,
+      wander_target: null, salient_flag: false, last_bite_day: -1, last_voc: -1e9, voice_follow: null, died: null,
     });
   }
   disc() { return this.body.discomfort(this.emo.v.loneliness); }
-  nameOf(sig, desc) { const w = this.lexicon[sig]; return w ? `${desc} (you call it '${w}')` : desc; }
+  age(tick) { return (tick - this.born) / DAY; }
+  isYoung(tick) { return this.age(tick) < ADULT_AGE; }
+  nameOf(sig, desc) { return desc; }
   remember(sim, kind, text, val = 0, sal = null, tags = []) {
     const ar = this.emo.v.fear + this.emo.v.happiness * 0.5 + this.emo.v.anger * 0.5;
     if (sal === null) sal = clamp(0.08 + Math.abs(val) * (0.6 + ar));
@@ -724,22 +735,27 @@ class Agent {
     sim.mem.add(this.aid, sim.world.tick, kind, text, val, sal, tags);
     if (sal > 0.35) this.salient_flag = true;
   }
-  firstTime(sim, flag, text) { if (!this.first.includes(flag)) { this.first.push(flag); sim.history(flag, text, this.aid); } }
+  firstTime(sim, flag, text) { if (!this.first.includes(flag)) { this.first.push(flag); sim.milestone(flag, text, this.aid); } }
   step(sim) {
     const world = sim.world; if (!this.body.alive) return;
-    const other = sim.other(this);
-    this.percepts = perceive(world, this, other);
+    const others = sim.others(this);
+    this.percepts = perceive(world, this, others);
     this._updatePlaces(world);
     this.visited.add(Math.floor(this.x / 6) + ',' + Math.floor(this.y / 6));
-    const nearOther = other && other.body.alive && cheb(other.x, other.y, this.x, this.y) <= 3;
-    this.emo.step(nearOther, other && other.body.alive);
+    let nearOther = false, anyAlive = false;
+    for (const o of others) {
+      if (!o.body.alive) continue; anyAlive = true;
+      if (cheb(o.x, o.y, this.x, this.y) <= 3) { nearOther = true; this.bond[o.aid] = clamp((this.bond[o.aid] || 0) + 0.0004); }
+    }
+    for (const k in this.bond) if (!sim.agent(k)) delete this.bond[k]; else this.bond[k] = Math.max(0, this.bond[k] - 0.00002);
+    this.emo.step(nearOther, anyAlive);
+    this.body.rate = this.age(world.tick) < 3 ? 0.6 : 1;
     const warmth = this._warmth(world), moving = !!(this.intent && this.intent.moving), inWater = WATER.has(world.tile(this.x, this.y));
     const death = this.body.step(world, this.x, this.y, warmth, moving, inWater);
     this._burningHeld(sim); this._appraise(sim); this._delayedCredit(sim);
     if (death) {
       this.remember(sim, 'death', 'Everything grows dim and distant...', -1, 1);
-      sim.history('death', `Subject ${this.aid} died (${death}).`, this.aid);
-      this.action_label = `dead (${death})`; return;
+      sim.onDeath(this, death); return;
     }
     if (this.body.asleep) { this._sleepTick(sim); return; }
     if (this.move_cd > 0) { this.move_cd--; return; }
@@ -791,7 +807,12 @@ class Agent {
     const add = (act, key, desc, o = {}) => {
       let [u, n] = this.learner.utility(key, urg, cur, fear, agg, restless);
       const dist = o.dist || 0; u += (o.extra || 0) - dist * 0.012;
-      if (this.llm_intent && this.llm_intent.key === key && world.tick < this.llm_intent.until) u += sim.cfg.llm_intent_weight;
+      const pr = this.prime;
+      if (pr && world.tick < pr.until) {
+        const kt = normRef(keyTarget(splitKey(key)[1]));
+        if (kt === pr.ref && !['strike', 'flee'].includes(act) && !pr.threat) u += pr.w;
+        if (pr.threat && act === 'flee' && kt === pr.ref) u += pr.w * 1.5;
+      }
       cands.push({ act, key, desc, target: o.target || null, held: o.held || null, held2: o.held2 || null, dist, u, n, repeat: o.repeat || 1 });
     };
     const nearSig = this._nearSig(world);
@@ -800,7 +821,7 @@ class Agent {
     const visible = [...groups.values()].slice(0, 16).flat();
     for (const p of visible) {
       const sig = p.sig, dist = p.dist, tgt = p.target, label = this.nameOf(sig, p.desc);
-      if (sig === 'void') { add('enter', 'enter|void', `${VERB.enter} ${label}`, { target: p, dist }); continue; }
+      if (sig === 'void') { const sv = this.learner.stats['enter|void']; if (!sv || sv.n < 2) add('enter', 'enter|void', `${VERB.enter} ${label}`, { target: p, dist }); continue; }
       if (tgt[0] === 'tile') {
         if (['moving-surface', 'still-surface', 'dark-surface'].includes(sig)) {
           add('mouth', `mouth|${sig}`, `${VERB.mouth} ${label}`, { target: p, dist });
@@ -813,11 +834,14 @@ class Agent {
         continue;
       }
       if (tgt[0] === 'agent') {
-        if (sig === 'other-being') {
-          add('touch', `touch|${sig}`, `${VERB.touch} ${label}`, { target: p, dist, extra: 0.25 * this.emo.attachment });
-          add('approach', `approach|${sig}`, `${VERB.approach} ${label}`, { target: p, dist, extra: dist > 2 ? 0.6 * this.emo.v.loneliness * (0.4 + this.emo.trust_other) : -1 });
-          add('strike', `strike|${sig}`, `${VERB.strike} ${label}`, { target: p, dist, extra: 0.5 * this.emo.v.anger - 0.3 * this.emo.attachment - 0.2 });
-          for (const h of held) { const [hs, hd] = describeThing(h); add('give', `give|${hs}`, `hold out ${this.nameOf(hs, hd)} to the other being`, { target: p, held: h.id, dist, extra: 0.2 * this.emo.attachment }); }
+        if (BEINGS.has(sig)) {
+          const o = sim.agent(tgt[1]), bd = this.bond[tgt[1]] || 0, young = this.isYoung(world.tick);
+          const parent = young && this.parents.includes(tgt[1]), mine = this.children.includes(tgt[1]);
+          const begs = o && o.begging && world.tick - o.begging < 120 ? 1 : 0;
+          add('touch', `touch|${sig}`, `${VERB.touch} ${label}`, { target: p, dist, extra: 0.25 * (this.emo.attachment + bd) });
+          add('approach', `approach|${sig}`, `${VERB.approach} ${label}`, { target: p, dist, extra: dist > 2 ? 0.6 * this.emo.v.loneliness * (0.4 + this.emo.trust_other) + 0.5 * bd + (parent ? 0.9 * (1 - this.age(world.tick) / ADULT_AGE) : 0) : -1 });
+          add('strike', `strike|${sig}`, `${VERB.strike} ${label}`, { target: p, dist, extra: 0.5 * this.emo.v.anger - 0.3 * this.emo.attachment - bd - (mine ? 2 : 0) - 0.2 });
+          for (const h of held) { const [hs, hd] = describeThing(h); if (ITEMS[h.kind] && ITEMS[h.kind].nutrition || h.kind === 'fruit') add('give', `give|${hs}`, `hold out ${this.nameOf(hs, hd)} to ${label}`, { target: p, held: h.id, dist, extra: 0.2 * this.emo.attachment + 0.4 * bd + (mine ? 0.5 : 0) + begs * (0.3 + bd) }); }
         } else add('touch', `touch|${sig}`, `${VERB.touch} ${label}`, { target: p, dist });
         continue;
       }
@@ -854,18 +878,25 @@ class Agent {
     }
     add('rest', `rest|${nearSig}`, 'sit still here for a while', { repeat: 40, extra: -0.05 });
     add('sleep', `sleep|${nearSig}`, VERB.sleep, { extra: (this.body.fatigue - 0.5) * 0.6 });
-    add('call', 'call|open', 'cry out loudly', { extra: 0.5 * this.emo.v.loneliness - 0.3 });
+    add('call', 'call|open', 'cry out loudly', { extra: 0.9 * this.emo.v.loneliness - 0.25 + (this.isYoung(world.tick) ? 0.3 * Math.max(d.hunger, d.thirst) : 0) });
     const unexplored = 1 - Math.min(1, this.visited.size / 100);
     add('explore', 'explore|open', VERB.explore, { extra: 0.15 + cur * 0.25 * unexplored + 0.1 * this.emo.v.sadness - 0.2 * fear });
+    const lh = this.lastHeard;
+    if (lh && world.tick - lh.tick < 240 && !this.percepts.some(p => p.target && p.target[1] === lh.aid)) {
+      const dist = cheb(lh.x, lh.y, this.x, this.y), bd = this.bond[lh.aid] || 0, kid = this.isYoung(world.tick) && this.parents.includes(lh.aid);
+      // innate: turn toward the calls of one's own kind
+      if (dist > 2) cands.push({ act: 'return', key: 'approach|other-being', desc: 'go toward where a sound came from', target: { x: lh.x, y: lh.y, sig: 'sound-source' }, held: null, held2: null, dist, u: 0.05 + 0.7 * this.emo.v.loneliness + 0.5 * bd + (kid ? 0.6 : 0) - dist * 0.006, n: 0, repeat: 1 });
+    }
     const seenNow = new Set(this.percepts.map(p => p.sig));
     for (const sig in this.places) {
       const locs = this.places[sig]; if (seenNow.has(sig) || !locs.length) continue;
-      let bk = null, bu = 0.15;
+      let bk = null, bu = 0.05;
       for (const k in this.learner.stats) if (k.endsWith('|' + sig) || k.endsWith('>' + sig)) { const [u] = this.learner.utility(k, urg, 0, fear); if (u > bu) { bk = k; bu = u; } }
       if (bk) {
         const loc = locs.reduce((m, e) => Math.abs(e[0] - this.x) + Math.abs(e[1] - this.y) < Math.abs(m[0] - this.x) + Math.abs(m[1] - this.y) ? e : m);
         const dist = cheb(loc[0], loc[1], this.x, this.y);
-        cands.push({ act: 'return', key: bk, desc: `go back toward where you once found ${this.nameOf(sig, sig.replace(/-/g, ' '))}`, target: { x: loc[0], y: loc[1], sig }, held: null, held2: null, dist, u: bu * 0.9 - dist * 0.005, n: 0, repeat: 1 });
+        const pr = this.prime, pb = pr && !pr.threat && world.tick < pr.until && normRef(sig) === pr.ref ? pr.w : 0;
+        cands.push({ act: 'return', key: bk, desc: `go back toward where you once found ${sig.replace(/-/g, ' ')}`, target: { x: loc[0], y: loc[1], sig }, held: null, held2: null, dist, u: bu * 0.9 - dist * 0.005 + pb, n: 0, repeat: 1 });
       }
     }
     return cands;
@@ -891,7 +922,7 @@ class Agent {
   _targetXY(sim, c) {
     const t = c.target; if (!t) return [this.x, this.y];
     if (t.target && t.target[0] === 'thing') { const th = sim.world.things.get(t.target[1]); if (!th || (th.held_by !== null && th.held_by !== this.aid)) return null; return [th.x, th.y]; }
-    if (t.target && t.target[0] === 'agent') { const o = sim.other(this); return o ? [o.x, o.y] : null; }
+    if (t.target && t.target[0] === 'agent') { const o = sim.agent(t.target[1]); return o ? [o.x, o.y] : null; }
     return [t.x, t.y];
   }
   _pursue(sim) {
@@ -906,6 +937,11 @@ class Agent {
     let reach = (act === 'enter' || act === 'return') ? 0 : 1; if (act === 'approach') reach = 1;
     if (dist > reach) { c.moving = true; if (!this._stepToward(sim, xy[0], xy[1])) { c.stuck = (c.stuck || 0) + 1; if (c.stuck > 6) this.intent = null; } return; }
     c.moving = false;
+    if (act === 'return') {
+      // arrived: if the thing is no longer here, forget this place for it
+      const tg = c.target, l = this.places[tg.sig];
+      if (l && !this.percepts.some(p => p.sig === tg.sig && cheb(p.x, p.y, tg.x, tg.y) <= 2)) { const i = l.findIndex(e => e[0] === tg.x && e[1] === tg.y); if (i >= 0) l.splice(i, 1); }
+    }
     if (act === 'return' || act === 'approach') { this.intent = null; return; }
     this.perform(sim, c); c.done++;
     if (this.intent === c && (c.done >= c.repeat || c.stop)) this.intent = null;
@@ -958,6 +994,11 @@ class Agent {
     this.remember(sim, 'action', text.trim(), val, null, [tgt].concat(Object.keys(eff).filter(ch => Math.abs(eff[ch]) > 0.02)));
     for (const ch in eff) { const v = eff[ch]; if (v < -0.03) this.emo.bump('happiness', Math.min(0.15, -v)); if (ch === 'pain' && v > 0.05) this.emo.bump('fear', v * 0.6); }
     if (novel) { this.emo.bump('curiosity', 0.05); this.emo.bump('happiness', 0.03); }
+    // involuntary vocal reactions: the sound chosen is whatever this being links to the thing, or a new one
+    let relief = 0; for (const ch in eff) if (eff[ch] < 0) relief -= eff[ch];
+    if (relief > 0.12 || (novel && first)) { if (world.rng.random() < 0.45) sim.vocalize(this, tgt, 'excited'); }
+    else if ((eff.pain || 0) > 0.1 || (eff.sickness || 0) > 0.1) sim.vocalize(this, tgt, 'alarm');
+    if (this.prime && tgt === this.prime.ref) sim.primeOutcome(this, eff);
     sim.observeAction(this, c, eff, note, novel);
   }
   _apply(sim, c) {
@@ -967,7 +1008,7 @@ class Agent {
     if (t && t.target) {
       if (t.target[0] === 'thing') { tgt = world.things.get(t.target[1]); if (!tgt) return null; }
       else if (t.target[0] === 'tile') tileXY = [t.target[1], t.target[2]];
-      else if (t.target[0] === 'agent') agentT = sim.other(this);
+      else if (t.target[0] === 'agent') { agentT = sim.agent(t.target[1]); if (!agentT) return null; }
     }
     const res = { note: '' };
     const freeHand = () => this.held.length < 2;
@@ -1045,7 +1086,7 @@ class Agent {
       const heat = obj.p.heat || 0, hw = heatWord(heat);
       if (world.fireAt(this.x, this.y) && world.events.some(e => e.kind === 'friction_ignition')) {
         res.note = 'A thread of smoke, then a sudden bright flicker leapt up, crackling and hot!'; res.novel = 'flicker'; c.stop = true;
-        this.firstTime(sim, 'fire_by_friction', `Subject ${this.aid} produced fire by friction.`);
+        this.firstTime(sim, 'fire_by_friction', `${this.aid} produced fire by friction.`);
       } else if (hw) { res.note = `Where they rubbed, it grew ${hw}.`; if (heat > 0.3) res.novel = 'heat'; }
       else { res.note = 'My arms grew tired; nothing seemed to change.'; if (gain < 0.002 && c.done > 5) c.stop = true; }
     } else if (act === 'touch') {
@@ -1074,7 +1115,7 @@ class Agent {
         const fl = world.at(...dest).filter(x => x.p.flammability && x !== h);
         if (fl.length || [GRASS, FOREST].includes(world.tile(...dest))) {
           world.ignite(dest[0], dest[1], 40, 'carried'); res.note = 'I set the burning thing down, and the brightness spread to what lay there.'; res.novel = 'flicker';
-          this.firstTime(sim, 'fire_transfer', `Subject ${this.aid} spread fire with a carried flame.`);
+          this.firstTime(sim, 'fire_transfer', `${this.aid} spread fire with a carried flame.`);
         }
       }
       if (world.fireAt(...dest)) { res.note += ' It lay in the crackling brightness.'; if ((h.p.flammability || 0) > 0.3) h.p.burning = 0; }
@@ -1100,19 +1141,19 @@ class Agent {
         for (const th of [h, h2]) { this._release(world, th); world.remove(th.id); }
         const comp = world.add('composite', this.x, this.y, props); world._gDel(comp.id, this.x, this.y); comp.held_by = this.aid; this.held.push(comp.id);
         res.note = 'Bound with the pliable blades, the two became one joined thing.'; res.novel = 'composite';
-        this.firstTime(sim, 'composite', `Subject ${this.aid} bound two objects into one.`);
+        this.firstTime(sim, 'composite', `${this.aid} bound two objects into one.`);
       }
     } else if (act === 'give') {
       const o = agentT;
       if (!h || !o || o.held.length >= 2 || !o.body.alive) res.note = 'The other being did not take it.';
       else {
         this._release(world, h); world._gDel(h.id, h.x, h.y); h.held_by = o.aid; o.held.push(h.id); o.receivedGift(sim, this, h);
-        res.note = 'The other being took it from me.'; this.firstTime(sim, 'gift', `Subject ${this.aid} gave an object to the other subject.`);
+        res.note = 'The other being took it from me.'; this.firstTime(sim, 'gift', `${this.aid} gave something to ${o.aid}.`);
       }
     } else if (act === 'enter') {
       if (tileXY && !world.inside(...tileXY)) {
         res.note = 'An invisible nothing stopped me. I cannot go further; everything simply ends.'; res.novel = 'edge';
-        this.emo.bump('curiosity', 0.1); this.emo.bump('fear', 0.05); this.firstTime(sim, 'edge', `Subject ${this.aid} reached the edge of the world.`);
+        this.emo.bump('curiosity', 0.1); this.emo.bump('fear', 0.05); this.firstTime(sim, 'edge', `${this.aid} reached the edge of the world.`);
       } else if (tileXY) {
         res.note = { R: 'Cold moving wetness pulled at my legs.', S: 'Cold still wetness rose around my legs.', D: 'I sank into deep cold wetness and had to thrash to stay up.', c: 'Hard grey walls closed in around me; the wind fell silent.' }[world.tile(...tileXY)] || 'I stepped in.';
       }
@@ -1121,8 +1162,13 @@ class Agent {
       b.asleep = true; this.sleep_start = world.tick; this.sleep_disc = this.disc(); this.sleep_key = c.key; this.action_label = 'sleeping';
       this.remember(sim, 'action', 'I lay down and closed my eyes; the world went away.', 0); return null;
     } else if (act === 'call') {
-      const o = sim.other(this); res.note = 'I cried out; the sound rang around me.';
-      if (o && o.body.alive && cheb(o.x, o.y, this.x, this.y) <= 18) o.heardSound(sim, this, null);
+      // a deliberate cry: what it is about is the strongest thing felt right now
+      const d = this.disc(); let ch = 'loneliness', v = 0;
+      for (const k of ['hunger', 'thirst', 'cold', 'pain', 'loneliness']) if (d[k] > v) { v = d[k]; ch = k; }
+      if (this.emo.v.fear > v) ch = 'fear';
+      if (ch === 'hunger' || ch === 'thirst') this.begging = world.tick;
+      const n = sim.vocalize(this, 'feel:' + ch, 'cry');
+      res.note = n ? 'I cried out; someone could hear me.' : 'I cried out; the sound rang around me and nobody answered.';
     }
     return res;
   }
@@ -1153,7 +1199,6 @@ class Agent {
       sim.mem.consolidate(this.aid, (this.sleep_start || world.tick) - DAY);
     }
     this.sleep_disc = null; this.intent = null;
-    if (world.day !== this.last_reflect_day) { this.last_reflect_day = world.day; sim.requestThought(this, 'reflect'); }
   }
   _force(tool) { if (!tool) return 0.25; const p = tool.p; return (p.mass ?? 0.5) * 0.4 * (0.3 + (p.hardness ?? 0.3)) * (1 + (p.length || 0) * 0.6); }
   _strike(sim, tool, obj) {
@@ -1165,7 +1210,7 @@ class Agent {
       if (r.random() < (k !== 'rabbit' ? 0.8 : 0.35)) {
         const killed = world.damageAnimal(obj, dmg, this.aid);
         out.note = killed ? 'It fell still.' : 'It cried out and recoiled.';
-        if (killed) { out.novel = 'kill'; this.firstTime(sim, 'first_kill', `Subject ${this.aid} killed a ${k}.`); }
+        if (killed) { out.novel = 'kill'; this.firstTime(sim, 'first_kill', `${this.aid} killed a ${k}.`); }
         if (k === 'wolf' && !killed) { obj.p.cd = 6; if (r.random() < 0.55) { b.hurt(0.35, 0.12); out.note += ' It whirled and tore at me with its teeth.'; } }
         else if (k === 'deer' && !killed && r.random() < 0.25) { b.hurt(0.25, 0.08); out.note += ' It kicked out and struck me.'; }
       } else out.note = 'I missed; it darted away.';
@@ -1177,7 +1222,7 @@ class Agent {
     if (brittle && r.random() < 0.45) {
       world.addItem('flake', this.x, this.y); brittle.p.cores = (brittle.p.cores ?? 4) - 1;
       out.note = 'With a sharp crack, a thin glassy piece split away.'; out.novel = 'flake';
-      this.firstTime(sim, 'knapping', `Subject ${this.aid} fractured a stone into a sharp flake.`);
+      this.firstTime(sim, 'knapping', `${this.aid} fractured a stone into a sharp flake.`);
       if (brittle.p.cores <= 0) { this._destroy(sim, brittle); out.note += ' The rest crumbled.'; }
     }
     if ((brittle || (tool && tool.kind === 'flint')) && hardT >= 0.85 && (p.hardness || 0) >= 0.85 && r.random() < 0.18) {
@@ -1186,7 +1231,7 @@ class Agent {
         const tp = th.p;
         if ((tp.flammability || 0) > 0.9 && (tp.dryness || 0) > 0.75 && th.held_by === null && r.random() < 0.35) {
           world.ignite(this.x, this.y, 30 + 100 * tp.flammability, 'spark'); out.note += ' The dry blades caught: a bright flicker sprang up!'; out.novel = 'flicker';
-          this.firstTime(sim, 'fire_by_spark', `Subject ${this.aid} made fire from sparks.`); break;
+          this.firstTime(sim, 'fire_by_spark', `${this.aid} made fire from sparks.`); break;
         }
       }
     }
@@ -1197,14 +1242,14 @@ class Agent {
     } else if (k === 'carcass') {
       if (sharp > 0.5 && p.meat >= 1) {
         p.meat -= 1; world.addItem('meat', this.x, this.y); out.note += ' The edge parted it; a soft red mass came free.'; out.novel = 'meat';
-        this.firstTime(sim, 'butchery', `Subject ${this.aid} cut flesh from a carcass with an edge.`);
+        this.firstTime(sim, 'butchery', `${this.aid} cut flesh from a carcass with an edge.`);
         if (p.hide && r.random() < 0.4) { p.hide = 0; world.addItem('hide', this.x, this.y); }
       } else if (r.random() < 0.1) { world.addItem('bone', this.x, this.y); out.note += ' Something hard and pale broke loose.'; out.novel = 'bone'; }
     } else if (k === 'fire') {
       p.fuel -= 20; out.note += ' Glowing bits scattered.';
       if (tool && (tool.p.flammability || 0) > 0.3 && (tool.p.dryness || 0) > 0.4) {
         tool.p.burning = 80; out.note += ' The end of what I held caught and now burns.'; out.novel = 'torch';
-        this.firstTime(sim, 'torch', `Subject ${this.aid} carried away a burning object.`);
+        this.firstTime(sim, 'torch', `${this.aid} carried away a burning object.`);
       }
     }
     if (!out.note) out.note = 'A dull impact; nothing changed.';
@@ -1229,80 +1274,43 @@ class Agent {
     }
   }
   feltTouch(sim, by, rough) {
-    this.emo.bump('loneliness', -0.15);
+    this.emo.bump('loneliness', -0.15); this.bond[by.aid] = clamp((this.bond[by.aid] || 0) + 0.02);
     if (this.emo.trust_other > 0.3) { this.emo.bump('happiness', 0.05); this.emo.attachment = clamp(this.emo.attachment + 0.01); } else this.emo.bump('fear', 0.05);
     if (this.body.asleep && sim.world.rng.random() < 0.5) this.body.asleep = false;
-    this.remember(sim, 'social', 'The other being ' + (rough ? 'gripped me.' : 'touched me gently.'), rough ? -0.05 : 0.2, null, ['other-being']);
+    this.remember(sim, 'social', `Another being (${by.aid}) ` + (rough ? 'gripped me.' : 'touched me gently.'), rough ? -0.05 : 0.2, null, ['other-being']);
   }
   feltStrike(sim, by, force) {
     this.body.hurt(0.15 + force * 0.4, 0.04 + force * 0.1); this.body.asleep = false;
     this.emo.bump('anger', 0.25); this.emo.bump('fear', 0.15); this.emo.trust_other = clamp(this.emo.trust_other - 0.15);
+    this.bond[by.aid] = Math.max(0, (this.bond[by.aid] || 0) - 0.2);
     this.learner.update('touch|other-being', { pain: 0.1 }, { weight: 0.3, tick: sim.world.tick });
-    this.remember(sim, 'social', 'The other being struck me! Pain flared.', -0.8, null, ['other-being', 'pain']);
-    sim.history('violence', `Subject ${by.aid} struck Subject ${this.aid}.`, by.aid); this.salient_flag = true;
+    this.remember(sim, 'social', `Another being (${by.aid}) struck me! Pain flared.`, -0.8, null, ['other-being', 'pain']);
+    sim.history('violence', `${by.aid} struck ${this.aid}.`, by.aid); this.salient_flag = true;
+    sim.vocalize(this, 'feel:pain', 'alarm');
   }
   receivedGift(sim, by, th) {
     const [sig, desc] = describeThing(th);
     this.emo.trust_other = clamp(this.emo.trust_other + 0.06); this.emo.attachment = clamp(this.emo.attachment + 0.03); this.emo.bump('happiness', 0.08);
-    this.remember(sim, 'social', `The other being gave me ${this.nameOf(sig, desc)}.`, 0.5, null, ['other-being', sig]);
-  }
-  heardSound(sim, by, words) {
-    if (words) { this.heard.push({ tick: sim.world.tick, words }); this.remember(sim, 'heard', `The other being made sounds: "${words}"`, 0.1, 0.4, ['other-being', 'speech']); }
-    else { this.remember(sim, 'heard', 'The other being cried out loudly somewhere.', 0, null, ['other-being']); if (this.body.asleep && sim.world.rng.random() < 0.6) this.body.asleep = false; }
-    this.salient_flag = true;
+    this.bond[by.aid] = clamp((this.bond[by.aid] || 0) + 0.05); by.bond[this.aid] = clamp((by.bond[this.aid] || 0) + 0.03);
+    this.remember(sim, 'social', `Another being (${by.aid}) gave me ${desc}.`, 0.5, null, ['other-being', sig]);
   }
   toJSON() {
     const d = {};
-    for (const k in this) if (!['percepts', 'candidates', 'think_pending', 'visited', 'introduced', 'intent'].includes(k)) d[k] = this[k];
-    d.visited = [...this.visited]; d.introduced = [...this.introduced];
+    for (const k in this) if (!['percepts', 'candidates', 'visited', 'intent'].includes(k)) d[k] = this[k];
+    d.visited = [...this.visited];
     return d;
   }
   static fromJSON(d) {
-    const a = new Agent(d.aid, d.x, d.y);
-    for (const k in d) if (!['body', 'emo', 'learner', 'visited', 'introduced'].includes(k)) a[k] = d[k];
+    const a = new Agent(d.aid, d.x, d.y, d.born);
+    for (const k in d) if (!['body', 'emo', 'learner', 'visited'].includes(k)) a[k] = d[k];
     Object.assign(a.body, d.body); Object.assign(a.emo, d.emo); a.learner.stats = d.learner.stats || {};
-    a.visited = new Set(d.visited || []); a.introduced = new Set(d.introduced || []);
-    a.think_pending = false; a.intent = null; a.percepts = []; a.candidates = [];
+    a.visited = new Set(d.visited || []);
+    a.intent = null; a.percepts = []; a.candidates = [];
     return a;
   }
 }
 
-/* ------------------------------------------------------------- cognition */
-const SYSTEM = `You are the inner mind of one living being. You are not an assistant and you are not talking to a user.
-
-You exist in a body, in a place. You have no knowledge of this place beyond what is written below as your own experience. You have no name unless you have given yourself one. You do not know what the things around you are called or what they do; you only know what you have perceived, felt, and seen happen. If you have not experienced something, you do not know it — you may wonder, guess, fear or hope, but you do not know.
-
-Each moment you receive what your senses report, what you feel, what you remember and what your body could try. Think as this being would, in the first person, briefly. Use simple, concrete language grounded in what you sense. You may invent your own words for things.
-
-Your body acts on its own habits unless you form an intention; an intention only makes an action more likely, and the world alone decides what happens.
-
-Reply with a single JSON object and nothing else.`;
-const FORMAT_HELP = `Respond with JSON only:
-{"thought": "your inner monologue, 1-3 short sentences",
- "feeling": "a word or two",
- "intention": "the id of one possible action (like c3), or \\"none\\"",
- "say": "sounds or words you make aloud to the other being, or \\"\\" to stay silent",
- "reply_to_voice": "only if the voice spoke: what you answer it inwardly, or \\"\\"",
- "name_thing": {"ref": "p# or c#", "word": "a word you invent"} or {},
- "self_name": "a name for yourself, only if you choose one",
- "belief": "a new belief you now hold, or \\"\\"",
- "about_other": "how you now see the other being, or \\"\\"",
- "about_voice": "what you now think the voice is, or \\"\\"",
- "trust_other_change": -1..1, "trust_voice_change": -1..1,
- "emotion_shift": {"curiosity":0,"fear":0,"happiness":0,"sadness":0,"loneliness":0,"anger":0}}`;
-const CONCEPTS = new Set(('water drink drinking eat eating food fire flame flames burn smoke tree trees wood wooden stick branch bush berry berries fruit apple mushroom stone rock flint tool tools spear axe knife wolf wolves rabbit deer animal animals fish meat cook cooked cooking shelter house hut home cave river lake rain sun moon sky grass night simulation program computer code god gods creator artificial ai robot human humans person people earth world universe hunger hungry thirst thirsty poison poisonous edible hunt hunting farm seed seeds plant').split(' '));
-const conceptWords = text => new Set(((text || '').match(/[a-zA-Z']+/g) || []).map(w => w.toLowerCase().replace(/^'+|'+$/g, '')).filter(w => CONCEPTS.has(w)));
-const pct = v => v < 0.2 ? 'barely' : v < 0.5 ? 'somewhat' : v < 0.8 ? 'very' : 'overwhelmingly';
-function experienceNote(agent, key) {
-  const s = agent.learner.stats[key]; if (!s) return 'you have never done this';
-  const parts = [];
-  if (s.own) parts.push(`you did this ${s.own} time${s.own !== 1 ? 's' : ''}`);
-  if (s.seen) parts.push(`you watched the other being do it ${s.seen} time${s.seen !== 1 ? 's' : ''}`);
-  const felt = effectWords(s.eff);
-  if (felt.length) parts.push('afterwards ' + felt.slice(0, 3).join(', ')); else if (s.notes.length) parts.push('last time: ' + s.notes[s.notes.length - 1].slice(0, 90)); else parts.push('nothing seemed to change');
-  if (s.delayed) parts.push('later a sickness followed');
-  return parts.join('; ');
-}
+/* ------------------------------------------------------------- knowledge */
 function knowledge(agent, limit = 12) {
   const out = [];
   for (const key in agent.learner.stats) {
@@ -1312,89 +1320,147 @@ function knowledge(agent, limit = 12) {
   out.sort((a, b) => b[0] - a[0]);
   return out.slice(0, limit).map(([n, key, felt, s]) => {
     const [act, what] = splitKey(key), tgt = keyTarget(what), tool = what.includes('>') ? what.split('>')[0] : null;
-    const name = agent.lexicon[tgt] || tgt.replace(/-/g, ' '), tl = tool ? ` using ${agent.lexicon[tool] || tool.replace(/-/g, ' ')}` : '';
     let res = felt.length ? felt.join(', ') : 'something new tends to appear'; if (s.novel > 0.3 && felt.length) res += '; something new tends to appear';
-    return `- ${act.replace('_', ' ')} [${name}]${tl}: ${res} (${Math.round(n)} experiences)`;
+    return `- ${act.replace('_', ' ')} [${tgt.replace(/-/g, ' ')}]${tool ? ' using ' + tool.replace(/-/g, ' ') : ''}: ${res} (${Math.round(n)} experiences)`;
   });
 }
-function buildPrompt(sim, agent, reason, cands) {
-  const world = sim.world, L = [];
-  L.push('WHAT YOU SENSE AROUND YOU:');
-  for (const s of ambientImpressions(world, agent.x, agent.y)) L.push('- ' + s);
-  for (const p of agent.percepts.slice(0, 14)) L.push(`- [${p.ref}] ${agent.nameOf(p.sig, p.desc)}` + (p.dist === 0 ? ' (right here)' : ` (${p.dist} steps away)`));
-  const held = agent.held.map(t => world.things.get(t)).filter(Boolean);
-  if (held.length) L.push('- In your hands: ' + held.map(h => agent.nameOf(...describeThing(h))).join('; '));
-  if (agent.worn) L.push('- Something is draped over you.');
-  L.push('', 'YOUR BODY: ' + agent.body.sensations(agent.emo.v.loneliness).join('; ') + '.', 'YOUR FEELINGS: ' + agent.emo.words() + '.');
-  if (agent.emo.self_name) L.push(`You call yourself '${agent.emo.self_name}'.`);
-  const nights = Math.max(0, world.day - Math.floor(agent.born / DAY));
-  L.push(`The light has gone and returned ${nights} time${nights !== 1 ? 's' : ''} since your earliest memory.`, '');
-  if (agent.stm.length) { L.push('WHAT JUST HAPPENED (most recent last):'); for (const m of agent.stm.slice(-8)) L.push('- ' + m.text); L.push(''); }
-  const d = agent.disc();
-  const cues = agent.percepts.slice(0, 10).map(p => p.sig).concat(Object.keys(d).filter(k => d[k] > 0.4));
-  if (agent.voice_inbox.length || reason === 'voice') cues.push('voice');
-  const rec = sim.mem.recall(agent.aid, world.tick, cues, 6, agent.stm.length ? agent.stm[0].tick : null);
-  if (rec.length) { L.push('OLDER MEMORIES THAT COME TO MIND:'); for (const m of rec) L.push('- ' + m.text); L.push(''); }
-  const kn = knowledge(agent);
-  if (kn.length) { L.push('WHAT YOUR OWN EXPERIENCE HAS SHOWN YOU (repeated, felt in your body):'); L.push(...kn); L.push(''); }
-  if (agent.beliefs.length) { L.push('THINGS YOU BELIEVE (not necessarily true):'); for (const b of agent.beliefs.slice(-8)) L.push(`- ${b.text}` + (b.source !== 'self' ? ` (you heard this from ${b.source})` : '')); L.push(''); }
-  const lex = Object.entries(agent.lexicon).slice(-12);
-  if (lex.length) L.push('WORDS YOU HAVE MADE: ' + lex.map(([s, w]) => `'${w}' = ${s.replace(/-/g, ' ')}`).join('; '));
-  const met = Object.keys(agent.learner.stats).some(k => k.endsWith('other-being')) || agent.emo.impression_other;
-  if (met || agent.percepts.some(p => p.sig === 'other-being'))
-    L.push(`THE OTHER BEING: you trust it ${pct(agent.emo.trust_other)}; your bond to it is ${pct(agent.emo.attachment)}.` + (agent.emo.impression_other ? ` Your impression: ${agent.emo.impression_other}` : ''));
-  if (agent.voice_log.length) {
-    L.push(`THE VOICE: an unexplained voice has spoken inside you ${agent.voice_log.length} time(s). You trust it ${pct(agent.emo.trust_voice)}.` + (agent.emo.impression_voice ? ` What you think it is: ${agent.emo.impression_voice}` : ''));
-    for (const v of agent.voice_log.slice(-3)) L.push(`  - it said: "${v.text}"` + (v.reply ? ` / you answered: "${v.reply}"` : ''));
+
+/* ---------------------------------------------------------------- sounds
+ * A being can produce syllables. It has no words at birth. When it needs a
+ * sound for something it either uses the sound it most strongly links to
+ * that thing, or makes up a new one. A listener links a heard sound to
+ * whatever it can itself perceive at that moment (cross-situational
+ * learning), so meanings converge only if they keep co-occurring.
+ */
+const SYLL = ['ka', 'mu', 'ti', 'ro', 'pe', 'su', 'na', 'lo', 'gi', 'ba', 'we', 'zu', 'ha', 'ne', 'do', 'ri'];
+const normRef = sig => !sig ? sig : sig.startsWith('bound(') ? 'bound' : sig.split('/')[0];
+function vocEntry(agent, sound, origin, tick) {
+  let e = agent.voc[sound];
+  if (!e) {
+    e = agent.voc[sound] = { m: {}, said: 0, heard: 0, origin, first: tick };
+    const ks = Object.keys(agent.voc);
+    if (ks.length > 60) { // forget the faintest sound
+      let wk = null, ws = 1e9;
+      for (const k of ks) { if (k === sound) continue; let t = 0; for (const r in agent.voc[k].m) t += agent.voc[k].m[r]; if (t < ws) { ws = t; wk = k; } }
+      if (wk) delete agent.voc[wk];
+    }
   }
-  if (agent.thought) L.push(`YOUR LAST THOUGHT: "${agent.thought}"`);
-  L.push('');
-  if (reason === 'voice' && agent.voice_inbox.length) {
-    L.push('RIGHT NOW: a voice speaks inside your mind. It does not come from anything you can see:');
-    for (const v of agent.voice_inbox) L.push(`  "${v.text}"`);
-    L.push('You may answer it in reply_to_voice, or not.');
-  } else if (reason === 'heard' && agent.heard.length) { L.push('RIGHT NOW: the other being makes sounds toward you:'); for (const h of agent.heard.slice(-3)) L.push(`  "${h.words}"`); }
-  else if (reason === 'reflect') L.push('RIGHT NOW: you have just woken. Your mind drifts over what you have lived through. What do you make of it all?');
-  else if (reason === 'event') L.push('RIGHT NOW: something just happened that stirs you.');
-  if (agent.body.asleep) L.push('(Your body is lying still with eyes closed; this comes to you as in a dream.)');
-  L.push('', 'THINGS YOUR BODY COULD TRY NOW:');
-  for (const c of cands) L.push(`- [${c.cid}] ${c.desc}${c.dist ? ` (${c.dist} steps away)` : ''} — ${experienceNote(agent, c.key)}`);
-  L.push('', FORMAT_HELP);
-  return L.join('\n');
+  return e;
 }
-function pickCandidates(agent, rng, nTop = 9, nRand = 4) {
-  const c = agent.candidates || [], rest = rng.shuffle(c.slice(nTop)), seen = new Set(), out = [];
-  for (const x of c.slice(0, nTop).concat(rest.slice(0, nRand))) {
-    if (seen.has(x.key)) continue; seen.add(x.key);
-    out.push({ cid: 'c' + (out.length + 1), key: x.key, desc: x.desc, dist: x.dist, act: x.act });
+function soundMeaning(agent, sound) {
+  const e = agent.voc[sound]; if (!e) return null;
+  let tot = 0, best = null, bw = 0;
+  for (const r in e.m) { tot += e.m[r]; if (e.m[r] > bw) { bw = e.m[r]; best = r; } }
+  return best ? { ref: best, conf: bw / tot, strength: bw } : null;
+}
+function wordFor(agent, ref, min = 0.4) {
+  let best = null, bs = 0;
+  for (const s in agent.voc) {
+    const e = agent.voc[s], w = e.m[ref] || 0; if (w <= 0) continue;
+    let tot = 0; for (const r in e.m) tot += e.m[r];
+    const sc = w * w / tot; if (sc > bs) { bs = sc; best = s; }
   }
-  return out;
+  return bs >= min ? best : null;
 }
-const str = (v, n = 400) => typeof v === 'string' ? v.trim().slice(0, n) : '';
-const num = (v, lim = 1) => { const f = parseFloat(v); return isFinite(f) ? Math.max(-lim, Math.min(lim, f)) : 0; };
+function inventSound(rng, agent) {
+  for (let i = 0; i < 20; i++) { const s = rng.choice(SYLL) + (rng.random() < 0.6 ? rng.choice(SYLL) : ''); if (!agent.voc[s]) return s; }
+  return rng.choice(SYLL) + rng.choice(SYLL) + rng.choice(SYLL);
+}
+
+/* ------------------------------------------------------------ translator
+ * The translator belongs to the observer, not to the beings. Its English
+ * glossary maps perceived appearances to English words. To read a being it
+ * looks only at that being's own learned associations; to speak to a being
+ * it swaps English words for the being's own sounds where they exist.
+ */
+const GLOSS = {
+  'moving-surface': ['water (flowing)', 'water', 'river', 'stream', 'drink'], 'still-surface': ['water (still)', 'water', 'lake', 'pond', 'drink'], 'dark-surface': ['deep water', 'deep', 'water', 'lake'],
+  'ground-blades': ['grass', 'grass'], 'hollow': ['cave', 'cave', 'shelter', 'hole'], 'void': ['edge of the world', 'edge'], 'black-ground': ['burnt ground', 'ash', 'burnt'],
+  'tangle+red-spheres': ['red-berry bush', 'bush', 'berries', 'red berries', 'food'], 'tangle+purple-spheres': ['purple-berry bush', 'purple berries', 'bush'], 'tangle': ['bare bush', 'bush'],
+  'red-sphere': ['red berry', 'berry', 'berries', 'red berry', 'food'], 'purple-sphere': ['purple berry', 'purple berry', 'purple berries'],
+  'column+orbs': ['fruit tree', 'tree', 'fruit tree'], 'column': ['tree', 'tree', 'trees', 'wood'], 'black-column': ['burnt tree', 'burnt tree'], 'orb': ['fruit', 'fruit', 'apple', 'food'],
+  'flicker': ['fire', 'fire', 'flame', 'flames', 'warm', 'warmth', 'heat'], 'grey-powder': ['ash', 'ash'], 'great-mass': ['boulder', 'boulder'],
+  'grey-creature': ['wolf', 'wolf', 'wolves', 'predator'], 'small-darting-creature': ['rabbit', 'rabbit', 'bunny'], 'tall-creature': ['deer', 'deer'], 'silver-flicker': ['fish (live)', 'fish'],
+  'still-small-darting-creature': ['dead rabbit', 'dead rabbit'], 'still-tall-creature': ['dead deer', 'dead deer'], 'still-grey-creature': ['dead wolf', 'dead wolf'], 'still-silver-flicker': ['dead fish', 'dead fish'],
+  'long-brown-piece': ['stick', 'stick', 'branch', 'wood'], 'grey-lump': ['stone', 'stone', 'rock'], 'glassy-lump': ['flint', 'flint'], 'glassy-shard': ['sharp flake', 'blade', 'knife', 'sharp'],
+  'blades': ['handful of grass', 'grass'], 'brown-cap': ['brown mushroom', 'mushroom'], 'pale-cap': ['pale mushroom', 'pale mushroom'],
+  'red-mass': ['raw meat', 'meat'], 'browned-mass': ['cooked meat', 'cooked', 'cooked meat'], 'charred-mass': ['burnt food', 'burnt food'], 'foul-mass': ['rotten food', 'rotten'], 'silver-body': ['fish', 'fish'],
+  'pale-piece': ['bone', 'bone'], 'furred-sheet': ['hide', 'hide', 'fur', 'skin'], 'bound': ['tool', 'tool'],
+  'other-being': ['another being', 'friend', 'partner', 'mate', 'other', 'others', 'together'], 'small-being': ['child', 'child', 'baby', 'kid', 'children'], 'still-other-being': ['dead being', 'dead', 'body'],
+  'feel:hunger': ['hunger', 'hungry', 'hunger', 'eat'], 'feel:thirst': ['thirst', 'thirsty', 'thirst'], 'feel:pain': ['pain / danger', 'pain', 'hurt', 'danger', 'bad', 'no', 'stop'],
+  'feel:fear': ['fear / run', 'fear', 'afraid', 'scared', 'run', 'flee'], 'feel:cold': ['cold', 'cold'], 'feel:fatigue': ['tiredness', 'tired', 'sleep', 'rest'],
+  'feel:sickness': ['sickness', 'sick', 'poison', 'poisonous'], 'feel:loneliness': ['loneliness / come here', 'lonely', 'alone', 'come', 'here', 'help'],
+};
+const EN2REF = {};
+for (const ref in GLOSS) for (const w of GLOSS[ref].slice(1)) (EN2REF[w] || (EN2REF[w] = [])).push(ref);
+const STOP = new Set("a an the is are am be to of and or you your yours i me my mine we us our it its it's this that these those there here's go get find look at in on for with please will can can't do does did don't have has was were just some very so but if then they them their he she him her what where when why how who which not".split(' '));
+const glossRef = ref => GLOSS[ref] ? GLOSS[ref][0] : (ref || '').replace(/^feel:/, 'feeling ').replace(/-/g, ' ').replace(/\+/g, ' with ');
+function glossSound(agent, sound) {
+  const m = soundMeaning(agent, sound);
+  if (!m || m.strength < 0.8) return { sound, text: 'no settled meaning yet', conf: 0, ref: null };
+  return { sound, text: glossRef(m.ref), conf: m.conf, ref: m.ref };
+}
+function translateIn(agent, text) {
+  const toks = (String(text).toLowerCase().match(/[a-z']+/g) || []).slice(0, 40), parts = [];
+  for (let i = 0; i < toks.length; i++) {
+    let en = toks[i], refs = null;
+    if (i + 1 < toks.length && EN2REF[en + ' ' + toks[i + 1]]) { en = en + ' ' + toks[i + 1]; refs = EN2REF[en]; i++; }
+    else if (STOP.has(en)) { parts.push({ en, skip: true }); continue; }
+    else refs = EN2REF[en] || (en.endsWith('s') ? EN2REF[en.slice(0, -1)] : null);
+    if (!refs) { parts.push({ en, ref: null, sound: agent.voc[en] ? en : null }); continue; }
+    let pick = refs[0], snd = null;
+    for (const r of refs) { const s = wordFor(agent, r); if (s) { pick = r; snd = s; break; } }
+    parts.push({ en, ref: pick, sound: snd });
+  }
+  const heard = parts.filter(p => !p.skip).map(p => p.sound || p.en.split(' ').pop());
+  return { parts, heard };
+}
+const ACT_EN = { mouth: 'putting in the mouth', grab: 'grabbing', strike: 'hitting', touch: 'touching', enter: 'stepping into', rub: 'rubbing', set_down: 'putting down', drape: 'wearing', combine: 'binding', give: 'giving', sleep: 'sleeping', rest: 'resting', approach: 'going near', flee: 'running from', call: 'crying out', explore: 'wandering' };
+const FEEL_EN = { hunger: 'hungry', thirst: 'thirsty', fatigue: 'tired', pain: 'in pain', cold: 'cold', heat: 'too hot', sickness: 'sick', wet: 'wet', loneliness: 'lonely' };
+const CH_EN = { hunger: ['hunger goes away', 'makes me hungrier'], thirst: ['thirst goes away', 'makes me thirstier'], fatigue: ['I feel rested', 'tires me'], pain: ['pain eases', 'it hurts'], cold: ['I get warmer', 'I get colder'], heat: ['I cool down', 'I get hotter'], sickness: ['sickness eases', 'makes me sick'], wet: ['I dry off', 'I get wet'], loneliness: ['I feel less alone', 'I feel more alone'] };
+function readMind(sim, agent) {
+  const tick = sim.world.tick, d = agent.disc(), e = agent.emo.v;
+  const feels = Object.keys(FEEL_EN).filter(k => d[k] > 0.35).sort((a, b) => d[b] - d[a]).map(k => (d[k] > 0.75 ? 'very ' : '') + FEEL_EN[k]);
+  const emotions = Object.keys(e).filter(k => e[k] > 0.3).sort((a, b) => e[b] - e[a]).map(k => (e[k] > 0.65 ? 'strong ' : '') + k);
+  const knows = [];
+  const rows = Object.entries(agent.learner.stats).filter(([, s]) => s.n >= 1.5).sort((a, b) => b[1].n - a[1].n);
+  for (const [key, s] of rows) {
+    const [act, what] = splitKey(key), tgt = keyTarget(what), tool = what.includes('>') ? what.split('>')[0] : null;
+    if (act === 'explore' || tgt.startsWith('near:')) continue;
+    const fx = Object.entries(s.eff).filter(([ch, v]) => Math.abs(v) >= 0.02 && CH_EN[ch]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2).map(([ch, v]) => CH_EN[ch][v < 0 ? 0 : 1]);
+    if (s.delayed && s.delayed.sickness / Math.max(1, s.own) > 0.02 && !fx.includes('makes me sick')) fx.push('later makes me sick');
+    if (!fx.length && s.novel < 0.3) continue;
+    knows.push({ text: `${ACT_EN[act] || act} ${glossRef(normRef(tgt))}${tool ? ' with ' + glossRef(normRef(tool)) : ''}: ${fx.length ? fx.join(', ') : 'something new happens'}`, n: Math.round(s.n), watched: s.seen > s.own });
+    if (knows.length >= 14) break;
+  }
+  const words = Object.keys(agent.voc).map(snd => { const g = glossSound(agent, snd), v = agent.voc[snd]; return { sound: snd, means: g.text, ref: g.ref, conf: Math.round(g.conf * 100), uses: v.said + v.heard, origin: v.origin }; })
+    .filter(w => w.ref).sort((a, b) => b.conf * Math.log(2 + b.uses) - a.conf * Math.log(2 + a.uses)).slice(0, 24);
+  const vf = agent.voice_follow || { helped: 0, misled: 0 };
+  const bonds = Object.entries(agent.bond).filter(([, v]) => v > 0.05).sort((a, b) => b[1] - a[1]).map(([aid, v]) => ({ aid, strength: Math.round(v * 100), kin: agent.parents.includes(aid) ? 'parent' : agent.children.includes(aid) ? 'child' : '' }));
+  return {
+    id: agent.aid, alive: agent.body.alive, age: Math.floor(agent.age(tick)), gen: agent.gen, young: agent.isYoung(tick),
+    doing: agent.action_label, feels, emotions, knows, words,
+    voice: { trust: Math.round(agent.emo.trust_voice * 100), heard: agent.voice_log.length, helped: vf.helped, misled: vf.misled },
+    bonds, recent: sim.mem.m[agent.aid] ? sim.mem.m[agent.aid].slice(-6).map(r => r.text) : [],
+  };
+}
 
 /* ------------------------------------------------------------ simulation */
-const DEFAULT_CFG = {
-  world_w: 84, world_h: 64, season_days: 6, tps: 8, think_interval: 180, event_think_gap: 20,
-  llm_intent_weight: 0.6, llm_intent_ticks: 90, hearing_range: 12, sync_minds: true,
-};
-const PRIORITY = { voice: 0, heard: 1, event: 2, reflect: 3, periodic: 4 };
+const DEFAULT_CFG = { world_w: 84, world_h: 64, season_days: 6, tps: 8, hearing_range: 12, max_pop: 10 };
+const idName = n => String.fromCharCode(65 + (n % 26)) + (n >= 26 ? Math.floor(n / 26) + 1 : '');
 class Simulation {
   constructor(opts = {}) {
     this.cfg = Object.assign({}, DEFAULT_CFG, opts.cfg || {});
-    this.think = opts.think || null; // async (system, prompt) => object
     this.mem = new MemoryStore();
-    this.queue = []; this.inflight = null; this.llmError = ''; this.llmFailTick = -1e9; this.backoffUntil = 0;
-    this.voiceItems = []; this.voiceSeq = 0; this.stats = { calls: 0, ok: 0, fail: 0, latency: 0 };
+    this.voiceItems = []; this.voiceSeq = 0; this.graves = [];
     this.onChange = opts.onChange || (() => {});
     if (opts.state) this._load(opts.state);
     else {
-      this.meta = { seed: opts.seed || (Math.floor(Math.random() * 1e6) + 1), created: Date.now(), name: opts.name || 'Experiment' };
+      this.meta = { seed: opts.seed || (Math.floor(Math.random() * 1e6) + 1), created: Date.now(), name: opts.name || 'Experiment', nextId: 2, firsts: {}, shared: {} };
       this.world = new World(this.meta.seed, this.cfg.world_w, this.cfg.world_h, this.cfg.season_days);
       this.agents = this._spawn();
-      this.history('genesis', 'Two blank minds opened their eyes for the first time.', null);
+      this.history('genesis', 'Two blank beings opened their eyes for the first time. They know nothing and have no words.', null);
     }
-    this.cogRng = new RNG(this.meta.seed + 17 + this.world.tick);
   }
   _spawn() {
     const w = this.world, r = new RNG(w.seed * 7 + 1), land = [GRASS, SOIL, FOREST, SAND];
@@ -1404,186 +1470,256 @@ class Simulation {
       for (let yy = Math.max(0, y - 14); yy < Math.min(w.h, y + 15) && !water; yy += 2) for (let xx = Math.max(0, x - 14); xx < Math.min(w.w, x + 15); xx += 2) if (WATER.has(w.tile(xx, yy))) { water = true; break; }
       if (!water) continue;
       for (let j = 0; j < 200; j++) {
-        const ang = r.random() * 6.283, dd = r.uniform(9, 15), x2 = Math.floor(x + dd * Math.cos(ang)), y2 = Math.floor(y + dd * Math.sin(ang));
-        if (w.inside(x2, y2) && land.includes(w.tile(x2, y2))) { const a = new Agent('A', x, y), b = new Agent('B', x2, y2); a.born = b.born = w.tick; return [a, b]; }
+        const ang = r.random() * 6.283, dd = r.uniform(5, 10), x2 = Math.floor(x + dd * Math.cos(ang)), y2 = Math.floor(y + dd * Math.sin(ang));
+        if (w.inside(x2, y2) && land.includes(w.tile(x2, y2))) return [new Agent('A', x, y, w.tick - ADULT_AGE * DAY), new Agent('B', x2, y2, w.tick - ADULT_AGE * DAY)];
       }
     }
-    const a = new Agent('A', w.w >> 1, w.h >> 1), b = new Agent('B', (w.w >> 1) + 10, w.h >> 1); return [a, b];
+    return [new Agent('A', w.w >> 1, w.h >> 1, -ADULT_AGE * DAY), new Agent('B', (w.w >> 1) + 6, w.h >> 1, -ADULT_AGE * DAY)];
   }
-  other(a) { return this.agents.find(x => x !== a) || null; }
+  others(a) { return this.agents.filter(x => x !== a); }
   agent(id) { return this.agents.find(x => x.aid === id); }
+  living() { return this.agents.filter(a => a.body.alive); }
   history(kind, text, aid) { this.mem.log(this.world.tick, 'history', { kind, text }, aid); }
-  speak(agent, words) {
-    const o = this.other(agent); let heard = false;
-    if (o && o.body.alive && cheb(o.x, o.y, agent.x, agent.y) <= this.cfg.hearing_range) {
-      heard = true; for (const w of conceptWords(words)) o.introduced.add(w);
-      o.heardSound(this, agent, words); this.requestThought(o, 'heard');
+  milestone(flag, text, aid) { if (!this.meta.firsts[flag]) { this.meta.firsts[flag] = this.world.tick; this.history(flag, text, aid); } }
+
+  /* ---- sound */
+  vocalize(a, ref, why, force = false) {
+    const w = this.world, tick = w.tick;
+    if (!a.body.alive || a.body.asleep) return 0;
+    if (!force && tick - a.last_voc < 20) return 0;
+    a.last_voc = tick; ref = normRef(ref);
+    let sound = wordFor(a, ref), how = 'own word';
+    const known = Object.keys(a.voc);
+    if (known.length && w.rng.random() < (a.isYoung(tick) ? 0.2 : 0.04)) { sound = w.rng.choice(known); how = 'babble'; }
+    if (!sound) { sound = inventSound(w.rng, a); how = 'new'; }
+    const e = vocEntry(a, sound, how === 'new' ? 'self' : (a.voc[sound] && a.voc[sound].origin) || 'self', tick);
+    e.said++; e.m[ref] = (e.m[ref] || 0) + 0.6;
+    const hearers = [];
+    const range = this.cfg.hearing_range * (why === 'cry' || why === 'alarm' ? 1.8 : 1);
+    for (const o of this.others(a)) if (o.body.alive && cheb(o.x, o.y, a.x, a.y) <= range) { this._hear(o, a, sound, ref, why); hearers.push(o.aid); }
+    this.mem.log(tick, 'sound', { sound, why, ref, how, hearers }, a.aid);
+    a.remember(this, 'said', `I made the sound "${sound}".` + (hearers.length ? '' : ' No one was near.'), 0.02, 0.12, ['speech']);
+    a.firstTime(this, 'first_sound', `${a.aid} made a sound on purpose for the first time: "${sound}".`);
+    return hearers.length;
+  }
+  _hear(o, speaker, sound, ref, why) {
+    const w = this.world, tick = w.tick, e = vocEntry(o, sound, 'other', tick); e.heard++;
+    o.lastHeard = { x: speaker.x, y: speaker.y, tick, aid: speaker.aid };
+    if (o.body.asleep) { if (why === 'alarm' && w.rng.random() < 0.6) o.body.asleep = false; else return; }
+    // the listener links the sound to what it can itself perceive right now
+    const d = cheb(o.x, o.y, speaker.x, speaker.y), sees = d <= viewRadius(w, o.x, o.y), scene = {};
+    if (sees) {
+      if (ref.startsWith('feel:')) scene[ref] = 0.8; // cries and flinches are visible
+      else for (const p of o.percepts) if (normRef(p.sig) === ref && cheb(p.x, p.y, speaker.x, speaker.y) <= 3) { scene[ref] = 1; break; }
+      const near = o.percepts.filter(p => cheb(p.x, p.y, speaker.x, speaker.y) <= 2 && normRef(p.sig) !== ref && p.sig !== 'void');
+      for (let i = 0; i < 2 && near.length; i++) { const p = near.splice(w.rng.range(near.length), 1)[0]; const r = normRef(p.sig); scene[r] = Math.max(scene[r] || 0, 0.25); }
     }
-    agent.remember(this, 'said', `I made sounds aloud: "${words}"` + (heard ? '' : ' No one answered.'), 0.05, 0.3, ['speech', 'other-being']);
-    this.mem.log(this.world.tick, 'speech', { words, heard }, agent.aid);
-    agent.firstTime(this, 'first_speech', `Subject ${agent.aid} spoke aloud for the first time: "${words.slice(0, 80)}"`);
+    const dd = o.disc(); let top = null, tv = 0.55; for (const ch of ['hunger', 'thirst', 'cold', 'pain']) if (dd[ch] > tv) { tv = dd[ch]; top = 'feel:' + ch; }
+    if (top) scene[top] = Math.max(scene[top] || 0, 0.15);
+    for (const r in scene) e.m[r] = Math.round(((e.m[r] || 0) + scene[r]) * 1000) / 1000;
+    const m = soundMeaning(o, sound);
+    o.remember(this, 'heard', `${speaker.aid} made the sound "${sound}".`, 0.05, why === 'alarm' ? 0.4 : 0.2, ['speech', 'other-being'].concat(m ? [m.ref] : []));
+    if (m && m.conf > 0.35 && m.strength > 1.2) this._understand(o, sound, m, 'other', 0.3 + (o.bond[speaker.aid] || 0));
+    if (why === 'cry' && (ref === 'feel:hunger' || ref === 'feel:thirst')) speaker.begging = tick;
+    this.onChange('sound');
   }
-  observeAction(actor, c, eff, note, novel) {
-    const o = this.other(actor); if (!o || !o.body.alive || o.body.asleep) return;
-    const d = cheb(o.x, o.y, actor.x, actor.y); if (d > viewRadius(this.world, o.x, o.y)) return;
-    const signs = [];
-    if (Object.values(eff).some(v => v < -0.03)) signs.push('its movements relaxed, as if eased');
-    if ((eff.pain || 0) > 0.05) signs.push('it flinched and cried out');
-    if (novel) signs.push('something changed: ' + note.slice(0, 120));
-    const desc = c.desc.replace(/yourself/g, 'itself').replace(/your /g, 'its ').replace(/you /g, 'it ');
-    const vis = {}; for (const k in eff) if (Math.abs(eff[k]) > 0.03) vis[k] = eff[k] * 0.7;
-    o.learner.update(c.key, vis, { novel, weight: 0.35, note: '(watched) ' + note.slice(0, 80), tick: this.world.tick });
-    o.remember(this, 'observed', `I watched the other being ${desc}.` + (signs.length ? ' ' + signs.join('; ') + '.' : ''), signs.length ? 0.2 : 0, null, ['other-being', splitKey(c.key)[1]]);
-    if (novel && d <= 6) this.requestThought(o, 'event');
+  _understand(a, sound, m, src, k) {
+    const tick = this.world.tick, ref = m.ref;
+    const harmful = ref === 'feel:pain' || ref === 'feel:fear' || a._harmAssoc(ref) > 0.05;
+    if (ref.startsWith('feel:')) {
+      if (!harmful) return;
+      a.emo.bump('fear', 0.08 * k);
+      const threat = a.percepts.find(p => a._harmAssoc(p.sig) > 0.05);
+      if (threat) a.prime = { ref: threat.sig, sound, src, w: 0.8 * k, until: tick + 120, threat: true };
+      a.salient_flag = true; return;
+    }
+    a.prime = harmful ? { ref, sound, src, w: 0.8 * k, until: tick + 120, threat: true } : { ref, sound, src, w: 0.25 + 0.6 * k, until: tick + 300, threat: false };
+    a.salient_flag = true;
   }
-  mindsOn() { return !!this.think && Date.now() >= this.backoffUntil; }
-  requestThought(agent, reason, force = false) {
-    if (!agent.body.alive || !this.think) return false;
-    const tick = this.world.tick;
-    if (this.llmError && (reason === 'periodic' || reason === 'event') && tick - this.llmFailTick < 240) return false;
-    if (agent.think_pending) return false;
-    if (!force && (reason === 'event' || reason === 'heard') && tick - agent.last_think < this.cfg.event_think_gap) return false;
-    if (agent.body.asleep && reason !== 'voice' && reason !== 'reflect') return false;
-    if (!agent.candidates.length) agent.candidates = agent.buildCandidates(this).sort((a, b) => b.u - a.u);
-    const cands = pickCandidates(agent, this.cogRng);
-    const voiceItems = reason === 'voice' ? agent.voice_inbox.slice() : [];
-    const prompt = buildPrompt(this, agent, reason, cands);
-    if (reason === 'voice') agent.voice_inbox = []; else if (reason === 'heard') agent.heard = [];
-    agent.think_pending = true; agent.last_think = tick;
-    const pm = {}; for (const p of agent.percepts) pm[p.ref] = p.sig;
-    this.queue.push({ aid: agent.aid, reason, prompt, cands, pm, voiceItems, tick, seq: this.queue.length + Math.random() });
-    this.queue.sort((a, b) => PRIORITY[a.reason] - PRIORITY[b.reason]);
-    this._pump();
-    return true;
+  primeOutcome(a, eff) {
+    const pr = a.prime; if (!pr || this.world.tick > pr.until) return;
+    let good = 0; for (const ch in eff) good -= eff[ch];
+    const e = a.voc[pr.sound];
+    if (good > 0.03) {
+      if (e) e.m[pr.ref] = (e.m[pr.ref] || 0) + 0.6;
+      if (pr.src === 'voice') {
+        a.emo.trust_voice = clamp(a.emo.trust_voice + 0.06); (a.voice_follow || (a.voice_follow = { helped: 0, misled: 0 })).helped++;
+        a.remember(this, 'voice', `I followed the sound from nowhere ("${pr.sound}") and it went well.`, 0.4, 0.5, ['voice']);
+        a.firstTime(this, 'voice_helped', `Following the voice helped ${a.aid} for the first time.`);
+      } else { a.emo.trust_other = clamp(a.emo.trust_other + 0.02); a.firstTime(this, 'sound_helped', `${a.aid} acted on another being's sound "${pr.sound}" and it paid off.`); }
+    } else if (good < -0.03) {
+      if (e && e.m[pr.ref]) e.m[pr.ref] *= 0.7;
+      if (pr.src === 'voice') { a.emo.trust_voice = clamp(a.emo.trust_voice - 0.08); (a.voice_follow || (a.voice_follow = { helped: 0, misled: 0 })).misled++; a.remember(this, 'voice', `I followed the sound from nowhere ("${pr.sound}") and it hurt me.`, -0.5, 0.6, ['voice']); }
+    } else return;
+    a.prime = null;
   }
-  _pump() {
-    if (this.inflight || !this.queue.length || !this.think) return;
-    const req = this.queue.shift(); this.inflight = req;
-    const t0 = Date.now(); this.stats.calls++;
-    Promise.resolve().then(() => this.think(SYSTEM, req.prompt, req)).then(data => {
-      this.stats.ok++; this.stats.latency = (Date.now() - t0) / 1000;
-      this._apply(req, { ok: true, data, latency: (Date.now() - t0) / 1000 });
-    }, err => {
-      this.stats.fail++;
-      this._apply(req, { ok: false, error: String((err && (err.message || err.code)) || err), code: err && err.code, latency: (Date.now() - t0) / 1000 });
-    }).finally(() => { this.inflight = null; this.onChange('thought'); this._pump(); });
-  }
+
+  /* ---- the observer's voice, through the translator */
   creatorVoice(target, text) {
-    text = text.trim().slice(0, 1000); if (!text) return [];
-    const out = [], first = this.voiceItems.length === 0;
-    for (const a of (target === 'both' ? this.agents : this.agents.filter(a => a.aid === target))) {
-      if (!a.body.alive) continue;
-      const item = { id: ++this.voiceSeq, aid: a.aid, tick: this.world.tick, text, reply: null, thought: null, error: null };
+    text = String(text).trim().slice(0, 500); if (!text) return [];
+    const w = this.world, tick = w.tick, out = [];
+    const targets = target === 'all' ? this.living() : this.living().filter(a => a.aid === target);
+    for (const a of targets) {
+      const tr = translateIn(a, text), heard = tr.heard.join(' ');
+      const item = { id: ++this.voiceSeq, aid: a.aid, tick, text, parts: tr.parts, heard, reply: null, reaction: '' };
       this.voiceItems.push(item); if (this.voiceItems.length > 200) this.voiceItems.shift();
-      a.voice_log.push(item); if (a.voice_log.length > 30) a.voice_log.shift();
-      a.voice_inbox.push(item);
-      for (const w of conceptWords(text)) a.introduced.add(w);
-      a.remember(this, 'voice', `A voice spoke inside me, from nowhere: "${text}"`, 0, 0.7, ['voice']);
-      a.emo.bump('curiosity', 0.08); a.emo.bump('fear', 0.04 * (1 - a.emo.trust_voice));
-      this.mem.log(this.world.tick, 'voice', { voice_id: item.id, text }, a.aid);
-      if (!this.think) item.error = 'The minds are not connected, so no reply was generated. The words were still heard and remembered.';
-      else if (!a.think_pending) this.requestThought(a, 'voice', true);
+      a.voice_log.push({ id: item.id, tick, heard }); if (a.voice_log.length > 30) a.voice_log.shift();
+      this.mem.log(tick, 'voice', { voice_id: item.id, text, heard }, a.aid);
+      if (!tr.heard.length) { item.reaction = 'Nothing reached it: the translator found no sounds to send.'; out.push(item); continue; }
+      a.emo.bump('curiosity', 0.06); a.emo.bump('fear', 0.05 * (1 - a.emo.trust_voice));
+      a.remember(this, 'voice', `Sounds came from nowhere, with no one making them: "${heard}"`, 0, 0.6, ['voice']);
+      if (a.body.asleep && w.rng.random() < 0.5) a.body.asleep = false;
+      const understood = [];
+      for (const p of tr.parts) {
+        if (p.skip) continue;
+        const snd = p.sound || p.en.split(' ').pop(), e = vocEntry(a, snd, p.sound ? (a.voc[snd] && a.voc[snd].origin) || 'voice' : 'voice', tick);
+        e.heard++;
+        if (p.sound) { const m = soundMeaning(a, snd); if (m) { understood.push(m.ref); if (!a.body.asleep) this._understand(a, snd, m, 'voice', 0.2 + a.emo.trust_voice * 1.4); } }
+        else { // an unknown word: linked weakly to the nearest one or two things, like any heard sound
+          const seen = new Set();
+          for (const q of a.percepts) { if (q.dist > 2 || q.sig === 'void' || q.sig === 'sound-source') continue; const r = normRef(q.sig); if (seen.has(r)) continue; seen.add(r); e.m[r] = Math.round(((e.m[r] || 0) + 0.3) * 1000) / 1000; if (seen.size >= 2) break; }
+        }
+      }
+      const unknown = tr.parts.filter(p => !p.skip && !p.sound).length;
+      item.reaction = understood.length
+        ? `It recognised ${understood.map(glossRef).join(', ')}${unknown ? `; the other ${unknown} sound${unknown > 1 ? 's were' : ' was'} just noise to it` : ''}. Trust in the voice: ${Math.round(a.emo.trust_voice * 100)}%.`
+        : 'None of it matched a sound it knows. It heard only strange noise' + (a.percepts.some(q => q.dist <= 2) ? ', and linked it a little to what was next to it.' : '.');
+      if (a.body.asleep) item.reaction += ' It was asleep and heard it as in a dream.';
+      else {
+        const d = a.disc(); let ref = null, v = 0.45;
+        for (const ch of ['hunger', 'thirst', 'cold', 'pain', 'loneliness']) if (d[ch] > v) { v = d[ch]; ref = 'feel:' + ch; }
+        if (!ref && understood.length) ref = understood[0];
+        if (ref && w.rng.random() < 0.3 + a.emo.trust_voice) {
+          const before = this.mem.lseq; this.vocalize(a, ref, 'reply', true);
+          const lg = this.mem.logs[this.mem.logs.length - 1];
+          if (lg && lg.id >= before && lg.ch === 'sound') item.reply = { sound: lg.sound, gloss: glossSound(a, lg.sound) };
+        }
+      }
+      if (!this.meta.firsts.voice) this.milestone('voice', "The observer's voice was heard for the first time.", a.aid);
       out.push(item);
     }
-    if (first && out.length) this.history('voice', "The creator's voice was heard for the first time.", target === 'both' ? null : target);
+    this.onChange('voice');
     return out;
   }
-  _apply(req, res) {
-    const a = this.agent(req.aid); if (!a) return;
-    const world = this.world; a.think_pending = false;
-    if (!res.ok) {
-      this.llmError = res.error; this.llmFailTick = world.tick;
-      if (res.code === 'rate_limited') this.backoffUntil = Date.now() + 90000;
-      this.mem.log(world.tick, 'llm_error', { error: res.error.slice(0, 300), reason: req.reason }, a.aid);
-      for (const v of req.voiceItems) { v.reply = null; v.error = 'The mind could not be reached, so no reply was generated (' + res.error.slice(0, 80) + ').'; a.voice_inbox.push(v); }
+
+  /* ---- watching others */
+  observeAction(actor, c, eff, note, novel) {
+    const w = this.world;
+    for (const o of this.others(actor)) {
+      if (!o.body.alive || o.body.asleep) continue;
+      const d = cheb(o.x, o.y, actor.x, actor.y); if (d > viewRadius(w, o.x, o.y)) continue;
+      const signs = [];
+      if (Object.values(eff).some(v => v < -0.03)) signs.push('its movements relaxed, as if eased');
+      if ((eff.pain || 0) > 0.05) signs.push('it flinched and cried out');
+      if (novel) signs.push('something changed: ' + note.slice(0, 120));
+      const desc = c.desc.replace(/yourself/g, 'itself').replace(/your /g, 'its ').replace(/you /g, 'it ');
+      const vis = {}; for (const k in eff) if (Math.abs(eff[k]) > 0.03) vis[k] = eff[k] * 0.7;
+      o.learner.update(c.key, vis, { novel, weight: o.isYoung(w.tick) ? 0.55 : 0.35, note: '(watched) ' + note.slice(0, 80), tick: w.tick });
+      o.remember(this, 'observed', `I watched ${actor.aid} ${desc}.` + (signs.length ? ' ' + signs.join('; ') + '.' : ''), signs.length ? 0.2 : 0, null, ['other-being', splitKey(c.key)[1]]);
+    }
+  }
+
+  /* ---- life cycle */
+  onDeath(a, cause) {
+    const tick = this.world.tick;
+    a.body.alive = false; a.body.cause_of_death = a.body.cause_of_death || cause; a.died = tick; a.action_label = `dead (${cause})`; a.intent = null;
+    for (const id of [...a.held]) { const th = this.world.things.get(id); if (th) { th.held_by = null; th.x = a.x; th.y = a.y; this.world._gAdd && this.world._gAdd(th.id, th.x, th.y); } }
+    a.held = [];
+    this.history('death', `${a.aid} died (${cause}) at ${Math.floor(a.age(tick))} days old.`, a.aid);
+    for (const o of this.living()) { const b = o.bond[a.aid] || 0; if (b > 0.05) { o.emo.bump('sadness', 0.2 + b * 0.6); o.remember(this, 'event', `${a.aid} stopped moving and will not wake.`, -0.6, 0.5, ['still-other-being']); } }
+    if (!this.living().length) this.history('extinction', 'No living beings remain.', null);
+  }
+  _lifecycle() {
+    const w = this.world, tick = w.tick, living = this.living();
+    for (const a of living) if (a.preg && tick - a.preg.since >= GESTATION * DAY) this._birth(a);
+    if (tick % 30) return;
+    for (const a of living) {
+      const age = a.age(tick);
+      if (age > OLD_AGE && w.rng.random() < (age - OLD_AGE) * 0.0004) { a.body.health = 0; a.body.cause_of_death = 'old age'; this.onDeath(a, 'old age'); }
+      if (a.preg) a.body.rate = Math.max(a.body.rate, 1.2);
+    }
+    // remove bodies that have lain for three days
+    for (const a of this.agents.filter(a => !a.body.alive && tick - (a.died || 0) > 3 * DAY)) {
+      this.graves.push({ aid: a.aid, gen: a.gen, born: a.born, died: a.died, cause: a.body.cause_of_death, parents: a.parents });
+      this.agents.splice(this.agents.indexOf(a), 1); delete this.mem.m[a.aid];
+    }
+    if (tick % 360 === 0) this._sharedWords();
+    if (living.length >= this.cfg.max_pop) return;
+    for (let i = 0; i < living.length; i++) for (let j = i + 1; j < living.length; j++) {
+      const a = living[i], b = living[j];
+      if (a.preg || b.preg || a.isYoung(tick) || b.isYoung(tick) || a.age(tick) > OLD_AGE - 10 || b.age(tick) > OLD_AGE - 10) continue;
+      if (a.parents.includes(b.aid) || b.parents.includes(a.aid) || (a.parents.length && a.parents.some(p => b.parents.includes(p)))) continue;
+      if (cheb(a.x, a.y, b.x, b.y) > 1 || (a.bond[b.aid] || 0) < 0.25 || (b.bond[a.aid] || 0) < 0.25) continue;
+      const ok = x => x.body.health > 0.6 && x.body.hunger < 0.65 && x.body.thirst < 0.65 && tick - x.last_birth > 4 * DAY;
+      if (!ok(a) || !ok(b) || w.rng.random() > 0.03) continue;
+      const carrier = w.rng.random() < 0.5 ? a : b, mate = carrier === a ? b : a;
+      carrier.preg = { since: tick, with: mate.aid };
+      this.milestone('first_pregnancy', `${carrier.aid} is carrying a child (with ${mate.aid}).`, carrier.aid);
       return;
     }
-    this.llmError = '';
-    const d = (res.data && typeof res.data === 'object') ? res.data : {};
-    const thought = str(d.thought), feeling = str(d.feeling, 60), say = str(d.say, 300);
-    a.thought = thought; a.feeling = feeling;
-    const cmap = {}; for (const c of req.cands) cmap[c.cid] = c;
-    const chosen = cmap[str(d.intention, 20).replace(/[\[\] ]/g, '').toLowerCase()];
-    if (chosen) {
-      a.llm_intent = { key: chosen.key, until: world.tick + this.cfg.llm_intent_ticks, desc: chosen.desc };
-      if (a.intent && ['explore', 'rest', 'return', 'approach'].includes(a.intent.act) && a.intent.key !== chosen.key) a.intent = null;
-    }
-    if (d.emotion_shift && typeof d.emotion_shift === 'object') for (const k in d.emotion_shift) if (k in a.emo.v) a.emo.bump(k, num(d.emotion_shift[k]) * 0.12);
-    a.emo.trust_other = clamp(a.emo.trust_other + num(d.trust_other_change) * 0.08);
-    a.emo.trust_voice = clamp(a.emo.trust_voice + num(d.trust_voice_change) * 0.1);
-    if (str(d.about_other)) a.emo.impression_other = str(d.about_other, 240);
-    if (str(d.about_voice)) a.emo.impression_voice = str(d.about_voice, 240);
-    const sn = str(d.self_name, 30);
-    if (sn && !['none', 'n/a'].includes(sn.toLowerCase()) && sn !== a.emo.self_name) { a.emo.self_name = sn; this.history('self_name', `Subject ${a.aid} named itself '${sn}'.`, a.aid); }
-    const nt = d.name_thing;
-    if (nt && typeof nt === 'object' && str(nt.word, 30)) {
-      const ref = str(nt.ref, 10).replace(/[\[\] ]/g, '').toLowerCase();
-      const sig = req.pm[ref] || (cmap[ref] ? keyTarget(splitKey(cmap[ref].key)[1]) : null), word = str(nt.word, 30);
-      if (sig && sig !== 'void' && a.lexicon[sig] !== word) {
-        a.lexicon[sig] = word; this.mem.log(world.tick, 'naming', { sig, word }, a.aid);
-        this.history('naming', `Subject ${a.aid} began calling '${sig}' "${word}".`, a.aid);
-      }
-    }
-    const belief = str(d.belief, 240);
-    if (belief && !['none', 'n/a'].includes(belief.toLowerCase()) && (!a.beliefs.length || a.beliefs[a.beliefs.length - 1].text !== belief)) {
-      a.beliefs.push({ text: belief, source: 'self', tick: world.tick }); a.beliefs = a.beliefs.slice(-40);
-      this.mem.log(world.tick, 'belief', { text: belief }, a.aid);
-    }
-    const rv = str(d.reply_to_voice, 400);
-    if (req.reason === 'voice') {
-      for (const v of req.voiceItems) { v.reply = rv; v.thought = thought; v.error = null; this.mem.log(world.tick, 'voice_reply', { voice_id: v.id, text: v.text, reply: rv, thought }, a.aid); }
-      if (rv) a.remember(this, 'voice', `I answered the voice inwardly: "${rv}"`, 0, 0.5, ['voice']);
-    }
-    const leaked = [...conceptWords([thought, say, belief, rv].join(' '))].filter(w => !a.introduced.has(w));
-    for (const w of leaked) { const e = a.leak[w] || (a.leak[w] = { count: 0, first: world.tick }); e.count++; }
-    if (leaked.length) this.mem.log(world.tick, 'leak', { words: leaked.sort(), text: [thought, say, belief, rv].join(' ').slice(0, 300) }, a.aid);
-    this.mem.log(world.tick, 'thought', { reason: req.reason, thought, feeling, say, intention: chosen ? chosen.desc : null, latency: Math.round(res.latency * 10) / 10, leaked }, a.aid);
-    if (thought) { a.stm.push({ tick: world.tick, text: `(I thought: "${thought.slice(0, 160)}")` }); if (a.stm.length > 14) a.stm.shift(); }
-    if (say && !a.body.asleep && a.body.alive) this.speak(a, say);
   }
-  waiting() { return this.cfg.sync_minds && this.mindsOn() && (this.inflight || this.queue.length); }
+  _birth(m) {
+    const w = this.world, tick = w.tick, id = idName(this.meta.nextId++), mateId = m.preg.with, mate = this.agent(mateId);
+    const c = new Agent(id, m.x, m.y, tick);
+    c.parents = [m.aid, mateId]; c.gen = Math.max(m.gen, mate ? mate.gen : 0) + 1;
+    c.body.hunger = 0.15; c.body.thirst = 0.15; c.emo.v.curiosity = 0.75;
+    c.bond[m.aid] = 0.8; m.bond[id] = 0.8; m.children.push(id);
+    if (mate && mate.body.alive) { c.bond[mateId] = 0.4; mate.bond[id] = 0.5; mate.children.push(id); }
+    this.agents.push(c); this.mem.m[id] = [];
+    m.preg = null; m.last_birth = tick; m.body.fatigue = clamp(m.body.fatigue + 0.3);
+    m.remember(this, 'event', 'A small being came out of me. It is shaped like me.', 0.6, 0.9, ['small-being']);
+    c.remember(this, 'event', 'Light, cold air, and a large warm being beside me.', 0, 0.9, ['other-being']);
+    this.history('birth', `${id} was born to ${m.aid} and ${mateId} (generation ${c.gen}).`, id);
+    this.milestone('first_birth', `The first child, ${id}, was born.`, id);
+  }
+  _sharedWords() {
+    const living = this.living(), use = {};
+    for (const a of living) for (const s in a.voc) { const m = soundMeaning(a, s); if (m && m.conf > 0.5 && m.strength > 2.5) (use[s + '|' + m.ref] || (use[s + '|' + m.ref] = [])).push(a.aid); }
+    for (const k in use) if (use[k].length >= 2 && !this.meta.shared[k]) {
+      this.meta.shared[k] = this.world.tick; const [s, ref] = k.split('|');
+      this.history('shared_word', `${use[k].join(' and ')} now use the sound "${s}" for the same thing (translator: ${glossRef(ref)}).`, null);
+    }
+  }
+  sharedLanguage() {
+    const living = this.living(), use = {};
+    for (const a of living) for (const s in a.voc) { const m = soundMeaning(a, s); if (m && m.conf > 0.4 && m.strength > 1.5) (use[s + '|' + m.ref] || (use[s + '|' + m.ref] = [])).push(a.aid); }
+    return Object.entries(use).filter(([, v]) => v.length >= 2).map(([k, v]) => { const [sound, ref] = k.split('|'); return { sound, ref, means: glossRef(ref), speakers: v }; }).sort((a, b) => b.speakers.length - a.speakers.length);
+  }
+
   step() {
-    const ev = this.world.step(this.agents);
+    const ev = this.world.step(this.living());
     this._worldEvents(ev);
     for (const a of this.agents) {
+      if (!a.body.alive) continue;
       a.held = a.held.filter(t => this.world.things.has(t));
-      const o = this.other(a);
-      a.huddle = (o && o.body.alive && a.body.asleep && cheb(o.x, o.y, a.x, a.y) <= 1) ? 4 : 0;
+      a.huddle = a.body.asleep && this.others(a).some(o => o.body.alive && cheb(o.x, o.y, a.x, a.y) <= 1) ? 4 : 0;
+      if (a.prime && this.world.tick > a.prime.until) a.prime = null;
     }
-    const order = this.world.rng.shuffle(this.agents.slice());
-    for (const a of order) {
-      const was = a.body.alive; a.step(this);
-      if (was && !a.body.alive) { const o = this.other(a); if (o && o.body.alive) o.emo.bump('sadness', 0.3); }
-    }
-    if (this.mindsOn()) {
-      for (const a of this.agents) {
-        if (!a.body.alive) continue;
-        if (a.voice_inbox.length && !a.think_pending) this.requestThought(a, 'voice', true);
-        else if (a.heard.length && !a.think_pending) this.requestThought(a, 'heard');
-        else if (this.world.tick - a.last_think >= this.cfg.think_interval && !a.body.asleep) this.requestThought(a, 'periodic');
-      }
-    }
+    for (const a of this.world.rng.shuffle(this.agents.slice())) a.step(this);
+    this._lifecycle();
   }
   _worldEvents(events) {
     const w = this.world;
     for (const e of events) {
       const k = e.kind;
-      for (const a of this.agents) {
-        if (!a.body.alive) continue;
+      for (const a of this.living()) {
         const d = 'x' in e ? cheb(e.x, e.y, a.x, a.y) : 999, sees = d <= viewRadius(w, a.x, a.y) && !a.body.asleep;
         if (k === 'bite' && e.agent === a.aid) {
           a.body.hurt(0.35, 0.12); a.body.asleep = false; a.emo.bump('fear', 0.3);
           a.learner.update('approach|grey-creature', { pain: 0.3 }, { tick: w.tick });
           a.remember(this, 'event', 'Something tore into me with teeth! A lean grey creature.', -0.9, null, ['grey-creature', 'pain']);
           a.salient_flag = true;
-          if (a.last_bite_day !== w.day) { a.last_bite_day = w.day; this.history('attack', `A wolf bit Subject ${a.aid} (first bite today).`, a.aid); }
-          this.requestThought(a, 'event');
+          if (a.last_bite_day !== w.day) { a.last_bite_day = w.day; this.history('attack', `A wolf bit ${a.aid}.`, a.aid); }
+          this.vocalize(a, 'grey-creature', 'alarm', true);
+        } else if (k === 'bite' && sees) {
+          a.learner.update('approach|grey-creature', { pain: 0.15 }, { weight: 0.35, tick: w.tick }); a.emo.bump('fear', 0.1);
+          a.remember(this, 'observed', `A lean grey creature tore into ${e.agent}.`, -0.4, 0.5, ['grey-creature']);
         } else if (k === 'lightning') {
-          if (d <= 1) { a.body.hurt(0.6, 0.35); a.remember(this, 'event', 'A blinding white flash struck right by me; my body convulsed in pain.', -1, null, ['flash', 'pain']); this.history('lightning', `Lightning struck beside Subject ${a.aid}.`, a.aid); }
+          if (d <= 1) { a.body.hurt(0.6, 0.35); a.remember(this, 'event', 'A blinding white flash struck right by me; my body convulsed in pain.', -1, null, ['flash', 'pain']); this.history('lightning', `Lightning struck beside ${a.aid}.`, a.aid); }
           else if (d <= 25) { a.emo.bump('fear', d > 8 ? 0.08 : 0.2); if (d <= 10) a.remember(this, 'event', 'A jagged white flash split the dark and a great boom shook me.', -0.3, null, ['flash']); }
         } else if (k === 'ignition' && (e.cause === 'lightning' || e.cause === 'spread') && sees) {
           a.remember(this, 'event', 'Where the flash struck, a bright flickering appeared, crackling and spreading.', 0, 0.6, ['flicker', 'flash']);
-          a.emo.bump('fear', 0.1); a.emo.bump('curiosity', 0.1); this.requestThought(a, 'event');
+          a.emo.bump('fear', 0.1); a.emo.bump('curiosity', 0.1);
         } else if (k === 'ignition' && sees) a.remember(this, 'event', 'A bright flickering sprang up nearby.', 0.1, 0.5, ['flicker']);
         else if (k === 'fire_out' && sees) a.remember(this, 'event', 'The bright flickering died away' + (e.rain ? ' under the falling drops.' : ', leaving grey powder.'), 0, 0.3, ['flicker']);
         else if (k === 'animal_death' && sees) a.remember(this, 'event', 'A creature nearby fell still and did not rise.', -0.1, null, ['creature']);
@@ -1592,24 +1728,21 @@ class Simulation {
       }
       if (k === 'ignition' && e.cause === 'lightning') this.history('natural_fire', `Lightning started a fire at (${e.x},${e.y}).`, null);
     }
-    for (const a of this.agents) if (a.body.alive && w.fireAt(a.x, a.y)) { a.body.hurt(0.4, 0.05); a.salient_flag = true; }
+    for (const a of this.living()) if (w.fireAt(a.x, a.y)) { a.body.hurt(0.4, 0.05); a.salient_flag = true; }
   }
   toJSON() {
-    return { v: 1, meta: this.meta, cfg: this.cfg, world: this.world, agents: this.agents, mem: this.mem, voiceItems: this.voiceItems, voiceSeq: this.voiceSeq };
+    return { v: 2, meta: this.meta, cfg: this.cfg, world: this.world, agents: this.agents, mem: this.mem, voiceItems: this.voiceItems, voiceSeq: this.voiceSeq, graves: this.graves };
   }
   _load(s) {
+    if (s.v !== 2) { const e = new Error('This world was made by an older version.'); e.code = 'old_format'; throw e; }
     this.meta = s.meta; Object.assign(this.cfg, s.cfg || {});
     this.world = World.fromJSON(s.world);
     this.agents = s.agents.map(Agent.fromJSON);
     Object.assign(this.mem, s.mem);
-    this.voiceSeq = s.voiceSeq || 0;
-    // voice items live both in the global list and in each agent's log: re-link by id
-    const byId = {}; for (const a of this.agents) for (const v of a.voice_log) byId[v.id] = v;
-    this.voiceItems = (s.voiceItems || []).map(v => byId[v.id] || v);
-    for (const a of this.agents) a.voice_inbox = (a.voice_inbox || []).map(v => byId[v.id] || v);
+    this.voiceSeq = s.voiceSeq || 0; this.voiceItems = s.voiceItems || []; this.graves = s.graves || [];
   }
 }
 
-const Genesis = { DAY, viewRadius, World, Agent, Simulation, Body, Learner, MemoryStore, describeThing, perceive, effectWords, knowledge, experienceNote, conceptWords, buildPrompt, SYSTEM, CONCEPTS, DEFAULT_CFG, WATER, clamp };
+const Genesis = { DAY, ADULT_AGE, viewRadius, World, Agent, Simulation, Body, Learner, MemoryStore, describeThing, perceive, effectWords, knowledge, readMind, translateIn, glossSound, glossRef, soundMeaning, wordFor, GLOSS, DEFAULT_CFG, WATER, clamp };
 if (typeof module !== 'undefined' && module.exports) module.exports = Genesis; else root.Genesis = Genesis;
 })(typeof self !== 'undefined' ? self : this);
