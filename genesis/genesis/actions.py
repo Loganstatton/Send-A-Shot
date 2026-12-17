@@ -336,8 +336,9 @@ def act_take(world, being, a):
             n["held_by"] = being.id; being.held.append(n["id"])
             practice(being, "gathering", 0.02)
             return _r(True, 3, f"You pull off {world.describe(n)}.", gained=n["id"])
-        if o["kind"] == "tree":
-            return _r(False, 2, "You pull at the tree; it is rooted far too firmly.")
+        what = {"tree": "fruit", "berry_bush": "berries", "dark_bush": "berries", "reeds": "usable stems", "root_plant": "roots"}.get(o["kind"])
+        if what:
+            return _r(False, 2, f"There are no {what} on it to take right now." + (" The tree itself is rooted far too firmly to move." if o["kind"] == "tree" else ""))
         return _r(False, 2, "Nothing comes away in your hands.")
     if o.get("animal") and not o.get("dead"):
         if o["kind"] == "fish":

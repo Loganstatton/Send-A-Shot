@@ -387,6 +387,11 @@ class WorldPhysics(unittest.TestCase):
         self.assertTrue(res["ok"], res["text"])
         self.assertIsNone(A.resolve(self.w, self.b, "unicorn"))
 
+    def test_taking_from_a_bare_plant_says_it_is_bare(self):
+        t = self.w.add("tree", self.b.x, self.b.y, plant=True, size=1.0, stock=0)
+        r = A.execute(self.w, self.b, {"action": "take", "args": {"target": f"o{t['id']}"}})
+        self.assertIn("no fruit on it", r["text"])
+
     def test_sticks_in_burning_grass_usually_catch(self):
         caught = 0
         for seed in range(20):
