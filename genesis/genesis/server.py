@@ -244,6 +244,7 @@ def make_handler(app: App):
                     return self._send(200, {"commands": cmds, "results": results, "job": job})
                 if u.path == "/api/speed":
                     sim.speed = max(0.0, float(body.get("speed", 0)))
+                    sim.meta["speed"] = sim.speed  # remembered across restarts
                     return self._send(200, {"speed": sim.speed})
                 if u.path == "/api/fidelity":
                     if body.get("fidelity") in ("high", "accelerated"):
@@ -304,7 +305,7 @@ def local_ips():
 def serve(cfg, llm, speed=None):
     app = App(cfg, llm)
     if speed is not None:
-        app.sim.speed = speed
+        app.sim.speed = app.sim.meta.get("speed", speed)  # the speed last chosen in the page wins over the default
     host = cfg.get("listen_host") or "127.0.0.1"
     srv = ThreadingHTTPServer((host, int(cfg["port"])), make_handler(app))
     url = f"http://127.0.0.1:{cfg['port']}/"

@@ -211,6 +211,8 @@ def act_examine(world, being, a):
     if o.get("rot", 0) > 0.5: feel.append("it is starting to rot")
     if o.get("marks"): feel.append("scratched signs on it: " + "; ".join(f'"{m}"' for m in o["marks"][-3:]))
     if o.get("plant") and o.get("stock"): feel.append(f"there is something to pick from it ({o['stock']})")
+    elif o.get("plant") and o["kind"] in ("tree", "berry_bush", "dark_bush", "root_plant"):
+        feel.append("there is nothing to pick or dig from it right now")
     if o["kind"] == "structure": feel.append(f"made of {len(o.get('parts', []))} things; it feels {'solid' if o.get('stability', 0) > 0.6 else 'shaky'}")
     if o.get("mass"): feel.append(f"you could {'easily' if o['mass'] < 5 else 'barely' if o['mass'] < 30 else 'not'} lift it")
     return _r(True, 3, f"{world.describe(o).capitalize()}: " + ", ".join(feel) + ".", examined=o["id"])
@@ -537,6 +539,10 @@ def act_dig(world, being, a):
         plant["stock"] -= 1
         o = world.add("root", being.x, being.y)
         return _r(True, mins, "You dig around the plant's base and pull up a thick pale root.", made=o["id"])
+    bare = next((o for o in world.near(being.x, being.y, 1) if o.get("kind") == "root_plant"), None)
+    if bare:  # a root plant here, but its roots are all dug out: say so instead of a bare "you dig"
+        if t in (GRASS, FOREST): world.terrain[being.y][being.x] = SOIL
+        return _r(True, mins, "You dig around the leafy plant's base. Its roots have all been taken; nothing thick is left under it for now.")
     if t in (GRASS, FOREST, BEACH):
         world.terrain[being.y][being.x] = SOIL if t != BEACH else BEACH
         found = being.rng.random()

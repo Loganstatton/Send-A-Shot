@@ -186,6 +186,13 @@ class WorldPhysics(unittest.TestCase):
         self.assertNotIn(g["id"], self.w.fires)
         self.assertTrue(any(e["kind"] == "fire_burnt_out" for e in self.w.events), "a fire that runs out of fuel must say so")
 
+    def test_digging_a_dug_out_root_plant_says_so(self):
+        p = self.w.add("root_plant", self.b.x, self.b.y, plant=True, stock=0)
+        r = A.execute(self.w, self.b, {"action": "dig", "args": {}})
+        self.assertIn("roots have all been taken", r["text"])
+        r = A.execute(self.w, self.b, {"action": "examine", "args": {"target": f"o{p['id']}"}})
+        self.assertIn("nothing to pick or dig", r["text"])
+
     def test_wet_wood_does_not_ignite(self):
         stick = self._hold("stick", wet=1.0)
         log = self.w.add("log", self.b.x, self.b.y, wet=1.0)
