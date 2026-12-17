@@ -19,6 +19,6 @@ services:
       - key: GENESIS_ACCESS_KEY
         generateValue: true  # random key for the phone link
       - key: GENESIS_MAX_CALLS_PER_DAY
-        value: "1500"        # spending cap
+        value: "600"         # spending cap (Opus: about $0.03 a call)
       - key: GENESIS_SPEED
         value: "1"           # real time

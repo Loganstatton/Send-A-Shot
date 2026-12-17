@@ -7,12 +7,13 @@ from __future__ import annotations
 import re
 
 from .perception import DIR_VEC, where
-from .world import CAVE, TERRAIN_NAMES, LAKE, MATERIALS, MOVE_COST, OCEAN, RIVER, SOIL, WATER, GRASS, FOREST, BEACH
+import random as _random
+from .world import CAVE, TERRAIN_NAMES, LAKE, MATERIALS, MOVE_COST, OCEAN, RIVER, SOIL, WATER, GRASS, FOREST, BEACH, MIN_PER_DAY
 
 ACTIONS_HELP = """move {direction: north|north-east|east|south-east|south|south-west|west|north-west, steps: 1-20}
 go_to {target: a thing ref like "o12", or the name of a place you have named}
 look {direction}                         turn your head and look that way (north, north-east, ...)
-examine {target}                         look closely, touch, smell, weigh it in your hands ("ground" feels the place you stand)
+examine {target}                         look closely, touch, smell, weigh it in your hands ("ground" feels the place you stand; "myself" looks over your own body)
 take {target}                            pick something up (you can carry limited weight); "grass" pulls up the grass you stand on
 drop {item}
 eat {item}                               put something in your mouth and swallow it
@@ -250,10 +251,81 @@ def _examine_ground(world, being):
     return _r(True, 2, "; ".join(bits) + ".")
 
 
+HAIR = ["black", "dark brown", "brown", "reddish brown", "sandy"]
+EYES = ["dark brown", "brown", "grey", "green", "pale blue"]
+SKIN = ["pale", "olive", "tanned brown", "deep brown", "dark"]
+
+
+def looks_for(seed):
+    """Its own appearance, fixed from the world's seed (a separate generator, so nothing else in the world shifts)."""
+    r = _random.Random(seed * 31 + 5)
+    return {"hair": r.choice(HAIR), "eyes": r.choice(EYES), "skin": r.choice(SKIN),
+            "face": r.choice(["a narrow face", "a broad face", "a long face with high cheekbones", "a round face", "a square jaw"]),
+            "mark": r.choice(["a small scar through one eyebrow", "a dark mole on one cheek", "a crooked nose", "freckles across the nose", "no marks at all"])}
+
+
+SELF_WORDS = ("myself", "self", "my body", "body", "my hands", "hands", "hand", "my face", "face", "me", "skin", "reflection", "my reflection")
+
+
+def still_water_near(world, x, y):
+    """Calm, lit still water next to it that would show a reflection."""
+    if world.daylight() < 0.3 and min((max(abs(f["x"] - x), abs(f["y"] - y)) for f in world.fires.values()), default=99) > 1:
+        return None
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            if world.tile(x + dx, y + dy) == LAKE:
+                if world.weather["kind"] in ("rain", "storm") or world.weather["wind"] > 0.6:
+                    return "broken"
+                if world.weather["kind"] == "snow" or world.temperature(x + dx, y + dy) < -4:
+                    return "ice"
+                return "still"
+    return None
+
+
+def _examine_self(world, being, ref):
+    b, body = being, being.body
+    age_days = (world.minute - b.born) / MIN_PER_DAY
+    if not getattr(b, "looks", None):
+        b.looks = looks_for(world.seed)   # a being from before appearances existed
+    looks = b.looks
+    bits = []
+    hands = ["your hands are " + ("scraped and scabbed" if body.integrity < 0.7 else "rough and calloused" if sum(b.skills.values()) > 1 else "unmarked")]
+    if body.wet > 0.5: hands.append("wet")
+    if body.warmth < 0.3: hands.append("numb with cold and shaking")
+    bits.append(", ".join(hands))
+    if body.satiety < 0.2: bits.append("your belly is hollow and your ribs show under your skin")
+    elif body.satiety > 0.8: bits.append("your belly is full")
+    if body.warmth < 0.3: bits.append("your skin is covered in gooseflesh")
+    if body.integrity < 0.5: bits.append("bruises and cuts mark your arms and legs, and they ache when you move")
+    if body.pain > 0.3: bits.append("something hurts when you touch it")
+    hair = "short" if age_days < 20 else "shaggy, past your ears" if age_days < 90 else "long and tangled, past your shoulders"
+    beard = "your chin is smooth" if age_days < 3 else "stubble rasps on your jaw" if age_days < 15 else "a beard has grown over your jaw"
+    bits.append(f"when you touch your head, your hair is {hair}; {beard}")
+    text = "You look yourself over: " + "; ".join(bits) + "."
+    water = still_water_near(world, b.x, b.y)
+    asked_face = any(w in ref for w in ("face", "reflection"))
+    if water == "still" and looks:
+        text += (f" As you lean over the still water, a face looks up at you from beneath its surface: {looks['face']}, {looks['skin']} skin, "
+                 f"{looks['eyes']} eyes, {looks['hair']} hair that is {hair.split(',')[0]}" + (", and a beard" if age_days >= 15 else "")
+                 + (f", {looks['mark']}" if looks.get("mark") != "no marks at all" else "")
+                 + (", hollow cheeks" if body.satiety < 0.2 else "") + (", wet hair plastered down" if body.wet > 0.5 else "")
+                 + ". When you move your head, it moves. When you lift a hand, a hand rises in the water.")
+        return _r(True, 3, text, saw_face=True)
+    if water == "broken":
+        text += " The water next to you is too broken by wind and rain to show anything clearly."
+    elif water == "ice":
+        text += " The water next to you is frozen over and shows only a dull blur."
+    elif asked_face:
+        text += " You cannot see your own face; your fingers find " + (looks.get("face") or "a face") + "."
+    return _r(True, 3, text)
+
+
 def act_examine(world, being, a):
     o = resolve(world, being, a.get("target"), reach=1)
     if not o:
-        ref = str(a.get("target") or "").lower()
+        ref = str(a.get("target") or "").lower().strip()
+        if ref in SELF_WORDS or any(ref.startswith(w + " ") or ref.endswith(" " + w) for w in ("my", "myself", "face", "hands", "reflection")):
+            return _examine_self(world, being, ref)
         if not ref or any(w in ref for w in GROUND_WORDS) and not re.match(r"\s*o?\d", ref):
             return _examine_ground(world, being)
         return _r(False, 1, "You cannot reach that to examine it. Only things one step away or closer, or what you hold, can be examined; you can also examine \"ground\" to feel where you stand.")

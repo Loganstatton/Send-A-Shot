@@ -134,6 +134,9 @@ def senses(world, being) -> list[str]:
         out.append("the light is low and soft, colours fading" if h > 12 else "pale early light is creeping over the land")
     elif w == "clear":
         out.append("bright sunlight; shadows lie sharp on the ground" if 9 <= h <= 15 else "long slanting sunlight turns everything golden")
+    if (dl > 0.3 and w not in ("rain", "storm", "snow") and wind <= 0.6 and t != LAKE
+            and any(world.tile(x + dx, y + dy) == LAKE for dx in (-1, 0, 1) for dy in (-1, 0, 1))):
+        out.append("the still water beside you is smooth as glass, mirroring the sky and whatever leans over it")
     if season == "winter" and dl > 0.05 and w in ("clear", "cloudy") and h < 10 and temp < 2 and t not in (CAVE,) + tuple(WATER):
         out.append("a thin white frost stiffens the grass and glitters where the light hits it")
     if w == "snow" and t != CAVE:

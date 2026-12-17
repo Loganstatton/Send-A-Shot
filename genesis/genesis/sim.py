@@ -449,7 +449,7 @@ class Simulation:
                     "stats": b.stats, "voice_heard": b.voice_heard, "perception": perc,
                     "facing": _vision.facing_word(b), "sees": bool(getattr(self.llm, "sees", False)),
                 },
-                "self_model": sm, "goals": mem.goals(), "beliefs": mem.beliefs(0.0)[:40],
+                "self_model": sm, "journal": mem.thoughts(3, kind="journal")[::-1], "goals": mem.goals(), "beliefs": mem.beliefs(0.0)[:40],
                 "knowledge": mem.knowledge(None, 40), "memory_counts": mem.counts(), "retrieval": mem.retrieval_mode(),
                 "llm": self._llm_info(), "model": getattr(self.llm, "model", None),
             }

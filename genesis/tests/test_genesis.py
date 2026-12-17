@@ -46,6 +46,9 @@ class TestDoubleLLM:
         self.calls.append(purpose)
         if self.fail:
             raise LLMError("test: model unavailable")
+        if getattr(self, "next_reply", None) is not None:
+            r, self.next_reply = self.next_reply, None
+            return r
         if purpose == "decide":
             refs = [l.split("]")[0].split("[")[-1] for l in user.split("Within reach or close: ")[-1].split(";")] if "Within reach" in user else []
             n = len(self.calls)
@@ -672,7 +675,56 @@ class SimulationTests(unittest.TestCase):
         self.assertFalse(m._may_address(600, "Still on probation. I credit nothing until I have eaten.", said))
         sim.being.last_address_t = 590
         self.assertFalse(m._may_address(600, "Where are you?", said))       # already spoke this hour, no answer since
-        self.assertTrue(m._may_address(700, "Where are you?", said))
+        self.assertFalse(m._may_address(700, "Where are you?", said))      # still unanswered: it waits before calling again
+        self.assertTrue(m._may_address(590 + 12 * 60, "Where are you?", said))
+        sim.being.last_voice_t = 650                                        # the voice answered: it may speak at once
+        self.assertTrue(m._may_address(660, "Where are you?", said))
+        st.close()
+
+    def test_sees_own_face_only_in_still_lit_calm_water(self):
+        from genesis import actions as A
+        from genesis.world import LAKE
+        st = S.Store(self.d, "face"); sim = Simulation(st, TestDoubleLLM(), seed=7); w, b = sim.world, sim.being
+        lake = next((x, y) for y in range(2, w.h - 2) for x in range(2, w.w - 2) if w.tile(x, y) == LAKE
+                    and any(w.tile(x + dx, y + dy) not in A.WATER for dx in (-1, 0, 1) for dy in (-1, 0, 1)))
+        b.x, b.y = next((lake[0] + dx, lake[1] + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if w.tile(lake[0] + dx, lake[1] + dy) not in A.WATER)
+        w.minute = (w.minute // 1440) * 1440 + 12 * 60
+        w.weather.update(kind="clear", wind=0.1)
+        r = A.execute(w, b, {"action": "examine", "args": {"target": "myself"}})
+        self.assertTrue(r.get("saw_face")); self.assertIn("a face looks up at you", r["text"]); self.assertIn(b.looks["eyes"], r["text"])
+        self.assertNotIn("your face", r["text"])                            # it has to work out whose face it is
+        self.assertTrue(any("mirroring" in x for x in __import__("genesis.perception", fromlist=["senses"]).senses(w, b)))
+        sim.mind.perform(w, {"action": "examine", "args": {"target": "my reflection"}})
+        self.assertTrue(any("saw a face" in f["text"] for f in sim.feed if f["kind"] == "discovery"))
+        w.weather.update(kind="rain", wind=0.3)
+        r = A.execute(w, b, {"action": "examine", "args": {"target": "my face"}})
+        self.assertFalse(r.get("saw_face")); self.assertIn("too broken", r["text"])
+        b.x, b.y = next((x, y) for y in range(w.h) for x in range(w.w) if w.tile(x, y) == "g" and
+                        all(w.tile(x + dx, y + dy) != LAKE for dx in (-1, 0, 1) for dy in (-1, 0, 1)))
+        r = A.execute(w, b, {"action": "examine", "args": {"target": "hands"}})
+        self.assertTrue(r["ok"]); self.assertIn("your hands are", r["text"]); self.assertFalse(r.get("saw_face"))
+        st.close()
+
+    def test_nightly_journal_self_portrait_and_dreams(self):
+        st = S.Store(self.d, "journal"); llm = TestDoubleLLM(); sim = Simulation(st, llm, seed=7); w, b, m = sim.world, sim.being, sim.mind
+        for i in range(4):
+            sim.memory.add_episode(w.minute + i, b.x, b.y, "action", f"I did thing {i}", importance=0.4)
+        w.minute += 10
+        llm.next_reply = {"summary": "A day.", "importance": 0.5, "journal": "Today I found that the water shows a face. I wonder if it is me.",
+                          "self_portrait": "I am someone who watches and tries things.", "dreams": [{"goal": "Find where the river ends", "why": "I want to know"}]}
+        m.consolidate(w)
+        self.assertEqual(sim.memory.thoughts(1, kind="journal")[0]["text"][:20], "Today I found that t")
+        self.assertEqual(sim.memory.self_model()["self_portrait"], "I am someone who watches and tries things.")
+        g = [x for x in sim.memory.goals() if "river" in x["text"]]
+        self.assertTrue(g and g[0]["priority"] >= 0.85)
+        from genesis.perception import perceive
+        ctx = m._context(w, perceive(w, b), "x")
+        self.assertIn("HOW YOU SEE YOURSELF, IN YOUR OWN WORDS: I am someone", ctx)
+        self.assertIn("PRIVATE JOURNAL", ctx); self.assertIn("a long-term dream of yours", ctx)
+        self.assertTrue(any(f["kind"] == "journal" for f in sim.feed))
+        b.emotions.v["curiosity"] = 0.8
+        b.body.satiety = b.body.hydration = 0.9; b.body.energy = 0.9; b.body.warmth = 0.5
+        self.assertIn("never been to the", m._context(w, perceive(w, b), "x"))
         st.close()
 
     def test_world_command_changes_world_and_is_admin_only(self):
@@ -760,8 +812,13 @@ class ClaudeClientTests(unittest.TestCase):
             def log_message(self, *a): pass
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                body["_beta"] = self.headers.get("anthropic-beta")
                 outer.requests.append(body)
                 text, stop = outer.replies.pop(0)
+                if stop == 400:
+                    out = json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": text}}).encode()
+                    self.send_response(400); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out)))
+                    self.end_headers(); self.wfile.write(out); return
                 out = json.dumps({"id": "msg_1", "type": "message", "role": "assistant", "model": body["model"], "stop_reason": stop,
                                   "stop_sequence": None, "content": [{"type": "thinking", "thinking": "", "signature": "x"}, {"type": "text", "text": text}],
                                   "usage": {"input_tokens": 1000, "output_tokens": 200}}).encode()
@@ -785,8 +842,9 @@ class ClaudeClientTests(unittest.TestCase):
         self.replies = [('```json\n{"word": "hi"}\n```', "end_turn")]
         self.assertEqual(c.chat_json("sys", "u", schema, temperature=0.5), {"word": "hi"})
         req = self.requests[-1]
-        self.assertEqual(req["model"], "claude-haiku-5-5")
-        self.assertNotIn("temperature", req)                     # Haiku 5.5 rejects it
+        self.assertEqual(req["model"], "claude-opus-5-5")
+        self.assertNotIn("temperature", req)                     # current models reject it
+        self.assertEqual(req.get("fallbacks"), "default")        # a refusal is retried on another model server-side
         self.assertEqual(req["thinking"], {"type": "adaptive"}); self.assertEqual(req["output_config"], {"effort": "low"})
         self.assertIn('"required":["word"]', req["system"])
         self.replies = [("", "refusal"), ('{"nope": 1}', "end_turn")]
@@ -796,6 +854,19 @@ class ClaudeClientTests(unittest.TestCase):
             c.chat_json("sys", "u", schema)
         self.assertIn("Daily budget", str(e.exception))
         self.assertGreater(c.cost_usd(), 0)
+
+    def test_refusal_fallback_turns_itself_off_if_rejected(self):
+        from genesis.claude_llm import ClaudeClient
+        c = ClaudeClient(max_calls_per_day=10)
+        schema = {"type": "object", "properties": {"word": {"type": "string"}}, "required": ["word"]}
+        self.replies = [("fallbacks: unknown field", 400), ('{"word": "hi"}', "end_turn")]
+        self.assertEqual(c.chat_json("sys", "u", schema), {"word": "hi"})
+        self.assertEqual(self.requests[0]["_beta"], "server-side-fallback-2026-07-01")
+        self.assertNotIn("fallbacks", self.requests[1])          # the mind keeps thinking without it
+        self.assertFalse(c.fallbacks)
+        self.replies = [('{"word": "deep"}', "end_turn")]
+        c.chat_json("sys", "u", schema, effort="medium")
+        self.assertEqual(self.requests[-1]["output_config"], {"effort": "medium"})
 
     def test_missing_key_is_reported(self):
         from genesis.claude_llm import ClaudeClient

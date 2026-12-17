@@ -78,8 +78,8 @@ def cloud(cfg):
       GENESIS_ACCESS_KEY           required; the key in the phone link
       PORT                         set by Render
       GENESIS_DATA_DIR             persistent disk path (default /var/data)
-      GENESIS_MODEL                default claude-haiku-5-5
-      GENESIS_MAX_CALLS_PER_DAY    spending cap, default 1500 model calls per UTC day
+      GENESIS_MODEL                default claude-opus-5-5
+      GENESIS_MAX_CALLS_PER_DAY    spending cap, default 1500 model calls per UTC day (Render sets 600)
       GENESIS_SPEED                clock speed after a restart, default 1 (real time)
     """
     import os
@@ -94,7 +94,7 @@ def cloud(cfg):
     data = env.get("GENESIS_DATA_DIR", "/var/data")
     cfg.update(listen_host="0.0.0.0", port=int(env.get("PORT", 10000)), access_key=key, background_simulation=True, auto_resume_seconds=120,
                saves_dir=os.path.join(data, "saves"), slot=env.get("GENESIS_SLOT", cfg.get("slot") or "first_world"))
-    llm = ClaudeClient(env.get("GENESIS_MODEL", "claude-haiku-5-5"), int(env.get("GENESIS_MAX_CALLS_PER_DAY", 1500)))
+    llm = ClaudeClient(env.get("GENESIS_MODEL", "claude-opus-5-5"), int(env.get("GENESIS_MAX_CALLS_PER_DAY", 1500)))
     print(f"GENESIS cloud mode: model {llm.model}, data in {data}, cap {llm.max_calls_per_day} calls/day.", flush=True)
     if llm.client is None:
         print("WARNING: ANTHROPIC_API_KEY is not set. The world will load, but the mind cannot think until it is added.", flush=True)

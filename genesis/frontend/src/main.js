@@ -92,6 +92,7 @@ async function pollFeed() {
       feedSeq = Math.max(feedSeq, it.seq); FEED.push(it);
       if (!firstFeed) {
         if (it.kind === "voice_reply" || it.kind === "being_speaks") { world.pulseVoice(); if (panel !== "talk") dockDot("talk", true); }
+        if (it.kind === "being_speaks" && panel !== "talk") toast("He is speaking to you. Open Communicate to answer.");
         if (SPOKEN[it.kind] && it.text) subtitle(SPOKEN[it.kind], it.text);
       }
     }
@@ -325,8 +326,8 @@ ACT.go = b => openPanel(b.dataset.p); ACT.settings = () => openSettings(); ACT.f
 // --- Observe: what he is doing right now, the camera, and help finding things
 const FEED_ICON = { thought: "brain", reflection: "sparkles", chapter: "book-open", action: "hand", being_speaks: "message-circle", voice_reply: "message-circle", creator_message: "send",
   collapse: "triangle-alert", jump: "fast-forward", intervention: "wand-sparkles", goal: "target", discovery: "sparkles", creation: "hammer", construction: "house", belief: "brain",
-  named_self: "user", environment: "cloud", error: "triangle-alert", emotion: "heart", episode: "history" };
-const LABEL = { creator_message: "You said", voice_reply: "He answered you", being_speaks: "He spoke to you", collapse: "His body", intervention: "You changed the world" };
+  named_self: "user", journal: "book-open", self_image: "scan-eye", environment: "cloud", error: "triangle-alert", emotion: "heart", episode: "history" };
+const LABEL = { journal: "His journal", self_image: "How he sees himself now", creator_message: "You said", voice_reply: "He answered you", being_speaks: "He spoke to you", collapse: "His body", intervention: "You changed the world" };
 function actionHTML(text) {
   const m = /^([a-z_]+)(?: \((.*?)\))?: (.*)$/s.exec(text || "");
   return m ? `<span class="verb">${esc(cap(VERB[m[1]] || m[1].replace(/_/g, " ")))}</span>${m[2] ? ` <span class="muted small">${esc(m[2])}</span>` : ""} · ${esc(m[3])}` : esc(text);
@@ -342,7 +343,7 @@ R.observe = () => {
   if (FOUND) found = FOUND.none ? `<div class="card">No ${esc(FOUND.label)} anywhere in the world right now.</div>`
     : `<div class="card gold"><b>Nearest ${esc(FOUND.label)}</b>: ${esc(FOUND.what)}<div class="small muted">${esc(dirWords(FOUND.x - MAP.being[0], FOUND.y - MAP.being[1]))} from him (${FOUND.d * 10} m). Marked in the world with a beam and a path.</div>
        <div class="row"><button class="btn primary sm" data-act="tell" data-t="${esc(adviceFor(FOUND.x, FOUND.y, FOUND.what))}">${ic("message-circle")} Tell him this</button><button class="btn sm ghost" data-act="clearFind">Clear</button></div></div>`;
-  const items = FEED.slice().reverse().filter(i => !feedMind || ["thought", "reflection", "being_speaks", "voice_reply", "creator_message", "chapter"].includes(i.kind)).slice(0, 80);
+  const items = FEED.slice().reverse().filter(i => !feedMind || ["thought", "reflection", "journal", "self_image", "being_speaks", "voice_reply", "creator_message", "chapter"].includes(i.kind)).slice(0, 80);
   return `<h3>Right now</h3>
     <div class="card">${b.unconscious ? "He is blacked out." : b.asleep ? "He is asleep." : `${esc(cap(VERB[b.activity] || (b.activity || "idle").replace(/_/g, " ")))}.`} ${b.intention ? `<span class="muted">He plans to: ${esc(b.intention)}</span>` : ""}
       ${b.last_thought ? `<div style="margin-top:8px;font-style:italic">“${esc(b.last_thought)}”</div>` : ""}</div>
@@ -388,7 +389,7 @@ R.inhabitant = () => {
 };
 
 // --- Mind
-const SELF = { who_i_am: "Who he thinks he is", purpose: "What he lives for", values: "What matters to him", abilities: "What he knows he can do", limitations: "What he knows he can't do",
+const SELF = { who_i_am: "Who he thinks he is", wants: "What he wants", fears: "What he fears", purpose: "What he lives for", values: "What matters to him", abilities: "What he knows he can do", limitations: "What he knows he can't do",
   reality: "What he believes is real", history: "His own account of his story", the_voice: "What he thinks your voice is" };
 let mindMem = null, mindMemT = 0;
 function spark(points, w = 360, h = 46, lo = 0, hi = 1) {
@@ -400,12 +401,13 @@ function spark(points, w = 360, h = 46, lo = 0, hi = 1) {
 R.mind = async () => {
   if (!mindMem || Date.now() - mindMemT > 20000) { mindMem = await api("memory"); mindMemT = Date.now(); }
   const b = S.being, sm = S.self_model, e = b.emotions;
+  const journal = (S.journal || []).map((j, i) => `<div class="card journal${i ? " old" : ""}"><div class="small muted">${esc(fmtT(j.t))}</div>${esc(j.text)}</div>`).join("");
   const selfRows = Object.entries(SELF).filter(([k]) => sm[k] && k !== "the_voice").map(([k, l]) => `<div class="card"><div class="small muted">${l}</div>${esc(sm[k])}</div>`).join("");
   const rel = ["trust", "suspicion", "attachment", "gratitude"].map(k => `<div><div class="small" style="display:flex;justify-content:space-between"><span>${cap(k)}</span><span class="muted">${(e[k] ?? 0).toFixed(2)}</span></div>${meter(e[k] ?? 0, k === "suspicion" ? "warn" : "gold")}</div>`).join("");
   const byQ = {};
   for (const x of S.beliefs) (byQ[x.question] = byQ[x.question] || []).push(x);
   const beliefs = Object.entries(byQ).slice(-10).reverse().map(([q, hs]) => `<div class="belief"><div class="q">${esc(q)}</div>${hs.sort((a, c) => c.credence - a.credence).map(h => `<div class="hyp"><div>${esc(h.hypothesis)}${meter(h.credence, "gold")}</div><span class="muted">${Math.round(h.credence * 100)}%</span></div>`).join("")}</div>`).join("");
-  const goals = S.goals.map(g => `<div class="card"><b>${esc(g.text)}</b><div class="small muted">${esc(g.why)}</div>${g.progress ? `<div class="small" style="margin-top:4px">${esc(g.progress)}</div>` : ""}</div>`).join("");
+  const goals = S.goals.map(g => `<div class="card${g.priority >= 0.85 ? " gold" : ""}">${g.priority >= 0.85 ? '<div class="small muted">A long-term dream</div>' : ""}<b>${esc(g.text)}</b><div class="small muted">${esc(g.why)}</div>${g.progress ? `<div class="small" style="margin-top:4px">${esc(g.progress)}</div>` : ""}</div>`).join("");
   const emo = Object.entries(e).filter(([k]) => !["trust", "suspicion", "attachment", "gratitude"].includes(k)).sort((a, c) => c[1] - a[1]).slice(0, 8)
     .map(([k, v]) => `<div><div class="small" style="display:flex;justify-content:space-between"><span>${esc(cap(k.replace(/_/g, " ")))}</span><span class="muted">${v.toFixed(2)}</span></div>${meter(v, "gold")}</div>`).join("");
   // emotion history: only the changes the simulation recorded
@@ -417,7 +419,8 @@ R.mind = async () => {
     <div class="card gold">${sm.the_voice ? esc(sm.the_voice) : '<span class="muted">He has not formed a view of your voice yet.</span>'}
       <div class="small muted" style="margin-top:6px">He has heard your voice ${b.voice_heard || 0} times.</div></div>
     <div class="grid2">${rel}</div>
-    <h3>How he sees himself</h3>${selfRows || '<div class="empty">He has not described himself yet.</div>'}
+    <h3>His private journal</h3>${journal || '<div class="empty">He writes in it once a day, after he sleeps. Nothing yet.</div>'}
+    <h3>How he sees himself</h3>${sm.self_portrait ? `<div class="card gold portrait"><div class="small muted">In his own words</div>“${esc(sm.self_portrait)}”</div>` : ""}${selfRows || (sm.self_portrait ? "" : '<div class="empty">He has not described himself yet.</div>')}
     <h3>What he is trying to do</h3>${goals || '<div class="empty">No goals set.</div>'}
     <h3>How he feels</h3><div class="grid2">${emo}</div>
     ${graphs ? `<h3>Feelings over time</h3><div class="hint">Drawn from the emotional changes the simulation recorded, nothing interpolated.</div>${graphs}` : ""}
@@ -516,7 +519,7 @@ ACT.cmd = async btn => {
 
 // --- Time
 const QUICK = [[1, "hours", "1 hour"], [1, "days", "1 day"], [7, "days", "1 week"], [1, "months", "1 month"], [1, "years", "1 year"], [10, "years", "10 years"], [100, "years", "100 years"]];
-const IMPORTANT = ["chapter", "discovery", "creation", "construction", "named_self", "goal", "belief", "collapse", "voice_reply", "being_speaks", "reflection", "error"];
+const IMPORTANT = ["journal", "self_image", "chapter", "discovery", "creation", "construction", "named_self", "goal", "belief", "collapse", "voice_reply", "being_speaks", "reflection", "error"];
 const summaries = {};
 async function jumpSummary(j) {
   const key = j.from_t + ":" + j.done;

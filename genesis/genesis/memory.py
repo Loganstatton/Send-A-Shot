@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS conversation(id INTEGER PRIMARY KEY, t INTEGER, who T
 CREATE TABLE IF NOT EXISTS thoughts(id INTEGER PRIMARY KEY, t INTEGER, kind TEXT, text TEXT, fidelity TEXT);
 """
 
-SELF_KEYS = ["name", "who_i_am", "abilities", "limitations", "history", "values", "reality", "purpose", "the_voice"]
+SELF_KEYS = ["name", "self_portrait", "who_i_am", "fears", "wants", "abilities", "limitations", "history", "values", "reality", "purpose", "the_voice"]
 _WORD = re.compile(r"[a-z]{3,}")
 _STOP = set("the and you your that with this from have was were are for not but its they them there then what when into onto "
             "about which some just like very more been will would could their these those has had did does how who why one two".split())

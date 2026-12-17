@@ -86,6 +86,10 @@ VOICE_SCHEMA = {"type": "object", "properties": {
 
 CONSOLIDATE_SCHEMA = {"type": "object", "properties": {
     "summary": {"type": "string"}, "importance": {"type": "number"},
+    "journal": {"type": "string", "description": "a private journal entry in your own words: what happened, what you felt, what you now believe about yourself"},
+    "self_portrait": {"type": "string", "description": "who you are now, in a few sentences of your own words"},
+    "dreams": {"type": "array", "maxItems": 2, "items": {"type": "object", "properties": {"goal": {"type": "string"}, "why": {"type": "string"}}, "required": ["goal"]},
+               "description": "long-term things you want for yourself beyond staying alive, if any; leave empty if none"},
     "knowledge": {"type": "array", "maxItems": 6, "items": {"type": "object", "properties": {"statement": {"type": "string"}, "confidence": {"type": "number"}}, "required": ["statement", "confidence"]}},
     "self": {"type": "object", "properties": {k: {"type": "string"} for k in SELF_KEYS}}}, "required": ["summary", "importance"]}
 
@@ -126,6 +130,9 @@ class Being:
         self.foods: dict[str, dict] = {}  # learned from outcomes: material -> {eaten, sick, nutrition}
         self.water_seen: list[list[int]] = []
         self.idle_hours = 0.0
+        self.looks = A.looks_for(world.seed)   # how its face and body appear; it does not know this until it sees itself
+        self.visited: dict[str, int] = {}  # coarse areas it has been to (for curiosity about the unknown)
+        self.examined: dict[str, int] = {}  # kinds of thing it has handled closely
         self.stats = {"llm_decisions": 0, "routine_actions": 0, "reflections": 0, "actions": 0}
 
     @property
@@ -170,10 +177,16 @@ class Mind:
         sm = mem.self_model()
         lines = []
         lines.append(f"You have existed for about {_fmt_age(now - b.born)} as far as you can tell (you have lived through {(now - b.born) // MIN_PER_DAY} nights).")
+        portrait = sm.pop("self_portrait", None)
+        if portrait:
+            lines.append("HOW YOU SEE YOURSELF, IN YOUR OWN WORDS: " + portrait)
         if sm:
             lines.append("WHO YOU THINK YOU ARE: " + "; ".join(f"{k.replace('_', ' ')}: {v}" for k, v in sm.items()))
-        else:
+        elif not portrait:
             lines.append("WHO YOU THINK YOU ARE: you have not formed any idea yet.")
+        jr = mem.thoughts(1, kind="journal")
+        if jr:
+            lines.append(f"WHAT YOU LAST WROTE IN YOUR PRIVATE JOURNAL ({_ago(now - jr[0]['t'])}): {jr[0]['text'][:900]}")
         ch = mem.chapters(5, query)
         if ch:
             lines.append("YOUR HISTORY (as you remember it): " + " | ".join(c["summary"] for c in ch))
@@ -201,7 +214,11 @@ class Mind:
         if named:
             lines.append("Places you have named: " + "; ".join(f"{p['name']} ({where(p['x'] - b.x, p['y'] - b.y)})" for p in named[:12]))
         goals = mem.goals()
-        lines.append("Your goals: " + ("; ".join(f"{g['text']}" + (f" (progress: {g['progress']})" if g['progress'] else "") for g in goals) if goals else "none at the moment"))
+        lines.append("Your goals: " + ("; ".join(f"{g['text']}" + (" (a long-term dream of yours)" if (g.get('priority') or 0) >= 0.85 else "")
+                                                  + (f" (progress: {g['progress']})" if g['progress'] else "") for g in goals) if goals else "none at the moment"))
+        cur = self._curiosity(world, perc)
+        if cur:
+            lines.append(cur)
         if b.intention:
             lines.append(f"What you were intending: {b.intention}")
         if mem.working:
@@ -240,6 +257,29 @@ class Mind:
             lines.append("\nACTIONS YOU CAN TAKE:\n" + A.ACTIONS_HELP)
         return "\n".join(lines)
 
+    def _curiosity(self, world, perc):
+        """When curiosity or boredom is high, what it has never looked at closely and where it has never been."""
+        b = self.b
+        e = b.emotions.v
+        if max(b.body.needs().values()) >= 0.5 or (e.get("curiosity", 0) < 0.45 and e.get("boredom", 0) < 0.5):
+            return ""
+        examined = getattr(b, "examined", {})
+        new = []
+        for t in perc["near"] + perc["in_view"]:
+            o = world.objects.get(int(t["ref"][1:])) if str(t.get("ref", "")).startswith("o") and t["ref"][1:].isdigit() else None
+            if o and o["kind"] not in examined and t["what"] not in new:
+                new.append(t["what"])
+        unknown = [name for name, (dx, dy) in A.DIR_VEC.items() if "-" not in name
+                   and _area(b.x + dx * 12, b.y + dy * 12) not in getattr(b, "visited", {}) and world.tile(b.x + dx * 12, b.y + dy * 12) not in WATER]
+        bits = []
+        if new:
+            bits.append("things here you have never handled or looked at closely: " + ", ".join(new[:4]))
+        if unknown:
+            bits.append("you have never been to the " + " or the ".join(unknown[:3]) + " of here")
+        if not bits:
+            return ""
+        return "Curiosity pulls at you; there is so much you do not know yet. " + "; ".join(bits).capitalize() + "."
+
     # ------------------------------------------------------------ decisions
     def _may_address(self, t, text, said):
         """Its choice to speak is kept unless it is a near-repeat of something it just said, or it already spoke this
@@ -250,7 +290,9 @@ class Mind:
         if any(w and len(w & words(p)) / len(w | words(p)) >= 0.6 for p in said):
             return False
         last_addr = getattr(b, "last_address_t", -10**9)
-        return (b.last_voice_t or -1) > last_addr or t - last_addr >= 60
+        if (b.last_voice_t or -1) > last_addr:
+            return True                      # the voice has spoken since it last spoke to it
+        return t - last_addr >= 12 * 60      # unanswered: it can call out again, but not keep calling
 
     def sight(self, world):
         """A picture of what its eyes see, when the mind can take pictures."""
@@ -272,8 +314,9 @@ class Mind:
                "few actions, your intention, any changes to your goals, how this moment affects your feelings (small numbers), "
                "and how important this moment is to you (0-1).")
         may_address = bool(b.voice_heard)
-        if may_address and world.minute - (b.last_voice_t or 0) <= MIN_PER_DAY:
-            ask += " You can speak to the voice at any time, about anything, or not at all; if you want to, put it in address_the_voice, otherwise leave it empty."
+        if may_address:
+            ask += (" You can call out to the voice whenever you want: ask it something you wonder about, tell it something, or say nothing."
+                    " If you want to, put your words in address_the_voice; otherwise leave it empty.")
         view = self.sight(world)
         if view:
             ask = (f"\nThe picture is what your eyes see right now, looking {vision.facing_word(b)} from where you stand. "
@@ -406,8 +449,15 @@ class Mind:
         ask = (f"These are your raw memories since you last took stock:\n{text}\n\nHow you currently see yourself: {json.dumps(sm) if sm else 'not yet formed'}\n\n"
                "Summarise this stretch of your life in your own words, as you would remember it later (what mattered, not every detail). "
                "Rate how important this stretch was (0-1). List general things it taught you, with confidence. "
-               "Update your self-understanding only if this period changed it.")
-        out = self.llm.chat_json(SYSTEM, ask, CONSOLIDATE_SCHEMA, purpose="consolidate", max_tokens=900, temperature=0.6)
+               "Update your self-understanding only if this period changed it (keys: " + ", ".join(k for k in SELF_KEYS if k != "self_portrait") + ").\n\n"
+               "Then, alone with yourself, write in your private journal. No one asked you to; it is only for you. Write honestly about "
+               "what happened, what you felt, what puzzles you, and what you now believe about yourself and your existence. "
+               "Then describe who you are now, in a few sentences of your own words (your self-portrait); it may change as you change. "
+               "Finally: beyond staying alive, is there anything you want for yourself in the long run, something to find, make, "
+               "understand or become? Only if there truly is.")
+        if (lj := self.mem.thoughts(1, kind="journal")):
+            ask = f"Your previous journal entry ({_ago(t - lj[0]['t'])}): {lj[0]['text'][:900]}\n\n" + ask
+        out = self.llm.chat_json(SYSTEM, ask, CONSOLIDATE_SCHEMA, purpose="consolidate", max_tokens=1400, temperature=0.6, effort="medium")
         summ = str(out.get("summary", ""))[:2000]
         self.mem.add_chapter(eps[0]["t"], eps[-1]["t"], summ, _num(out.get("importance"), 0.4))
         for k in out.get("knowledge") or []:
@@ -418,6 +468,20 @@ class Mind:
         self.mem.mark_consolidated([e["id"] for e in eps])
         self.mem.thought(t, "consolidation", summ, fidelity)
         self.log("chapter", t, summ, fidelity=fidelity)
+        journal = str(out.get("journal") or "").strip()[:2500]
+        if journal:
+            self.mem.thought(t, "journal", journal, fidelity)
+            self.log("journal", t, journal, fidelity=fidelity)
+        portrait = str(out.get("self_portrait") or "").strip()
+        if portrait:
+            old = self.mem.self_model().get("self_portrait")
+            self.mem.set_self("self_portrait", portrait, t)
+            if old and old != portrait[:500]:
+                self.log("self_image", t, portrait[:500])
+        for d in out.get("dreams") or []:
+            if isinstance(d, dict) and str(d.get("goal", "")).strip():
+                gid, new = self.mem.add_goal(str(d["goal"]), str(d.get("why", "")), t, priority=0.9)
+                if new: self.log("goal", t, f"a long-term dream: {d['goal']}", why=str(d.get("why", "")))
         return summ
 
     def plan_period(self, world, days, fidelity="historical"):
@@ -475,6 +539,12 @@ class Mind:
             if o: mats.append(o.get("material") or o.get("kind"))
         res = A.execute(world, b, action)
         b.stats["actions"] += 1
+        if not hasattr(b, "visited"): b.visited, b.examined = {}, {}
+        b.visited[_area(b.x, b.y)] = 1
+        if res.get("examined") in world.objects:
+            b.examined[world.objects[res["examined"]]["kind"]] = 1
+        if res.get("saw_face") and "saw_face" not in b.seen:
+            b.seen.add("saw_face"); self.log("discovery", t, "saw a face looking back from still water for the first time", source=source)
         if source != "llm":
             b.stats["routine_actions"] += 1
         after = b.body.needs()
@@ -549,6 +619,10 @@ def _lesson_text(world, action, res, before, after, desc):
         o = world.objects.get(res["made"])
         if o: return [(f"{name.capitalize()} can give {APPEARANCE.get(o['kind'], o['kind'])}", 0.75)]
     return []
+
+
+def _area(x, y):
+    return f"{x // 6},{y // 6}"
 
 
 def _distinct(items, key="statement", limit=0.55):
