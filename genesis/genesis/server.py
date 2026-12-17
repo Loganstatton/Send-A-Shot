@@ -47,6 +47,7 @@ class App:
     # ------------------------------------------------------------ clock
     def _runner(self):
         carry, last, last_backup = 0.0, time.time(), time.time()
+        win = []  # (real time, sim minute) samples for measuring the speed actually achieved
         while not self.stop:
             time.sleep(0.25)
             now = time.time(); dt = now - last; last = now
@@ -56,7 +57,7 @@ class App:
             if not self.cfg.get("background_simulation") and now - self.last_client > 45:
                 continue  # nobody is watching and background simulation is off
             if sim.speed <= 0:
-                self.perf["effective_speed"] = 0.0
+                self.perf["effective_speed"] = 0.0; win.clear()
                 continue
             carry += sim.speed * dt / 60.0
             if carry < 1:
@@ -72,7 +73,10 @@ class App:
                 sim.status = "error"; sim.error = f"{e}"; sim.speed = 0; traceback.print_exc()
             el = max(1e-3, time.time() - t0)
             self.perf["tick_real_s"] = round(el, 2)
-            self.perf["effective_speed"] = round((sim.world.minute - m0) * 60 / max(el, dt), 1)
+            win.append((time.time(), sim.world.minute))
+            while len(win) > 2 and win[-1][0] - win[0][0] > 6: win.pop(0)
+            if len(win) >= 2 and win[-1][0] > win[0][0]:
+                self.perf["effective_speed"] = round((win[-1][1] - win[0][1]) * 60 / (win[-1][0] - win[0][0]), 1)
             if el > 2 and carry > sim.speed * 5 / 60:  # thinking took longer than the clock: don't pile up a backlog
                 carry = 0
             if now - last_backup > self.cfg.get("backup_minutes", 15) * 60:

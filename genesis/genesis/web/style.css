@@ -42,4 +42,4 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{border-bottom:1
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1d2436;padding:8px 14px;border-radius:8px;opacity:0;transition:.3s;pointer-events:none}
 #toast.show{opacity:1}
 .job{border:1px solid #3a3220;background:#17140c;border-radius:8px;padding:8px 10px;margin:6px 0}
-@media (max-width:1000px){main{grid-template-columns:1fr;height:auto}.viewport{min-height:50vh}}
+@media (max-width:1000px){main{grid-template-columns:1fr;height:auto}.viewport{min-height:50vh;flex:none;height:50vh}header{flex-wrap:wrap;gap:8px}.clock{min-width:0}.timebar{margin-left:0}#info{max-height:none}#stream{max-height:50vh}}
