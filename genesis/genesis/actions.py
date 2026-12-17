@@ -4,6 +4,8 @@ There are no recipes: results follow from hardness, brittleness, flexibility,
 flammability, heat, wetness and so on, and are reported as sensations."""
 from __future__ import annotations
 
+import re
+
 from .perception import DIR_VEC, where
 from .world import CAVE, LAKE, MATERIALS, MOVE_COST, OCEAN, RIVER, SOIL, WATER, GRASS, FOREST, BEACH
 
@@ -49,13 +51,10 @@ def _r(ok, minutes, text, **kw):
 def resolve(world, being, ref, reach=1, held_only=False):
     if not ref or not isinstance(ref, str):
         return None
-    ref = ref.strip()
-    if ref.startswith("o") and ref[1:].isdigit():
-        o = world.objects.get(int(ref[1:]))
-    elif ref.isdigit():
-        o = world.objects.get(int(ref))
-    else:
+    m = re.match(r"\s*o?(\d+)", ref)  # tolerate stray characters a model sometimes appends ("o621'}")
+    if not m:
         return None
+    o = world.objects.get(int(m.group(1)))
     if not o:
         return None
     if o["held_by"] == being.id:

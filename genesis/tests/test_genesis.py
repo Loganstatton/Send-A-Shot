@@ -206,6 +206,19 @@ class MemoryTests(unittest.TestCase):
         s = self.m.db.execute("SELECT recalls FROM episodes WHERE id=?", (r[0]["id"],)).fetchone()[0]
         self.assertEqual(s, 1)
 
+    def test_reworded_goal_is_not_duplicated(self):
+        a, new_a = self.m.add_goal("To explore the surroundings and understand the message.", "", 1)
+        b, new_b = self.m.add_goal("explore the surroundings and understand the message", "", 2)
+        c, new_c = self.m.add_goal("find water", "", 3)
+        self.assertTrue(new_a); self.assertFalse(new_b); self.assertEqual(a, b); self.assertTrue(new_c)
+        self.assertEqual(len(self.m.goals()), 2)
+
+    def test_placeholder_is_not_a_name(self):
+        self.m.set_self("name", "Unknown", 1)
+        self.assertIsNone(self.m.self_model().get("name"))
+        self.m.set_self("name", "Aru", 2)
+        self.assertEqual(self.m.self_model()["name"], "Aru")
+
     def test_forgetting_keeps_important(self):
         a = self.m.add_episode(10, 0, 0, "action", "trivial step", importance=0.1)
         b = self.m.add_episode(10, 0, 0, "voice", "the voice spoke to me", importance=0.95)
@@ -238,6 +251,25 @@ class SimulationTests(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_views_and_messages_do_not_wait_for_thinking(self):
+        import threading, time as _t
+        st = S.Store(self.d, "busy"); sim = Simulation(st, TestDoubleLLM(), seed=4)
+        sim.state(); sim.map_data()                      # fill the view cache
+        held, release = threading.Event(), threading.Event()
+        def think():                                      # stands in for a slow model call holding the lock
+            with sim.lock:
+                held.set(); release.wait(10)
+        th = threading.Thread(target=think); th.start(); held.wait(5)
+        t0 = _t.time()
+        s1 = sim.state(); m1 = sim.map_data(); sim.send_message("are you there?")
+        self.assertLess(_t.time() - t0, 3)
+        self.assertTrue(s1["thinking"]); self.assertIn("terrain", m1)
+        self.assertEqual(len(sim.being.inbox), 0)        # queued, not yet delivered
+        release.set(); th.join()
+        sim.advance(10)
+        self.assertTrue(any(f["kind"] == "creator_message" for f in sim.feed))
+        st.close()
 
     def test_autonomous_loop_runs_without_input(self):
         st = S.Store(self.d, "a"); llm = TestDoubleLLM()

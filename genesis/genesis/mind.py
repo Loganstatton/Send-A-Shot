@@ -74,7 +74,7 @@ REFLECT_SCHEMA = {"type": "object", "properties": {
 VOICE_SCHEMA = {"type": "object", "properties": {
     "interpretation": {"type": "string"}, "thought": {"type": "string"},
     "response_mode": {"type": "string", "enum": ["reply_inwardly", "speak_aloud", "stay_silent"]},
-    "response": {"type": "string"}, "beliefs": {"type": "array", "items": BELIEF, "maxItems": 4},
+    "response": {"type": "string", "description": "your own words in reply, if any (not a copy of what the voice said)"}, "beliefs": {"type": "array", "items": BELIEF, "maxItems": 4},
     "goal_changes": {"type": "array", "items": GOAL_CHANGE, "maxItems": 2}, "appraisal": APPRAISAL,
     "importance": {"type": "number"}}, "required": ["interpretation", "thought", "response_mode", "response"]}
 
@@ -237,7 +237,8 @@ class Mind:
             self.mem.add_episode(t, b.x, b.y, "thought", thought, feeling=b.emotions.words(), belief=b.intention, importance=imp)
             b.importance_since_reflect += imp
         addr = str(out.get("address_the_voice") or "").strip()
-        if addr:
+        said = [c["text"] for c in self.mem.conversation(6) if c["who"] == "being"]
+        if addr and addr not in said:  # an identical repeat is not a new act of speaking
             self.mem.say(t, "being", addr)
             self.mem.add_episode(t, b.x, b.y, "voice", f"I directed words inwardly at the voice: \"{addr}\"", importance=0.6, tags=("voice",))
             self.log("being_speaks", t, addr, mode="inward")
@@ -376,8 +377,8 @@ class Mind:
                 continue
             op, text, why = g.get("op"), str(g.get("goal", "")), str(g.get("why", ""))
             if op == "add":
-                gid = self.mem.add_goal(text, why, t)
-                if gid: self.log("goal", t, f"new goal: {text}", why=why)
+                gid, new = self.mem.add_goal(text, why, t)
+                if new: self.log("goal", t, f"new goal: {text}", why=why)
             else:
                 match = next((x for x in self.mem.goals() if x["text"].lower() == text.lower() or text.lower() in x["text"].lower()), None)
                 if not match:

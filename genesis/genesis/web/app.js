@@ -29,12 +29,14 @@ function bar(label, v, need) {
 let S = null, MAP = null, feedSeq = 0, tab = "talk", lastTabRender = 0;
 async function pollState() {
   try {
-    S = await api("state");
+    const st = await api("state");
+    if (!st.being) { $("#speedNote").textContent = "the mind is thinking…"; return; }
+    S = st;
     renderHeader(); renderInfo();
     if (Date.now() - lastTabRender > 2500 && !tabBusy()) renderTab();
   } catch (e) { $("#clock").innerHTML = `<span class="bad">Lost connection to the simulation: ${esc(e.message)}</span>`; }
 }
-async function pollMap() { try { MAP = await api("map"); drawMap(); } catch (e) { } }
+async function pollMap() { try { const m = await api("map"); if (m.terrain) MAP = m; drawMap(); } catch (e) { } }
 async function pollFeed() {
   try {
     const items = await api("feed?since=" + feedSeq);
@@ -66,6 +68,7 @@ function renderHeader() {
   let note = S.speed ? `target ${S.speed}× · actual ${S.perf.effective_speed}×` : "paused";
   if (S.speed && S.perf.effective_speed < S.speed * 0.5 && S.perf.effective_speed > 0) note += " (limited by thinking time)";
   if (S.job && S.job.status === "running") note = `time jump running (${S.job.fidelity})`;
+  if (S.thinking) note += " · the mind is thinking…";
   $("#speedNote").textContent = note;
 }
 document.querySelectorAll("[data-speed]").forEach(b => b.onclick = () => setSpeed(+b.dataset.speed));
@@ -108,7 +111,7 @@ addEventListener("pointerup", () => drag = null);
 addEventListener("pointermove", e => { if (!drag) return; cam = [drag[2] - (e.clientX - drag[0]) / zoom, drag[3] - (e.clientY - drag[1]) / zoom]; drawMap(); });
 cv.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(3, Math.min(32, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); drawMap(); }, { passive: false });
 function drawMap() {
-  if (!MAP) return;
+  if (!MAP || !MAP.terrain) return;
   const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);

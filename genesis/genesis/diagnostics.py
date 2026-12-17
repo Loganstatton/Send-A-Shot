@@ -146,7 +146,9 @@ def test_model(client, rep, quick=False):
         rep.fail(f"Model {client.model} could not generate: {e}", "Run setup again; if it repeats, choose a smaller model with: Genesis.bat setup --model qwen3:8b")
         return False
     try:
-        ps = client.loaded_models()
+        ps = client.loaded_models() if gpu_info() else []
+        if not ps:
+            rep.info("No NVIDIA GPU detected, so the model runs on the CPU (much slower).")
         for m in ps:
             if m.get("name", "").startswith(client.model.split(":")[0]):
                 size, vram = m.get("size", 0), m.get("size_vram", 0)

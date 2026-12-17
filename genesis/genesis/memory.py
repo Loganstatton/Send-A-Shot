@@ -72,6 +72,14 @@ def _cos(a, b):
     return s / (na * nb) if na and nb else 0.0
 
 
+NON_NAMES = {"", "unknown", "none", "n/a", "na", "unnamed", "nameless", "no name", "null", "?", "i don't know", "i do not know"}
+
+
+def _goal_words(text):
+    w = set(re.findall(r"[a-z']+", text.lower()))
+    return w - {"to", "the", "a", "an", "and", "my", "i", "of", "for", "it", "this", "that"}
+
+
 class Memory:
     def __init__(self, db: sqlite3.Connection, embedder=None):
         self.db = db
@@ -192,6 +200,8 @@ class Memory:
         if key not in SELF_KEYS or not isinstance(value, str) or not value.strip():
             return
         value = value.strip()[:500]
+        if key == "name" and value.lower().strip(" .!?'\"") in NON_NAMES:
+            return  # "unknown", "none" etc. are the absence of a name, not a name
         old = self.db.execute("SELECT value FROM self_model WHERE key=?", (key,)).fetchone()
         if old and old[0] == value:
             return
@@ -232,12 +242,15 @@ class Memory:
     def add_goal(self, text, why, t, priority=0.5):
         text = text.strip()[:200]
         if not text:
-            return None
-        row = self.db.execute("SELECT id FROM goals WHERE text=? AND status='active'", (text,)).fetchone()
-        if row:
-            return row[0]
+            return None, False
+        # The same goal reworded ("To explore X" / "explore X.") is not a new goal.
+        mine = _goal_words(text)
+        for gid, other in self.db.execute("SELECT id,text FROM goals WHERE status='active'").fetchall():
+            ow = _goal_words(other)
+            if mine and ow and len(mine & ow) / len(mine | ow) >= 0.7:
+                return gid, False
         return self.db.execute("INSERT INTO goals(text,why,status,created,updated,progress,priority) VALUES(?,?,?,?,?,?,?)",
-                               (text, why[:200], "active", t, t, "", priority)).lastrowid
+                               (text, why[:200], "active", t, t, "", priority)).lastrowid, True
 
     def update_goal(self, gid, t, status=None, progress=None):
         if status:

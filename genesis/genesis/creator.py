@@ -35,7 +35,7 @@ SCHEMA = {"type": "object", "properties": {"commands": {"type": "array", "items"
 SYSTEM = ("You translate an administrator's request about a simulated world into commands. Use only these operations:\n" +
           "\n".join(f"- {k}: {v}" for k, v in OPS.items()) +
           "\nDirections are compass words (north, north-east, ...), relative to the inhabitant; distance_m is in metres. "
-          "A 'mysterious structure' is a monolith. Several commands are allowed. Never invent effects that no operation can produce; "
+          "A 'mysterious structure' is a monolith. Several commands are allowed, but include only what the request asks for. Never invent effects that no operation can produce; "
           "use 'unsupported' with a reason for anything you cannot express. Answer with JSON only.")
 
 

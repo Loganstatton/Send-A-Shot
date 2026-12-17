@@ -14,6 +14,7 @@ Nothing is ever written into history that the simulation did not process.
 """
 from __future__ import annotations
 
+import collections
 import threading
 import time
 
@@ -35,6 +36,8 @@ class Simulation:
         self.llm = llm
         self.settings = settings or {}
         self.lock = threading.RLock()
+        self._incoming = collections.deque()  # creator messages that arrived while the mind was busy
+        self._view_cache = {}
         self.listeners = []
         self.feed: list[dict] = []          # recent cognition / activity for the live panel
         self.speed = 0.0                    # sim seconds per real second; 0 = paused
@@ -166,6 +169,8 @@ class Simulation:
 
     def _handle_body_and_inbox(self, fid) -> bool:
         b, w, mem = self.being, self.world, self.memory
+        while self._incoming:
+            self._deliver(self._incoming.popleft())
         # delayed sickness from something eaten
         for s in list(b.pending_sickness):
             if s["at"] <= w.minute:
@@ -300,9 +305,17 @@ class Simulation:
         text = str(text).strip()[:2000]
         if not text:
             return
-        with self.lock:
-            self.being.inbox.append({"text": text, "t": self.world.minute, "real_time": now_iso()})
-            self._log("creator_message", self.world.minute, text)
+        msg = {"text": text, "real_time": now_iso()}
+        if self.lock.acquire(timeout=0.5):
+            try: self._deliver(msg)
+            finally: self.lock.release()
+        else:
+            self._incoming.append(msg)  # the mind is busy thinking; delivered at the next step
+
+    def _deliver(self, msg):
+        msg["t"] = self.world.minute
+        self.being.inbox.append(msg)
+        self._log("creator_message", self.world.minute, msg["text"])
 
     # ------------------------------------------------------------ time jumps
     def plan_jump(self, minutes, fidelity="auto"):
@@ -356,6 +369,19 @@ class Simulation:
 
     # ------------------------------------------------------------ views
     def state(self):
+        # The UI must not freeze while the model thinks: if the mind holds the lock, show the last state.
+        if not self.lock.acquire(timeout=0.3):
+            st = dict(self._view_cache.get("state") or {"time": fmt_time(self.world.minute), "status": "thinking"})
+            st["thinking"] = True; st["llm"] = self.llm.stats.to_dict() if self.llm else None
+            return st
+        try:
+            st = self._state(); st["thinking"] = False
+            self._view_cache["state"] = st
+            return st
+        finally:
+            self.lock.release()
+
+    def _state(self):
         with self.lock:
             w, b, mem = self.world, self.being, self.memory
             sm = mem.self_model()
@@ -382,6 +408,14 @@ class Simulation:
             }
 
     def map_data(self):
+        if not self.lock.acquire(timeout=0.3):
+            return self._view_cache.get("map") or {}
+        try:
+            self._view_cache["map"] = self._map_data(); return self._view_cache["map"]
+        finally:
+            self.lock.release()
+
+    def _map_data(self):
         with self.lock:
             w = self.world
             objs = [{"id": o["id"], "k": o["kind"], "x": o["x"], "y": o["y"], "b": bool(o.get("burning")), "s": o.get("stock", 0), "sh": o.get("shelter", 0)}
