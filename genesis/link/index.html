@@ -244,7 +244,7 @@ function drawMap() {
     if (th.held_by !== null || th.x < x0 || th.x > x1 || th.y < y0 || th.y > y1) continue;
     const [px, py] = P(th.x, th.y), k = th.kind, p = th.p;
     if (k === 'tree') { circ(px, py, z * 0.45, p.alive ? '#1d4a24' : '#222'); if (p.alive) circ(px - z * .1, py - z * .1, z * 0.3, '#2e6b35'); if (p.fruit > 0) circ(px + z * .2, py + z * .15, z * .12, '#d8d45a'); }
-    else if (k === 'bush_red' || k === 'bush_purple') { circ(px, py, z * 0.32, '#3f6b33'); if (p.berries > 0) circ(px, py, z * 0.14, k === 'bush_red' ? '#e2373c' : '#7a3b9c'); }
+    else if (k === 'bush_red' || k === 'bush_purple') { if (p.sown_by && z > 6 * d) { ctx.strokeStyle = '#e8d9a8'; ctx.lineWidth = Math.max(1, z * 0.05); ctx.beginPath(); ctx.arc(px, py, z * 0.42, 0, 7); ctx.stroke(); } circ(px, py, z * 0.32, '#3f6b33'); if (p.berries > 0) circ(px, py, z * 0.14, k === 'bush_red' ? '#e2373c' : '#7a3b9c'); }
     else if (k === 'fire') { circ(px, py, z * (0.6 + 0.8 * p.intensity), 'rgba(255,140,40,.25)'); circ(px, py, z * 0.35, '#ffb347'); circ(px, py, z * 0.18, '#fff1b8'); }
     else if (k === 'boulder') circ(px, py, z * 0.45, '#9a9893');
     else if (k === 'rabbit') circ(px, py, z * 0.22, '#e8dcc8');
@@ -254,6 +254,16 @@ function drawMap() {
     else if (k === 'carcass') circ(px, py, z * 0.28, '#6e2a26');
     else if (k === 'branch') { ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = Math.max(1, z * .1); ctx.beginPath(); ctx.moveTo(px - z * .3, py + z * .2); ctx.lineTo(px + z * .3, py - z * .2); ctx.stroke(); }
     else if (z > 5 * d) circ(px, py, z * 0.13, { stone: '#b9b7b0', flint: '#2b2d33', flake: '#3d4450', mushroom_brown: '#8b5a2b', mushroom_pale: '#efe5d6', ash: '#999' }[k] || '#ddd');
+  }
+  // shelters: places where set-down pieces lean together
+  const huts = new Set();
+  for (const th of w.things.values()) if (th.p.placed && th.held_by === null && th.x >= x0 && th.x <= x1 && th.y >= y0 && th.y <= y1) huts.add(th.x + ',' + th.y);
+  for (const k of huts) {
+    const [hx, hy] = k.split(',').map(Number); if (w.builtCover(hx, hy) < 0.5) continue;
+    const [px, py] = P(hx, hy), h = z * 0.6;
+    ctx.fillStyle = '#7a5530'; ctx.strokeStyle = '#2a1a0c'; ctx.lineWidth = Math.max(1, z * 0.06);
+    ctx.beginPath(); ctx.moveTo(px - h, py + h * 0.7); ctx.lineTo(px, py - h); ctx.lineTo(px + h, py + h * 0.7); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#1a120a'; ctx.beginPath(); ctx.moveTo(px - h * 0.25, py + h * 0.7); ctx.lineTo(px, py + h * 0.1); ctx.lineTo(px + h * 0.25, py + h * 0.7); ctx.fill();
   }
   const night = 1 - w.daylight;
   if (night > 0.02) {
@@ -406,8 +416,8 @@ const PANES = {
       <label for="ename">New experiment name</label><input id="ename" placeholder="Experiment ${new Date().toLocaleDateString()}">
       <label for="eseed">Seed (blank for random)</label><input id="eseed" inputmode="numeric">
       <div class="flex" style="margin-top:8px"><button class="hot" id="bnew">Start new world</button><button id="brestart">Restart this world from the beginning</button></div></div>
-      <div class="card"><h3>Settings</h3><label for="cpop">Most beings alive at once</label><select id="cpop">${[4, 6, 10, 14].map(v => `<option ${sim.cfg.max_pop === v ? 'selected' : ''} value="${v}">${v}</option>`).join('')}</select></div>
-      <div class="card"><h3>How this works</h3><p class="muted">No language model runs any being. Bodies, learning, sounds and births all run in this page. A being learns what things do only by trying them or watching others. It invents sounds at random and links sounds to whatever it perceives when it hears them, so shared words appear only if they keep coinciding. Children start blank and learn from those around them.</p>
+      <div class="card"><h3>Settings</h3><label for="cpop">Most beings alive at once</label><select id="cpop">${[6, 10, 14, 20].map(v => `<option ${sim.cfg.max_pop === v ? 'selected' : ''} value="${v}">${v}</option>`).join('')}</select></div>
+      <div class="card"><h3>How this works</h3><p class="muted">No language model runs any being. Bodies, learning, sounds and births all run in this page. A being learns what things do only by trying them or watching others. Long pieces set down in one spot lean together into shelter; food left on the ground can take root. Nothing tells them to build or plant: a faint link forms only when they happen to benefit from it. It invents sounds at random and links sounds to whatever it perceives when it hears them, so shared words appear only if they keep coinciding. Children start blank and learn from those around them.</p>
       <p class="muted">The translator is yours, not theirs: it reads their learned links and maps your English onto their sounds. The optional fluent translation asks Claude to reword that readout and nothing else. Time passes only while this page is open. Nothing here is conscious; it is a model.</p></div>`;
   },
 };

@@ -209,12 +209,18 @@ class World {
     return o;
   }
   fireAt(x, y) { for (const t of this.at(x, y)) if (t.kind === 'fire') return t; return null; }
+  // shelter from things set down together: long pieces lean on each other
+  builtCover(x, y) {
+    let c = 0;
+    for (const th of this.at(x, y)) { const p = th.p; if (p.item && p.placed) c += (p.mass || 0) * (0.5 + (p.length || 0)) + (th.kind === 'hide' ? 2 : 0); }
+    return clamp(c / 14);
+  }
   cover(x, y) {
     if (this.tile(x, y) === CAVE) return 1;
     let c = 0;
     for (const th of this.at(x, y)) {
       const p = th.p;
-      if (p.item && p.placed) c += (p.mass || 0) * (0.5 + (p.length || 0));
+      if (p.item && p.placed) c += (p.mass || 0) * (0.5 + (p.length || 0)) + (th.kind === 'hide' ? 2 : 0);
       if (th.kind === 'tree' && p.alive) c += this.season !== 'winter' ? 4 : 1.5;
     }
     return clamp(c / 14);
@@ -264,9 +270,16 @@ class World {
       if (k === 'bush_red' || k === 'bush_purple') {
         const rate = growing ? 0.05 : (season === 'autumn' ? 0.02 : 0);
         if (p.berries < 8 && r.random() < rate) p.berries++;
-        if (season === 'winter' && p.berries > 0 && r.random() < 0.05) p.berries--;
+        if (season === 'winter' && p.berries > 0 && r.random() < 0.012) p.berries--;
       } else if (k === 'tree' && p.alive) {
-        if (p.fruit_tree) { if ((season === 'summer' || season === 'autumn') && p.fruit < 6 && r.random() < 0.03) p.fruit++; if (season === 'winter') p.fruit = 0; }
+        if (p.fruit_tree) {
+          if ((season === 'summer' || season === 'autumn') && p.fruit < 6 && r.random() < 0.03) p.fruit++;
+          // ripe fruit falls in autumn and early winter and lies on the ground for a while
+          if ((season === 'autumn' || season === 'winter') && p.fruit > 0 && r.random() < 0.02) {
+            p.fruit--; const nx = th.x + r.int(-1, 1), ny = th.y + r.int(-1, 1);
+            if (this.inside(nx, ny) && !WATER.has(this.tile(nx, ny))) this.addItem('fruit', nx, ny);
+          }
+        }
         if (p.branches < 8 && r.random() < 0.01) p.branches++;
         if ((this.weather.state === 'storm' || season === 'autumn') && p.branches > 0 && r.random() < 0.01) {
           p.branches--; const nx = th.x + r.int(-1, 1), ny = th.y + r.int(-1, 1);
@@ -276,6 +289,22 @@ class World {
       } else if (k === 'tree' && !p.alive) {
         if (season === 'spring' && r.random() < 0.003) Object.assign(p, { alive: true, branches: 1, dryness: 0.3 });
       } else if (p.item) {
+        if (th.held_by === null && (k === 'berry_red' || k === 'berry_purple' || k === 'fruit')) {
+          // food left on the ground: its seeds may take root, otherwise it rots away
+          p.lying = (p.lying || 0) + 1; const t = this.tile(th.x, th.y);
+          if (growing && p.lying > 200 && (t === GRASS || t === SOIL || t === FOREST) && r.random() < 0.02 && !this.near(th.x, th.y, 1).some(o => o.kind === 'tree' || o.kind.startsWith('bush'))) {
+            this.remove(th.id);
+            const nb = k === 'fruit' ? this.add('tree', th.x, th.y, { fruit_tree: true, fruit: 0, branches: 1, dryness: 0.3, alive: true, mass: 500, sown_by: p.dropped_by || null })
+              : this.add(k === 'berry_red' ? 'bush_red' : 'bush_purple', th.x, th.y, { berries: 0, mass: 50, sown_by: p.dropped_by || null });
+            this.emit('sprout', { x: th.x, y: th.y, kind: nb.kind, by: p.dropped_by || null });
+            continue;
+          }
+          if (p.lying > 600) { this.remove(th.id); continue; }
+        }
+        if (th.held_by === null && p.placed && this.weather.state === 'storm' && r.random() < 0.004) {
+          const nx = th.x + r.int(-1, 1), ny = th.y + r.int(-1, 1);
+          if (this.inside(nx, ny) && !WATER.has(this.tile(nx, ny))) { this.moveThing(th, nx, ny); delete p.placed; }
+        }
         if (th.held_by === null) {
           let target = this.cover(th.x, th.y) < 0.5 ? this.dryness : 0.85;
           if (this.fireAt(th.x, th.y) || this._fireAdjacent(th.x, th.y)) target = 1;
@@ -301,8 +330,11 @@ class World {
       const p = this._randTile([FOREST], 50);
       if (p) { if (r.random() < 0.5) this.addItem('mushroom_brown', p[0], p[1]); else this.addItem('mushroom_pale', p[0], p[1], { toxicity: r.choice([0, 0.45, 0.6]) }); }
     }
-    if (season === 'spring') {
+    if (season === 'spring' || (season === 'summer' && r.random() < 0.5)) {
       const counts = {}; for (const th of this.things.values()) if (th.p.animal) counts[th.kind] = (counts[th.kind] || 0) + 1;
+      // a few animals wander in from beyond the edge when the local ones have died out
+      for (const [k, where] of [['rabbit', [GRASS, SOIL]], ['deer', [GRASS, FOREST]], ['fish', [DEEP, SHALLOW]]])
+        if ((counts[k] || 0) < 3 && r.random() < 0.01) { const q = this._randTile(where, 50); if (q) { this.spawnAnimal(k, q[0], q[1]); counts[k] = (counts[k] || 0) + 1; } }
       const caps = { rabbit: 24, deer: 8, wolf: 4, fish: 18 }, br = { rabbit: 0.02, deer: 0.006, wolf: 0.003, fish: 0.01 };
       for (const th of [...this.things.values()]) {
         const k = th.kind;
@@ -491,6 +523,15 @@ function perceive(world, agent, others) {
     let [sig, desc] = describeThing(th); const hw = heatWord(th.p.heat || 0); if (hw) desc += ` (${hw})`;
     out.push({ sig, desc, dist: cheb(th.x, th.y, x, y), x: th.x, y: th.y, target: ['thing', th.id], kind: th.kind, mobile: !!th.p.animal });
   }
+  const piles = {};
+  for (const th of world.near(x, y, r)) if (th.p.item && th.p.placed && th.held_by === null) piles[th.x + ',' + th.y] = [th.x, th.y];
+  let bp = null, bs = null;
+  for (const k in piles) {
+    const [px, py] = piles[k], c = world.builtCover(px, py), d = cheb(px, py, x, y);
+    if (c >= 0.5) { if (!bs || d < bs[0]) bs = [d, px, py]; } else if (c >= 0.12 && (!bp || d < bp[0])) bp = [d, px, py];
+  }
+  if (bs) out.push({ sig: 'shelter', desc: 'a heap of long pieces leaning together, with a dim, still space underneath', dist: bs[0], x: bs[1], y: bs[2], target: ['tile', bs[1], bs[2]], kind: 'tile:shelter', mobile: false });
+  if (bp) out.push({ sig: 'pile', desc: 'a small heap of things set down together', dist: bp[0], x: bp[1], y: bp[2], target: ['tile', bp[1], bp[2]], kind: 'tile:pile', mobile: false });
   const best = {};
   for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) {
     const d = cheb(xx, yy, x, y);
@@ -831,6 +872,10 @@ class Agent {
           add('grab', `grab|${sig}`, `pull at ${label}`, { target: p, dist });
           add('mouth', `mouth|${sig}`, `${VERB.mouth} ${label}`, { target: p, dist });
         } else if (sig === 'hollow') add('enter', `enter|${sig}`, `${VERB.enter} ${label}`, { target: p, dist });
+        else if (sig === 'shelter' || sig === 'pile') {
+          if (sig === 'shelter') add('enter', `enter|${sig}`, `crawl under ${label}`, { target: p, dist });
+          for (const h of held) { const [hs, hd] = describeThing(h); add('set_down', `set_down|${hs}@${sig}`, `put ${hd} onto ${label}`, { target: p, held: h.id, dist }); }
+        }
         continue;
       }
       if (tgt[0] === 'agent') {
@@ -877,7 +922,9 @@ class Agent {
       add('combine', 'combine|' + [sa, sb].sort().join('+'), `press ${la} and ${lb} together and bind them`, { held: a.id, held2: b.id });
     }
     add('rest', `rest|${nearSig}`, 'sit still here for a while', { repeat: 40, extra: -0.05 });
-    add('sleep', `sleep|${nearSig}`, VERB.sleep, { extra: (this.body.fatigue - 0.5) * 0.6 });
+    // a body that is not tired cannot fall asleep, however good sleeping here once felt
+    const drowsy = this.body.fatigue > 0.45 || (world.daylight < 0.2 && this.body.fatigue > 0.25);
+    if (drowsy) add('sleep', `sleep|${nearSig}`, VERB.sleep, { extra: (this.body.fatigue - 0.5) * 0.6 });
     add('call', 'call|open', 'cry out loudly', { extra: 0.9 * this.emo.v.loneliness - 0.25 + (this.isYoung(world.tick) ? 0.3 * Math.max(d.hunger, d.thirst) : 0) });
     const unexplored = 1 - Math.min(1, this.visited.size / 100);
     add('explore', 'explore|open', VERB.explore, { extra: 0.15 + cur * 0.25 * unexplored + 0.1 * this.emo.v.sadness - 0.2 * fear });
@@ -891,7 +938,7 @@ class Agent {
     for (const sig in this.places) {
       const locs = this.places[sig]; if (seenNow.has(sig) || !locs.length) continue;
       let bk = null, bu = 0.05;
-      for (const k in this.learner.stats) if (k.endsWith('|' + sig) || k.endsWith('>' + sig)) { const [u] = this.learner.utility(k, urg, 0, fear); if (u > bu) { bk = k; bu = u; } }
+      for (const k in this.learner.stats) if (k.endsWith('|' + sig) || k.endsWith('>' + sig) || (drowsy && k.endsWith(':' + sig))) { const [u] = this.learner.utility(k, urg, 0, fear); if (u > bu) { bk = k; bu = u; } }
       if (bk) {
         const loc = locs.reduce((m, e) => Math.abs(e[0] - this.x) + Math.abs(e[1] - this.y) < Math.abs(m[0] - this.x) + Math.abs(m[1] - this.y) ? e : m);
         const dist = cheb(loc[0], loc[1], this.x, this.y);
@@ -902,6 +949,7 @@ class Agent {
     return cands;
   }
   _nearSig(world) {
+    if (world.builtCover(this.x, this.y) >= 0.5) return 'near:shelter';
     let best = null;
     for (const p of this.percepts) if (p.dist <= 2 && ['flicker', 'hollow', 'other-being'].includes(p.sig) && (!best || p.dist < best[0])) best = [p.dist, p.sig];
     if (world.cover(this.x, this.y) > 0.5 && world.tile(this.x, this.y) !== CAVE) return 'near:covered';
@@ -1032,10 +1080,10 @@ class Agent {
           if (world.fireAt(tgt.x, tgt.y)) { b.hurt(0.3, 0.05); res.note = 'A searing bite of heat struck my hand.'; }
           if (freeHand()) { take(tgt); res.note += ' Now I hold it.'; } else res.note += ' My hands are full.';
         } else if (k === 'bush_red' || k === 'bush_purple') {
-          if (p.berries > 0 && freeHand()) { p.berries--; makeInHand(k === 'bush_red' ? 'berry_red' : 'berry_purple'); res.note = 'A small sphere came away in my hand.'; res.novel = 'sphere'; }
+          if (p.berries > 0 && freeHand()) { p.berries--; this._harvest(sim, tgt); makeInHand(k === 'bush_red' ? 'berry_red' : 'berry_purple'); res.note = 'A small sphere came away in my hand.'; res.novel = 'sphere'; }
           else res.note = 'Leaves rustled; nothing came away.';
         } else if (k === 'tree') {
-          if ((p.fruit || 0) > 0 && r.random() < 0.5 && freeHand()) { p.fruit--; makeInHand('fruit'); res.note = 'I shook it and an orb came loose into my hand.'; res.novel = 'orb'; }
+          if ((p.fruit || 0) > 0 && r.random() < 0.5 && freeHand()) { p.fruit--; this._harvest(sim, tgt); makeInHand('fruit'); res.note = 'I shook it and an orb came loose into my hand.'; res.novel = 'orb'; }
           else if ((p.branches || 0) > 0 && r.random() < 0.3) { p.branches--; world.addItem('branch', this.x, this.y, { dryness: p.dryness ?? 0.4, length: r.uniform(0.6, 1.8) }); res.note = 'I pulled and a long piece snapped off and fell.'; res.novel = 'branch'; }
           else res.note = 'I shook it; it barely moved.';
         } else if (k === 'fire') { b.hurt(0.45, 0.08); res.note = 'Searing heat bit into my hand and I snatched it back.'; }
@@ -1059,7 +1107,7 @@ class Agent {
       else if (food) {
         const k = food.kind, p = food.p;
         if (k === 'bush_red' || k === 'bush_purple') {
-          if (p.berries > 0) { p.berries--; this._ingest(sim, c.key, ITEMS[k === 'bush_red' ? 'berry_red' : 'berry_purple']); res.note = 'I bit a sphere straight from the tangle; juice burst in my mouth.'; }
+          if (p.berries > 0) { p.berries--; this._harvest(sim, food); this._ingest(sim, c.key, ITEMS[k === 'bush_red' ? 'berry_red' : 'berry_purple']); res.note = 'I bit a sphere straight from the tangle; juice burst in my mouth.'; }
           else res.note = 'Bitter leaves.';
         } else if (k === 'carcass') {
           if (p.meat > 0) { p.meat -= 0.25; this._ingest(sim, c.key, { nutrition: 0.1, pathogen: 0.5 + (p.rot || 0) }); res.note = 'I tore at it with my teeth; warm, raw, and strong-tasting.'; }
@@ -1110,7 +1158,12 @@ class Agent {
       this._release(world, h); h.p.placed = true;
       let dest = [this.x, this.y];
       if (t && t.target && t.target[0] === 'thing') { const f = world.things.get(t.target[1]); if (f) { dest = [f.x, f.y]; b.hurt(0.1); } }
+      else if (tileXY) dest = tileXY;
+      const before = world.builtCover(dest[0], dest[1]);
       world.moveThing(h, dest[0], dest[1]); res.note = 'I set it down.';
+      this._noteDrop(sim, h, c.key, dest);
+      const after = world.builtCover(dest[0], dest[1]);
+      if (after >= 0.5 && before < 0.5) { res.note = 'The pieces leaned together and left a still, dim space underneath.'; res.novel = 'shelter'; this.firstTime(sim, 'first_shelter', `${this.aid} leaned enough pieces together to make a shelter.`); }
       if (h.p.burning) {
         const fl = world.at(...dest).filter(x => x.p.flammability && x !== h);
         if (fl.length || [GRASS, FOREST].includes(world.tile(...dest))) {
@@ -1160,6 +1213,9 @@ class Agent {
     } else if (act === 'rest') this._restTick(sim, c);
     else if (act === 'sleep') {
       b.asleep = true; this.sleep_start = world.tick; this.sleep_disc = this.disc(); this.sleep_key = c.key; this.action_label = 'sleeping';
+      const bc0 = world.builtCover(this.x, this.y);
+      for (const id of [...this.held]) { const th = world.things.get(id); if (!th || th.p.burning) continue; this._release(world, th); th.p.placed = true; const [hs] = describeThing(th); this._noteDrop(sim, th, `set_down|${hs}`, [this.x, this.y]); }
+      if (bc0 < 0.5 && world.builtCover(this.x, this.y) >= 0.5) this.firstTime(sim, 'first_shelter', `Things ${this.aid} let fall where it sleeps now lean together into a shelter.`);
       this.remember(sim, 'action', 'I lay down and closed my eyes; the world went away.', 0); return null;
     } else if (act === 'call') {
       // a deliberate cry: what it is about is the strongest thing felt right now
@@ -1171,6 +1227,19 @@ class Agent {
       res.note = n ? 'I cried out; someone could hear me.' : 'I cried out; the sound rang around me and nobody answered.';
     }
     return res;
+  }
+  _harvest(sim, plant) {
+    const by = plant.p.sown_by; if (!by) return;
+    if (by === this.aid) {
+      // it gathers where it once left food: a faint link back to leaving food on the ground
+      for (const k of ['set_down|red-sphere', 'set_down|orb', 'set_down|purple-sphere']) if (this.learner.stats[k]) this.learner.delayed(k, 'hunger', -0.03);
+      this.firstTime(sim, 'first_harvest', `${this.aid} ate from a plant that grew where it had left food.`);
+    } else sim.milestone('harvest_other', `${this.aid} ate from a plant that grew from food ${by} had left.`, this.aid);
+  }
+  _noteDrop(sim, h, key, dest) {
+    const tick = sim.world.tick;
+    if (h.kind === 'berry_red' || h.kind === 'berry_purple' || h.kind === 'fruit') { h.p.dropped_by = this.aid; h.p.drop_key = key; }
+    this.built = (this.built || []).filter(e => tick - e[0] < 4 * DAY).concat([[tick, key, dest[0], dest[1]]]).slice(-30);
   }
   _restTick(sim, c) {
     const b = this.body; if (c.done === 0) c.disc0 = this.disc();
@@ -1186,10 +1255,12 @@ class Agent {
   }
   _sleepTick(sim) {
     const b = this.body, world = sim.world; this.action_label = 'sleeping';
-    let wake = b.fatigue < 0.06 || b.acute_pain > 0.3 || (b.temp < 35.6 && world.rng.random() < 0.02) || (b.thirst > 0.9 && world.rng.random() < 0.01) || (b.hunger > 0.95 && world.rng.random() < 0.01);
+    const urge = (b.thirst > 0.8 && world.rng.random() < 0.03) || (b.hunger > 0.85 && world.rng.random() < 0.03);
+    let wake = b.fatigue < 0.06 || b.acute_pain > 0.3 || (b.temp < 35.6 && world.rng.random() < 0.02) || urge;
     if (world.tick - (this.sleep_start ?? world.tick) > 1200) wake = true;
     if (!wake) return;
     b.asleep = false;
+    if (urge) b.fatigue = Math.min(b.fatigue, 0.8); // a desperate need drives the body up, however tired
     if (this.sleep_disc) {
       const d1 = this.disc(), eff = {};
       for (const ch of ['fatigue', 'cold', 'heat', 'wet', 'pain']) if (Math.abs(d1[ch] - this.sleep_disc[ch]) > 1e-3) eff[ch] = r4(d1[ch] - this.sleep_disc[ch]);
@@ -1197,6 +1268,14 @@ class Agent {
       const felt = effectWords(eff);
       this.remember(sim, 'action', 'I opened my eyes again after the stillness.' + (felt.length ? ' ' + felt.join(', ').replace(/^./, c => c.toUpperCase()) + '.' : ''), -Object.values(eff).reduce((a, b) => a + b, 0), null, ['sleep'].concat(Object.keys(eff)));
       sim.mem.consolidate(this.aid, (this.sleep_start || world.tick) - DAY);
+      const bc = world.builtCover(this.x, this.y);
+      if (bc >= 0.3) {
+        const mine = (this.built || []).filter(e => Math.abs(e[2] - this.x) <= 1 && Math.abs(e[3] - this.y) <= 1);
+        // a faint link from waking sheltered back to the setting-down that made it
+        for (const e of mine) { this.learner.delayed(e[1], 'cold', -0.06 * bc); this.learner.delayed(e[1], 'wet', -0.04 * bc); }
+        if (mine.length) this.remember(sim, 'sensation', 'I woke beneath the pieces I had put down; the wind and wet had not reached me.', 0.4, 0.5, ['shelter']);
+        if (bc >= 0.5) this.firstTime(sim, 'slept_shelter', `${this.aid} slept under a built shelter.`);
+      }
     }
     this.sleep_disc = null; this.intent = null;
   }
@@ -1385,6 +1464,7 @@ const GLOSS = {
   'long-brown-piece': ['stick', 'stick', 'branch', 'wood'], 'grey-lump': ['stone', 'stone', 'rock'], 'glassy-lump': ['flint', 'flint'], 'glassy-shard': ['sharp flake', 'blade', 'knife', 'sharp'],
   'blades': ['handful of grass', 'grass'], 'brown-cap': ['brown mushroom', 'mushroom'], 'pale-cap': ['pale mushroom', 'pale mushroom'],
   'red-mass': ['raw meat', 'meat'], 'browned-mass': ['cooked meat', 'cooked', 'cooked meat'], 'charred-mass': ['burnt food', 'burnt food'], 'foul-mass': ['rotten food', 'rotten'], 'silver-body': ['fish', 'fish'],
+  'shelter': ['shelter (built)', 'shelter', 'hut', 'home', 'house'], 'pile': ['pile of things', 'pile', 'heap'],
   'pale-piece': ['bone', 'bone'], 'furred-sheet': ['hide', 'hide', 'fur', 'skin'], 'bound': ['tool', 'tool'],
   'other-being': ['another being', 'friend', 'partner', 'mate', 'other', 'others', 'together'], 'small-being': ['child', 'child', 'baby', 'kid', 'children'], 'still-other-being': ['dead being', 'dead', 'body'],
   'feel:hunger': ['hunger', 'hungry', 'hunger', 'eat'], 'feel:thirst': ['thirst', 'thirsty', 'thirst'], 'feel:pain': ['pain / danger', 'pain', 'hurt', 'danger', 'bad', 'no', 'stop'],
@@ -1430,7 +1510,8 @@ function readMind(sim, agent) {
     const fx = Object.entries(s.eff).filter(([ch, v]) => Math.abs(v) >= 0.02 && CH_EN[ch]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2).map(([ch, v]) => CH_EN[ch][v < 0 ? 0 : 1]);
     if (s.delayed && s.delayed.sickness / Math.max(1, s.own) > 0.02 && !fx.includes('makes me sick')) fx.push('later makes me sick');
     if (!fx.length && s.novel < 0.3) continue;
-    knows.push({ text: `${ACT_EN[act] || act} ${glossRef(normRef(tgt))}${tool ? ' with ' + glossRef(normRef(tool)) : ''}: ${fx.length ? fx.join(', ') : 'something new happens'}`, n: Math.round(s.n), watched: s.seen > s.own });
+    const onto = what.includes('@') ? ' onto ' + glossRef(what.split('@')[1]) : '';
+    knows.push({ text: `${ACT_EN[act] || act} ${glossRef(normRef(tgt))}${tool ? ' with ' + glossRef(normRef(tool)) : ''}${onto}: ${fx.length ? fx.join(', ') : 'something new happens'}`, n: Math.round(s.n), watched: s.seen > s.own });
     if (knows.length >= 14) break;
   }
   const words = Object.keys(agent.voc).map(snd => { const g = glossSound(agent, snd), v = agent.voc[snd]; return { sound: snd, means: g.text, ref: g.ref, conf: Math.round(g.conf * 100), uses: v.said + v.heard, origin: v.origin }; })
@@ -1446,7 +1527,7 @@ function readMind(sim, agent) {
 }
 
 /* ------------------------------------------------------------ simulation */
-const DEFAULT_CFG = { world_w: 84, world_h: 64, season_days: 6, tps: 8, hearing_range: 12, max_pop: 10 };
+const DEFAULT_CFG = { world_w: 84, world_h: 64, season_days: 6, tps: 8, hearing_range: 12, max_pop: 14 };
 const idName = n => String.fromCharCode(65 + (n % 26)) + (n >= 26 ? Math.floor(n / 26) + 1 : '');
 class Simulation {
   constructor(opts = {}) {
@@ -1644,11 +1725,15 @@ class Simulation {
       this.agents.splice(this.agents.indexOf(a), 1); delete this.mem.m[a.aid];
     }
     if (tick % 360 === 0) this._sharedWords();
+    if (tick % DAY === 0 && living.length < this.cfg.max_pop) {
+      const n = living.length, p = n <= 1 ? 0.2 : n < 6 ? 1 / 24 : 0;
+      if (w.rng.random() < p) this._stranger();
+    }
     if (living.length >= this.cfg.max_pop) return;
     for (let i = 0; i < living.length; i++) for (let j = i + 1; j < living.length; j++) {
       const a = living[i], b = living[j];
       if (a.preg || b.preg || a.isYoung(tick) || b.isYoung(tick) || a.age(tick) > OLD_AGE - 10 || b.age(tick) > OLD_AGE - 10) continue;
-      if (a.parents.includes(b.aid) || b.parents.includes(a.aid) || (a.parents.length && a.parents.some(p => b.parents.includes(p)))) continue;
+      if (a.parents.includes(b.aid) || b.parents.includes(a.aid) || (a.parents.length === 2 && a.parents.every(p => b.parents.includes(p)))) continue;
       if (cheb(a.x, a.y, b.x, b.y) > 1 || (a.bond[b.aid] || 0) < 0.25 || (b.bond[a.aid] || 0) < 0.25) continue;
       const ok = x => x.body.health > 0.6 && x.body.hunger < 0.65 && x.body.thirst < 0.65 && tick - x.last_birth > 4 * DAY;
       if (!ok(a) || !ok(b) || w.rng.random() > 0.03) continue;
@@ -1657,6 +1742,19 @@ class Simulation {
       this.milestone('first_pregnancy', `${carrier.aid} is carrying a child (with ${mate.aid}).`, carrier.aid);
       return;
     }
+  }
+  _stranger() {
+    // another blank being wanders in from beyond the edge of the world
+    const w = this.world, r = w.rng, land = [GRASS, SOIL, FOREST, SAND];
+    for (let i = 0; i < 300; i++) {
+      const side = r.range(4), x = side === 0 ? r.int(1, 4) : side === 1 ? w.w - r.int(2, 5) : r.int(2, w.w - 3), y = side === 2 ? r.int(1, 4) : side === 3 ? w.h - r.int(2, 5) : r.int(2, w.h - 3);
+      if (!w.inside(x, y) || !land.includes(w.tile(x, y))) continue;
+      const id = idName(this.meta.nextId++), a = new Agent(id, x, y, w.tick - (ADULT_AGE + r.int(0, 20)) * DAY);
+      a.stranger = true; this.agents.push(a); this.mem.m[id] = [];
+      this.history('stranger', `A stranger, ${id}, wandered in from beyond the edge. It knows nothing of this place and has no words.`, id);
+      return a;
+    }
+    return null;
   }
   _birth(m) {
     const w = this.world, tick = w.tick, id = idName(this.meta.nextId++), mateId = m.preg.with, mate = this.agent(mateId);
@@ -1727,6 +1825,7 @@ class Simulation {
           a.remember(this, 'event', { rain: 'Cold drops began to fall from above.', storm: 'Wind roared and heavy drops began lashing down.', snow: 'Cold white flakes began drifting down.' }[e.state], -0.05, 0.15, ['sky']);
       }
       if (k === 'ignition' && e.cause === 'lightning') this.history('natural_fire', `Lightning started a fire at (${e.x},${e.y}).`, null);
+      if (k === 'sprout' && e.by) this.milestone('first_sprout', `A ${e.kind === 'tree' ? 'fruit tree' : 'berry bush'} began growing where ${e.by} had left food.`, e.by);
     }
     for (const a of this.living()) if (w.fireAt(a.x, a.y)) { a.body.hurt(0.4, 0.05); a.salient_flag = true; }
   }
