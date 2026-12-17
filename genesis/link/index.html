@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genesis</title>
+<meta name="claude:search" content="Genesis is a living two-agent world simulation: two beings start with no memories, names or knowledge and learn to survive by trial and error in a world of water, plants, animals, weather and seasons. You watch the map, follow either being, read their thoughts, memories and beliefs, and speak to them as an unexplained voice. It looks like a dark, top-down terrain map with a lab dashboard of tabs beside it. Similar to an artificial-life sandbox or emergence observatory.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c120f);--panel:light-dark(#f3f5f2,#131c17);--line:light-dark(#dfe5df,#24302a);--ink:light-dark(#13201a,#e5ece6);--mute:light-dark(#56655c,#93a39a);--accent:#ff7a2f;--moss:light-dark(#2f6b4f,#6fc59a);--a:#ffd24a;--b:#6fd0ff;--bad:light-dark(#c2352b,#ff6b5e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Sora,Inter,sans-serif;margin:0;line-height:1.1}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:0 14px;min-height:44px}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.hot{background:var(--accent);color:#1a0d04;border-color:var(--accent);font-weight:600}
+select,input,textarea{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 440px;height:100dvh}
+.stage{position:relative;background:#0a0f0c;overflow:hidden;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+.bar{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;pointer-events:none}
+.bar>*{pointer-events:auto}
+.brand{color:#f4efe6;font-family:Sora;font-size:24px;text-shadow:0 1px 8px #000}
+.clock{color:#f4efe6;background:#0a0f0cb3;border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}
+.ctl{position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ctl button{background:#0a0f0cc7;color:#f4efe6;border-color:#ffffff2a;min-width:44px;padding:0 10px}
+.ctl button.on{background:#f4efe6;color:#0a0f0c}
+.ctl .sp{flex:1}
+.mindbtn{position:absolute;right:12px;top:12px}
+.zoom{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:6px}
+.zoom button{background:#0a0f0cc7;color:#f4efe6;border-color:#ffffff2a;width:44px;padding:0}
+.side{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+.tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:none}
+.tabs button{border:0;border-radius:0;background:none;border-bottom:3px solid transparent;flex:none;color:var(--mute);font-weight:500}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--accent);background:none}
+.pane{flex:1;overflow:auto;padding:16px}
+.who{display:flex;gap:8px;margin-bottom:12px}
+.card{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;background:var(--panel)}
+.card h3{font-size:18px;display:flex;align-items:center;gap:8px}
+.dot{width:14px;height:14px;border-radius:50%;display:inline-block;flex:none;border:2px solid #0a0f0c}
+.muted{color:var(--mute);font-size:13px}
+.row{display:grid;grid-template-columns:88px minmax(0,1fr) 36px;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.track{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.track i{display:block;height:100%;background:var(--moss)}
+.track i.warn{background:var(--accent)}.track i.bad{background:var(--bad)}.track i.n{background:light-dark(#6b7a8f,#8fa3c4)}
+.q{font-style:italic;border-left:3px solid var(--accent);padding-left:10px;margin:8px 0}
+.list{list-style:none;margin:0;padding:0}
+.list li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--line);margin-right:6px}
+.tag.lt{background:var(--moss);color:var(--bg)}
+.tag.leak{background:var(--bad);color:#fff}
+textarea{width:100%;min-height:90px;resize:vertical}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.flex{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+label{font-size:13px;color:var(--mute);display:block;margin:10px 0 4px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.banner{background:var(--accent);color:#1a0d04;padding:10px 16px;font-size:14px}
+.note{font-size:13px;color:var(--mute);margin-top:12px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+#toast.show{opacity:1}
+.load{position:absolute;inset:0;display:grid;place-items:center;color:#f4efe6;background:#0a0f0c;font-family:Sora;font-size:20px;text-align:center;padding:20px}
+@media(max-width:900px){.app{grid-template-columns:1fr;grid-template-rows:48dvh minmax(0,1fr)}.side{border-left:0;border-top:1px solid var(--line)}.brand{font-size:20px}.ctl{bottom:8px;left:8px;right:8px;gap:4px;flex-wrap:nowrap}.ctl button{min-width:0;padding:0 9px;font-size:14px}.zoom{right:8px}.mindbtn{top:auto;bottom:60px;right:8px}}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="stage" id="stage">
+    <canvas id="map" aria-label="Map of the world"></canvas>
+    <div class="bar"><span class="brand">Genesis</span><span class="clock" id="clock">Loading…</span></div>
+    <button class="mindbtn hot" id="mindbtn" hidden>Wake the minds</button>
+    <div class="ctl">
+      <button id="sp0" title="Pause" aria-label="Pause">❚❚</button>
+      <button id="sp1" title="Normal speed">1×</button>
+      <button id="sp2" title="Fast">4×</button>
+      <button id="sp3" title="Faster">15×</button>
+      <button id="sp4" title="Fastest">60×</button>
+      <span class="sp"></span>
+      <button id="fa" title="Follow subject A">A</button>
+      <button id="fb" title="Follow subject B">B</button>
+    </div>
+    <div class="zoom"><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button></div>
+    <div class="load" id="loading">Opening the world…</div>
+  </div>
+  <div class="side">
+    <div class="banner" id="banner" hidden></div>
+    <nav class="tabs" id="tabs"></nav>
+    <div class="pane" id="pane"></div>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+<script src="engine.js"></script>
+<script>
+{
+const G = window.Genesis;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), 2600); };
+const SPEEDS = [0, 4, 16, 60, 240];
+const ui = { tab: 'subjects', who: 'A', follow: 'A', zoom: innerWidth > 900 ? 14 : 11, cx: 0, cy: 0, speed: 1, memq: '' };
+let sim = null, expId = null, store = null, sample = null, dirty = false, lastSave = Date.now(), minds = false;
+
+/* -------------------------------------------------------------- storage */
+async function pack(obj) {
+  const s = JSON.stringify(obj);
+  if (typeof CompressionStream === 'undefined') return 'j:' + s;
+  const buf = new Uint8Array(await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  let bin = ''; for (let i = 0; i < buf.length; i += 32768) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 32768));
+  return 'z:' + btoa(bin);
+}
+async function unpack(str) {
+  if (str.startsWith('j:')) return JSON.parse(str.slice(2));
+  const bin = atob(str.slice(2)), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return JSON.parse(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+}
+const CHUNK = 180000;
+function dbStore(db) {
+  return {
+    kind: 'cloud',
+    list: () => new Promise((res, rej) => {
+      let done = false;
+      const t = setTimeout(() => { if (!done) { done = true; un(); rej(new Error('timeout')); } }, 12000);
+      const un = db.collection('exps').onSnapshot(s => {
+        if (done || s.metadata.fromCache) return; done = true; clearTimeout(t); setTimeout(un);
+        res(s.docs.map(d => Object.assign({ id: d.id }, d.data())));
+      }, e => { if (!done) { done = true; clearTimeout(t); rej(e); } });
+    }),
+    async load(id) {
+      const m = (await db.doc('exps/' + id).get()).data(); if (!m) throw new Error('missing');
+      let s = ''; for (let i = 0; i < m.chunks; i++) { const c = (await db.doc('saves/' + id + '-' + i).get()).data(); if (!c) throw new Error('missing part'); s += c.d; }
+      return unpack(s);
+    },
+    async save(id, meta, s) {
+      const n = Math.ceil(s.length / CHUNK);
+      for (let i = 0; i < n; i++) await db.doc('saves/' + id + '-' + i).set({ d: s.slice(i * CHUNK, (i + 1) * CHUNK) });
+      await db.doc('exps/' + id).set(Object.assign({}, meta, { chunks: n }));
+    },
+    async remove(id) {
+      const m = (await db.doc('exps/' + id).get()).data();
+      await db.doc('exps/' + id).delete();
+      for (let i = 0; i < ((m && m.chunks) || 0); i++) await db.doc('saves/' + id + '-' + i).delete();
+    },
+    async getPref() { const d = (await db.doc('prefs/main').get()).data(); return d || {}; },
+    async setPref(p) { await db.doc('prefs/main').set(p); },
+  };
+}
+function localStore() {
+  const ls = (() => { try { const k = '__g'; localStorage.setItem(k, 1); localStorage.removeItem(k); return localStorage; } catch (e) { return null; } })();
+  const mem = {};
+  const get = k => ls ? ls.getItem(k) : mem[k], set = (k, v) => ls ? ls.setItem(k, v) : (mem[k] = v), del = k => ls ? ls.removeItem(k) : delete mem[k];
+  return {
+    kind: ls ? 'browser' : 'none',
+    async list() { return JSON.parse(get('genesis:exps') || '[]'); },
+    async load(id) { const s = get('genesis:save:' + id); if (!s) throw new Error('missing'); return unpack(s); },
+    async save(id, meta, s) {
+      set('genesis:save:' + id, s);
+      const l = JSON.parse(get('genesis:exps') || '[]').filter(e => e.id !== id); l.push(Object.assign({ id }, meta)); set('genesis:exps', JSON.stringify(l));
+    },
+    async remove(id) { del('genesis:save:' + id); set('genesis:exps', JSON.stringify(JSON.parse(get('genesis:exps') || '[]').filter(e => e.id !== id))); },
+    async getPref() { return JSON.parse(get('genesis:pref') || '{}'); },
+    async setPref(p) { set('genesis:pref', JSON.stringify(p)); },
+  };
+}
+let saving = false, again = null;
+async function save(why) {
+  if (!sim || !store) return;
+  if (saving) { again = why || again || 'auto'; return; }
+  saving = true;
+  try {
+    const meta = { name: sim.meta.name, seed: sim.meta.seed, day: sim.world.day, tick: sim.world.tick, updated: Date.now(), alive: sim.agents.filter(a => a.body.alive).length, created: sim.meta.created };
+    await store.save(expId, meta, await pack(sim));
+    dirty = false; lastSave = Date.now();
+    if (why === 'manual') toast('Saved');
+    if (ui.tab === 'lab') fillExps();
+  } catch (e) {
+    console.error(e);
+    toast(e && e.code === 'quota_exceeded' ? 'Storage is full: delete an old experiment in Lab.' : 'Could not save just now; will retry.');
+  } finally { saving = false; if (again) { const w = again; again = null; save(w); } }
+}
+const newId = () => 'e' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+async function setPref(p) { try { await store.setPref(Object.assign(await store.getPref(), p)); } catch (e) { } }
+
+/* -------------------------------------------------------------- minds */
+async function think(system, prompt) {
+  const v = await sample.json(system + '\n\n' + prompt, { modelTier: 'quick' });
+  if (!v || typeof v !== 'object') throw new Error('the mind returned no JSON');
+  return v;
+}
+async function wakeMinds(fromClick) {
+  if (!sample) { toast('Asking Claude is not available in this view.'); return; }
+  minds = true; sim.think = think; sim.llmError = ''; sim.backoffUntil = 0;
+  $('mindbtn').hidden = true;
+  if (fromClick) setPref({ minds: true });
+  for (const a of sim.agents) a.last_think = sim.world.tick - sim.cfg.think_interval + 5;
+  render(true);
+}
+function sleepMinds() { minds = false; sim.think = null; sim.queue = []; $('mindbtn').hidden = !sample; setPref({ minds: false }); render(true); }
+
+/* -------------------------------------------------------------- map */
+const cv = $('map'), ctx = cv.getContext('2d');
+const TC = { D: '#123a5c', S: '#2b6b94', R: '#3a8fc4', s: '#cdb98a', g: '#5d8f45', d: '#8a7048', f: '#2f5f33', h: '#8a8a72', m: '#6e6d6a', c: '#1c1a18', b: '#2b2622' };
+let terr = null, terrKey = '';
+function terrainCanvas(w) {
+  const key = w.terrainVer + ':' + Math.floor(w.tick / 240) + ':' + w.season;
+  if (terr && terrKey === key) return terr;
+  terrKey = key; terr = terr || document.createElement('canvas'); terr.width = w.w; terr.height = w.h;
+  const c = terr.getContext('2d'), img = c.createImageData(w.w, w.h);
+  for (let i = 0; i < w.terrain.length; i++) {
+    const t = w.terrain[i]; let col = TC[t];
+    if (w.season === 'winter' && (t === 'g' || t === 'f' || t === 'd')) col = { g: '#8fa08a', f: '#4d6650', d: '#9a8c78' }[t];
+    const n = parseInt(col.slice(1), 16); let r = n >> 16, g = (n >> 8) & 255, bl = n & 255;
+    if (t === 'g' || t === 'd') { const k = 0.75 + 0.3 * w.grass[i]; r *= k; g *= k; bl *= k; }
+    const sh = 0.85 + 0.3 * w.elev[i]; img.data.set([Math.min(255, r * sh), Math.min(255, g * sh), Math.min(255, bl * sh), 255], i * 4);
+  }
+  c.putImageData(img, 0, 0); return terr;
+}
+function resize() { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+new ResizeObserver(resize).observe(cv);
+function drawMap() {
+  if (!sim) return;
+  const w = sim.world, d = devicePixelRatio || 1, W = cv.width, H = cv.height, z = ui.zoom * d;
+  if (ui.follow) { const a = sim.agent(ui.follow); ui.cx = a.x + 0.5; ui.cy = a.y + 0.5; }
+  const ox = W / 2 - ui.cx * z, oy = H / 2 - ui.cy * z;
+  ctx.fillStyle = '#07090a'; ctx.fillRect(0, 0, W, H);
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(terrainCanvas(w), ox, oy, w.w * z, w.h * z);
+  const x0 = Math.max(0, Math.floor(-ox / z) - 1), y0 = Math.max(0, Math.floor(-oy / z) - 1), x1 = Math.min(w.w, Math.ceil((W - ox) / z) + 1), y1 = Math.min(w.h, Math.ceil((H - oy) / z) + 1);
+  const P = (x, y) => [ox + (x + 0.5) * z, oy + (y + 0.5) * z];
+  const circ = (x, y, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
+  for (const th of w.things.values()) {
+    if (th.held_by !== null || th.x < x0 || th.x > x1 || th.y < y0 || th.y > y1) continue;
+    const [px, py] = P(th.x, th.y), k = th.kind, p = th.p;
+    if (k === 'tree') { circ(px, py, z * 0.45, p.alive ? '#1d4a24' : '#222'); if (p.alive) circ(px - z * .1, py - z * .1, z * 0.3, '#2e6b35'); if (p.fruit > 0) circ(px + z * .2, py + z * .15, z * .12, '#d8d45a'); }
+    else if (k === 'bush_red' || k === 'bush_purple') { circ(px, py, z * 0.32, '#3f6b33'); if (p.berries > 0) circ(px, py, z * 0.14, k === 'bush_red' ? '#e2373c' : '#7a3b9c'); }
+    else if (k === 'fire') { circ(px, py, z * (0.6 + 0.8 * p.intensity), 'rgba(255,140,40,.25)'); circ(px, py, z * 0.35, '#ffb347'); circ(px, py, z * 0.18, '#fff1b8'); }
+    else if (k === 'boulder') circ(px, py, z * 0.45, '#9a9893');
+    else if (k === 'rabbit') circ(px, py, z * 0.22, '#e8dcc8');
+    else if (k === 'deer') circ(px, py, z * 0.32, '#b07a45');
+    else if (k === 'wolf') circ(px, py, z * 0.32, '#5c6166');
+    else if (k === 'fish' && p.animal) circ(px, py, z * 0.16, '#d5e6ef');
+    else if (k === 'carcass') circ(px, py, z * 0.28, '#6e2a26');
+    else if (k === 'branch') { ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = Math.max(1, z * .1); ctx.beginPath(); ctx.moveTo(px - z * .3, py + z * .2); ctx.lineTo(px + z * .3, py - z * .2); ctx.stroke(); }
+    else if (z > 5 * d) circ(px, py, z * 0.13, { stone: '#b9b7b0', flint: '#2b2d33', flake: '#3d4450', mushroom_brown: '#8b5a2b', mushroom_pale: '#efe5d6', ash: '#999' }[k] || '#ddd');
+  }
+  const night = 1 - w.daylight;
+  if (night > 0.02) {
+    ctx.fillStyle = `rgba(8,12,30,${0.62 * night})`; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const f of w.things.values()) if (f.kind === 'fire') { const [px, py] = P(f.x, f.y), g = ctx.createRadialGradient(px, py, 0, px, py, z * 5); g.addColorStop(0, `rgba(255,140,50,${0.5 * night})`); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(px - z * 5, py - z * 5, z * 10, z * 10); }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  const st = w.weather.state;
+  if (st === 'rain' || st === 'storm' || st === 'snow') { ctx.fillStyle = st === 'snow' ? 'rgba(240,245,255,.10)' : 'rgba(120,150,190,.14)'; ctx.fillRect(0, 0, W, H); }
+  for (const a of sim.agents) {
+    const [px, py] = P(a.x, a.y), col = a.aid === 'A' ? '#ffd24a' : '#6fd0ff';
+    ctx.strokeStyle = col; ctx.lineWidth = 2 * d; ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(px, py, viewRadius(a) * z, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+    circ(px, py, Math.max(6 * d, z * 0.55), a.body.alive ? col : '#777');
+    ctx.fillStyle = '#0a0f0c'; ctx.font = `700 ${Math.max(9 * d, z * 0.6)}px Sora, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(a.aid, px, py + d);
+  }
+}
+const viewRadius = a => G.viewRadius(sim.world, a.x, a.y);
+// pan / pinch / wheel
+{
+  const pts = new Map(); let pd = 0, pz = 0;
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 2) { const [a, b] = [...pts.values()]; pd = Math.hypot(a[0] - b[0], a[1] - b[1]); pz = ui.zoom; } });
+  cv.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return; const [lx, ly] = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; ui.zoom = Math.max(3, Math.min(32, pz * Math.hypot(a[0] - b[0], a[1] - b[1]) / pd)); }
+    else if (pts.size === 1 && sim) { if (ui.follow) { ui.follow = null; syncCtl(); } ui.cx -= (e.clientX - lx) / ui.zoom; ui.cy -= (e.clientY - ly) / ui.zoom; }
+  });
+  const up = e => pts.delete(e.pointerId); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); ui.zoom = Math.max(3, Math.min(32, ui.zoom * (e.deltaY < 0 ? 1.15 : 0.87))); }, { passive: false });
+}
+
+/* -------------------------------------------------------------- panels */
+const TABS = [['subjects', 'Subjects'], ['mind', 'Mind'], ['voice', 'Voice'], ['dialogue', 'Dialogue'], ['knowledge', 'Knowledge'], ['memory', 'Memory'], ['history', 'History'], ['lab', 'Lab']];
+$('tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('');
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { ui.tab = b.dataset.tab; render(true); } });
+const fmtT = t => { const d = Math.floor(t / 1440), m = t % 1440; return `day ${d}, ${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const bar = (label, v, mode) => { const p = Math.round(G.clamp(v) * 100), inv = mode === 'inv', bad = inv ? v < 0.3 : v > 0.7, warn = inv ? v < 0.55 : v > 0.45, cls = mode === 'n' ? 'n' : bad ? 'bad' : warn ? 'warn' : ''; return `<div class="row"><span>${label}</span><span class="track"><i class="${cls}" style="width:${p}%"></i></span><span>${p}</span></div>`; };
+const name = a => a.emo.self_name ? `${esc(a.emo.self_name)} <span class="muted">(${a.aid})</span>` : 'Subject ' + a.aid;
+const whoSel = () => `<div class="who">${sim.agents.map(a => `<button data-who="${a.aid}" class="${ui.who === a.aid ? 'on' : ''}">${a.aid}${a.emo.self_name ? ' · ' + esc(a.emo.self_name) : ''}</button>`).join('')}</div>`;
+let lastHTML = '', lastRender = 0;
+function render(force) {
+  if (!sim) return;
+  const now = performance.now(); if (!force && now - lastRender < 700) return; lastRender = now;
+  const w = sim.world;
+  $('clock').textContent = `Day ${w.day} · ${String(Math.floor(w.hour)).padStart(2, '0')}:${String(w.tick % 60).padStart(2, '0')} · ${w.season} · ${w.weather.state} · ${Math.round(w.ambientTemp())}°C` + (sim.waiting() ? ' · thinking…' : '');
+  for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === ui.tab);
+  const banner = $('banner');
+  if (!sample) { banner.hidden = false; banner.textContent = 'Asking Claude is unavailable in this view, so the beings act on learned habit alone and have no inner voice.'; }
+  else if (!minds) { banner.hidden = false; banner.textContent = 'The minds are asleep: the bodies act on learned habit only. Tap “Wake the minds” to give them thoughts and speech.'; }
+  else if (sim.llmError) { banner.hidden = false; banner.textContent = 'The minds could not be reached (' + sim.llmError.slice(0, 120) + '). Bodies continue on habit; retrying shortly.'; }
+  else banner.hidden = true;
+  if (document.activeElement && $('pane').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !force) return;
+  const html = PANES[ui.tab]();
+  if (html !== lastHTML) { const st = $('pane').scrollTop; $('pane').innerHTML = html; $('pane').scrollTop = st; lastHTML = html; }
+  if (force && ui.tab === 'lab') fillExps();
+}
+const PANES = {
+  subjects() {
+    return sim.agents.map(a => {
+      const b = a.body, dc = a.disc(), e = a.emo.v;
+      return `<div class="card"><h3><span class="dot" style="background:${a.aid === 'A' ? 'var(--a)' : 'var(--b)'}"></span>${name(a)}</h3>
+      <p class="muted">${b.alive ? esc(a.action_label) : 'Died of ' + esc(b.cause_of_death)}${b.asleep && a.action_label !== 'sleeping' ? ' · asleep' : ''}${a.think_pending ? ' · thinking' : ''}</p>
+      ${a.thought ? `<p class="q">${esc(a.thought)}</p>` : ''}
+      ${bar('Health', b.health, 'inv')}${bar('Hunger', b.hunger)}${bar('Thirst', b.thirst)}${bar('Fatigue', b.fatigue)}${bar('Pain', b.pain)}${bar('Sickness', b.sickness)}${bar('Cold', dc.cold)}
+      <div class="muted" style="margin:6px 0">Body ${b.temp.toFixed(1)}°C · injury ${Math.round(b.injury * 100)} · wet ${Math.round(b.wet * 100)}</div>
+      <div class="muted" style="margin-top:8px">Feelings</div>
+      ${['curiosity', 'fear', 'happiness', 'sadness', 'loneliness', 'anger'].map(k => bar(k[0].toUpperCase() + k.slice(1), e[k], 'n')).join('')}
+      ${bar('Trust other', a.emo.trust_other, 'n')}${bar('Attachment', a.emo.attachment, 'n')}${bar('Trust voice', a.emo.trust_voice, 'n')}
+      </div>`;
+    }).join('') + `<p class="note">Every value above comes from the simulation. Need bars turn orange, then red, as a need grows urgent; feelings are shown in blue-grey.</p>`;
+  },
+  mind() {
+    const a = sim.agent(ui.who), leak = Object.entries(a.leak);
+    return whoSel() + `<div class="card"><h3>${name(a)}</h3>
+      <p class="q">${a.thought ? esc(a.thought) : '<span class="muted">No thought yet.</span>'}</p>
+      <p class="muted">Feeling: ${esc(a.feeling || '—')} · Intention: ${esc(a.llm_intent && sim.world.tick < a.llm_intent.until ? a.llm_intent.desc : 'none')}</p></div>
+      <div class="card"><h3>About the other being</h3><p>${esc(a.emo.impression_other) || '<span class="muted">No impression yet.</span>'}</p></div>
+      <div class="card"><h3>About the voice</h3><p>${esc(a.emo.impression_voice) || '<span class="muted">No opinion yet.</span>'}</p><p class="muted">Trust in the voice: ${Math.round(a.emo.trust_voice * 100)}%. It starts at 50% and moves only by what the being concludes.</p></div>
+      <div class="card"><h3>Beliefs</h3>${a.beliefs.length ? `<ul class="list">${a.beliefs.slice(-15).reverse().map(b => `<li>${esc(b.text)} <span class="muted">· ${fmtT(b.tick)}</span></li>`).join('')}</ul>` : '<p class="muted">None yet.</p>'}</div>
+      <div class="card"><h3>Words it made</h3>${Object.keys(a.lexicon).length ? `<ul class="list">${Object.entries(a.lexicon).map(([s, w]) => `<li><b>${esc(w)}</b> = ${esc(s.replace(/-/g, ' '))}</li>`).join('')}</ul>` : '<p class="muted">None yet.</p>'}</div>
+      <div class="card"><h3>Prior-knowledge leakage</h3><p class="muted">Words the language model used before the being could have learned them (nobody said them first). This measures contamination; it does not hide it.</p>${leak.length ? leak.sort((x, y) => y[1].count - x[1].count).map(([w, e]) => `<span class="tag leak">${esc(w)} ×${e.count}</span>`).join(' ') : '<p class="muted">None detected.</p>'}</div>`;
+  },
+  voice() {
+    const items = sim.voiceItems.slice(-40).reverse();
+    return `<div class="card"><h3>Speak as the voice</h3><p class="muted">They hear it inside their minds, from nowhere. They decide for themselves whether to trust it.</p>
+      <label for="vt">Speak to</label><select id="vt"><option value="both">Both</option><option value="A">A only</option><option value="B">B only</option></select>
+      <label for="vx">Words</label><textarea id="vx" placeholder="Say something to them…"></textarea>
+      <div class="flex" style="margin-top:8px"><button class="hot" id="vsend">Speak</button>${!minds ? '<span class="muted">Minds asleep: they will hear and remember, but cannot answer.</span>' : ''}</div></div>
+      <ul class="list">${items.map(v => `<li><span class="tag">${v.aid}</span><span class="muted">${fmtT(v.tick)}</span><div>“${esc(v.text)}”</div>
+      ${v.reply ? `<div class="q">${esc(v.reply)}</div>` : v.error ? `<div class="muted">${esc(v.error)}</div>` : v.reply === '' ? `<div class="muted">It chose not to answer.${v.thought ? ' Thought: “' + esc(v.thought) + '”' : ''}</div>` : '<div class="muted">Waiting for its mind…</div>'}</li>`).join('')}</ul>`;
+  },
+  dialogue() {
+    const L = sim.mem.logs.filter(e => e.ch === 'speech' || e.ch === 'thought').slice(-80).reverse();
+    return `<p class="muted">What they said aloud, and what they thought. Newest first.</p><ul class="list">${L.map(e => e.ch === 'speech'
+      ? `<li><span class="tag">${e.aid} said</span><span class="muted">${fmtT(e.tick)}${e.heard ? ' · heard' : ' · nobody heard'}</span><div><b>“${esc(e.words)}”</b></div></li>`
+      : `<li><span class="tag">${e.aid} thought</span><span class="muted">${fmtT(e.tick)} · ${esc(e.reason)}</span><div>${esc(e.thought)}</div>${e.intention ? `<div class="muted">Intends: ${esc(e.intention)}</div>` : ''}${e.leaked && e.leaked.length ? e.leaked.map(w => `<span class="tag leak">${esc(w)}</span>`).join('') : ''}</li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul>`;
+  },
+  knowledge() {
+    const a = sim.agent(ui.who), rows = Object.entries(a.learner.stats).sort((x, y) => y[1].n - x[1].n).slice(0, 60);
+    return whoSel() + `<p class="muted">What its body has actually learned from experience (or from watching the other). This is the only verified knowledge it has. Labels are what it perceives, never true names.</p>
+      <table class="stack"><thead><tr><th>Action</th><th>Thing</th><th>Learned effect</th><th>Tries</th></tr></thead><tbody>${rows.map(([k, s]) => { const i = k.indexOf('|'); const fx = G.effectWords(s.eff); return `<tr><td>${esc(k.slice(0, i).replace('_', ' '))}</td><td>${esc(k.slice(i + 1))}</td><td>${esc(fx.join(', ') || (s.notes[s.notes.length - 1] || '').slice(0, 70))}${s.delayed ? ' <span class="tag leak">later sick</span>' : ''}</td><td>${s.own}${s.seen ? ' +' + s.seen + ' seen' : ''}</td></tr>`; }).join('')}</tbody></table>`;
+  },
+  memory() {
+    const a = sim.agent(ui.who), q = ui.memq.toLowerCase();
+    const m = sim.mem.m[a.aid].filter(r => !q || r.text.toLowerCase().includes(q)).slice(-120).reverse();
+    return whoSel() + `<label for="mq">Search memories</label><input id="mq" value="${esc(ui.memq)}" placeholder="e.g. sickness, voice, flicker">
+      <p class="muted">${sim.mem.m[a.aid].length} memories, ${sim.mem.m[a.aid].filter(r => r.lt).length} long-term. Salient memories become long-term during sleep; faint old ones fade.</p>
+      <ul class="list">${m.map(r => `<li>${r.lt ? '<span class="tag lt">long-term</span>' : ''}<span class="muted">${fmtT(r.tick)} · ${esc(r.kind)}</span><div>${esc(r.text)}</div></li>`).join('')}</ul>`;
+  },
+  history() {
+    const h = sim.mem.hist.slice().reverse();
+    return `<p class="muted">Milestones noticed by the observer. The beings never see these labels.</p><ul class="list">${h.map(e => `<li><span class="muted">${fmtT(e.tick)}</span><div>${esc(e.text)}</div></li>`).join('')}</ul>`;
+  },
+  lab() {
+    const c = sim.cfg;
+    return `<div class="card"><h3>This experiment</h3><p>${esc(sim.meta.name)} · seed ${sim.meta.seed} · ${fmtT(sim.world.tick)}</p>
+      <p class="muted">Saved to ${store.kind === 'cloud' ? 'your Claude account' : store.kind === 'browser' ? 'this browser only' : 'nowhere (storage unavailable)'} · last saved ${new Date(lastSave).toLocaleTimeString()}</p>
+      <div class="flex"><button id="bsave">Save now</button><button id="bcopy">Copy summary</button><button id="bjson">Copy full save</button></div></div>
+      <div class="card"><h3>Experiments</h3><div id="exps" class="muted">${expHTML}</div>
+      <label for="ename">New experiment name</label><input id="ename" placeholder="Experiment ${new Date().toLocaleDateString()}">
+      <label for="eseed">Seed (blank for random)</label><input id="eseed" inputmode="numeric">
+      <div class="flex" style="margin-top:8px"><button class="hot" id="bnew">Start new world</button><button id="brestart">Restart this world with blank minds</button></div></div>
+      <div class="card"><h3>Minds</h3>
+      <p class="muted">${minds ? 'Awake' : 'Asleep'} · ${sim.stats.calls} calls, ${sim.stats.fail} failed${sim.stats.latency ? ', last took ' + sim.stats.latency.toFixed(1) + 's' : ''}. Each thought is one request to Claude on your plan.</p>
+      <div class="flex">${minds ? '<button id="bsleep">Put minds to sleep</button>' : sample ? '<button class="hot" id="bwake">Wake the minds</button>' : ''}</div>
+      <label for="cthink">Minutes of world time between routine thoughts</label><select id="cthink">${[60, 120, 180, 360, 720].map(v => `<option ${c.think_interval === v ? 'selected' : ''} value="${v}">${v / 60} hour${v > 60 ? 's' : ''}</option>`).join('')}</select>
+      <label for="cint">How much a stated intention sways the body</label><select id="cint">${[[0, 'Not at all (ablation)'], [0.3, 'A little'], [0.6, 'Moderately'], [1.2, 'Strongly']].map(([v, n]) => `<option ${c.llm_intent_weight === v ? 'selected' : ''} value="${v}">${n}</option>`).join('')}</select>
+      <label><input type="checkbox" id="csync" ${c.sync_minds ? 'checked' : ''} style="min-height:auto;width:auto"> Hold the world still while a mind is thinking</label></div>
+      <div class="card"><h3>How this works</h3><p class="muted">The world, the bodies and the learning run in this page. Claude writes only the thoughts, speech, names and beliefs, and can only nudge which action the body tries next; the physics decides what happens. The beings perceive appearances, never names. Time passes only while this page is open. Nothing here is conscious; it is a model.</p></div>`;
+  },
+};
+let expHTML = 'Loading…';
+async function fillExps() {
+  try {
+    const l = (await store.list()).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    expHTML = l.length ? `<ul class="list">${l.map(e => `<li class="flex"><span style="flex:1"><b>${esc(e.name)}</b>${e.id === expId ? ' <span class="tag lt">open</span>' : ''}<br><span class="muted">day ${e.day ?? 0} · ${e.alive ?? '?'} alive · seed ${esc(e.seed)}</span></span>${e.id !== expId ? `<button data-open="${esc(e.id)}">Open</button><button data-del="${esc(e.id)}" aria-label="Delete ${esc(e.name)}">Delete</button>` : ''}</li>`).join('')}</ul>` : 'None.';
+  } catch (e) { expHTML = 'Could not list experiments.'; }
+  if (ui.tab === 'lab') { lastRender = 0; render(false); }
+}
+function md() {
+  const L = [`# Genesis: ${sim.meta.name}`, `Seed ${sim.meta.seed}. Reached ${fmtT(sim.world.tick)}, ${sim.world.season}.`, ''];
+  for (const a of sim.agents) {
+    L.push(`## Subject ${a.aid}${a.emo.self_name ? ` ("${a.emo.self_name}")` : ''}`, a.body.alive ? 'Alive.' : `Died of ${a.body.cause_of_death}.`);
+    if (a.emo.impression_other) L.push(`- About the other: ${a.emo.impression_other}`);
+    if (a.emo.impression_voice) L.push(`- About the voice: ${a.emo.impression_voice}`);
+    for (const b of a.beliefs.slice(-10)) L.push(`- Belief: ${b.text}`);
+    for (const [s, w] of Object.entries(a.lexicon)) L.push(`- Word: "${w}" = ${s}`);
+    L.push('', 'Learned:', ...G.knowledge(a, 20), '');
+  }
+  L.push('## History', ...sim.mem.hist.map(e => `- ${fmtT(e.tick)}: ${e.text}`));
+  return L.join('\n');
+}
+async function copy(text, what) { try { await navigator.clipboard.writeText(text); toast(what + ' copied'); } catch (e) { toast('Copy was blocked by the browser.'); } }
+$('pane').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.who) { ui.who = b.dataset.who; render(true); return; }
+  if (b.id === 'vsend') {
+    const t = $('vx').value.trim(); if (!t) return;
+    sim.creatorVoice($('vt').value, t); $('vx').value = ''; dirty = true; toast('They heard you'); render(true);
+  }
+  if (b.id === 'bsave') save('manual');
+  if (b.id === 'bcopy') copy(md(), 'Summary');
+  if (b.id === 'bjson') copy(JSON.stringify(sim), 'Full save');
+  if (b.id === 'bwake') wakeMinds(true);
+  if (b.id === 'bsleep') sleepMinds();
+  if (b.id === 'bnew' || b.id === 'brestart') {
+    const seed = b.id === 'brestart' ? sim.meta.seed : (parseInt($('eseed').value, 10) || undefined);
+    const nm = b.id === 'brestart' ? sim.meta.name + ' (restart)' : ($('ename').value.trim() || 'Experiment ' + new Date().toLocaleDateString());
+    await save(); start(new G.Simulation({ seed, name: nm, cfg: { think_interval: sim.cfg.think_interval, llm_intent_weight: sim.cfg.llm_intent_weight, sync_minds: sim.cfg.sync_minds } }), newId());
+    await save(); toast('A new world began'); render(true); fillExps();
+  }
+  if (b.dataset.open) { await save(); try { start(new G.Simulation({ state: await store.load(b.dataset.open) }), b.dataset.open); setPref({ current: expId }); toast('Opened'); } catch (er) { toast('Could not open that experiment.'); } render(true); fillExps(); }
+  if (b.dataset.del) {
+    if (b.dataset.sure) { await store.remove(b.dataset.del); toast('Deleted'); fillExps(); }
+    else { b.dataset.sure = 1; b.textContent = 'Tap again to delete'; }
+  }
+});
+$('pane').addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'cthink') sim.cfg.think_interval = +t.value;
+  if (t.id === 'cint') sim.cfg.llm_intent_weight = +t.value;
+  if (t.id === 'csync') sim.cfg.sync_minds = t.checked;
+  dirty = true;
+});
+$('pane').addEventListener('input', e => { if (e.target.id === 'mq') { ui.memq = e.target.value; const s = e.target.selectionStart; lastHTML = ''; render(true); const i = $('mq'); if (i) { i.focus(); i.setSelectionRange(s, s); } } });
+
+/* -------------------------------------------------------------- controls */
+function syncCtl() {
+  SPEEDS.forEach((_, i) => $('sp' + i).classList.toggle('on', ui.speed === i));
+  $('fa').classList.toggle('on', ui.follow === 'A'); $('fb').classList.toggle('on', ui.follow === 'B');
+}
+SPEEDS.forEach((_, i) => $('sp' + i).addEventListener('click', () => { ui.speed = i; syncCtl(); }));
+$('fa').addEventListener('click', () => { ui.follow = ui.follow === 'A' ? null : 'A'; ui.who = 'A'; syncCtl(); render(true); });
+$('fb').addEventListener('click', () => { ui.follow = ui.follow === 'B' ? null : 'B'; ui.who = 'B'; syncCtl(); render(true); });
+$('zi').addEventListener('click', () => ui.zoom = Math.min(32, ui.zoom * 1.3));
+$('zo').addEventListener('click', () => ui.zoom = Math.max(3, ui.zoom / 1.3));
+$('mindbtn').addEventListener('click', () => wakeMinds(true));
+syncCtl();
+
+/* -------------------------------------------------------------- loop */
+function start(s, id) {
+  sim = s; expId = id; sim.onChange = () => { dirty = true; };
+  if (minds) sim.think = think;
+  terr = null; lastHTML = '';
+}
+let acc = 0, last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  if (sim) {
+    const tps = SPEEDS[ui.speed];
+    if (tps && !document.hidden) {
+      acc += tps * dt; let n = 0; const t0 = performance.now();
+      while (acc >= 1 && n < 300 && performance.now() - t0 < 30) {
+        if (sim.waiting()) { acc = 0; break; }
+        sim.step(); acc--; n++; dirty = true;
+      }
+      if (acc > 30) acc = 30;
+    }
+    drawMap(); render(false);
+    if (dirty && Date.now() - lastSave > 45000) save();
+  }
+  requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) save(); });
+addEventListener('pagehide', () => { if (dirty) save(); });
+
+async function boot() {
+  let db = null;
+  try { db = await Promise.race([window.claude?.use?.('db'), new Promise(r => setTimeout(() => r(null), 15000))]); } catch (e) { db = null; }
+  try { sample = await Promise.race([window.claude?.use?.('sample'), new Promise(r => setTimeout(() => r(null), 8000))]); } catch (e) { sample = null; }
+  store = db ? dbStore(db) : localStore();
+  let list = null;
+  try { list = await store.list(); }
+  catch (e) {
+    $('loading').innerHTML = 'Your saved worlds could not be reached yet.<br><button class="hot" id="retry" style="margin-top:14px">Try again</button>';
+    $('retry').onclick = () => location.reload(); return;
+  }
+  const pref = await store.getPref().catch(() => ({}));
+  const pick = list.find(e => e.id === pref.current) || list.sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
+  if (pick) {
+    try { start(new G.Simulation({ state: await store.load(pick.id) }), pick.id); }
+    catch (e) { $('loading').textContent = 'That saved world could not be read. Open Lab to start another.'; start(new G.Simulation({ name: 'Experiment ' + new Date().toLocaleDateString() }), newId()); }
+  } else { start(new G.Simulation({ name: 'First world' }), newId()); await save(); }
+  setPref({ current: expId });
+  $('loading').hidden = true;
+  $('mindbtn').hidden = !sample;
+  if (sample && pref.minds) wakeMinds(false);
+  render(true);
+}
+requestAnimationFrame(frame);
+boot();
+}
+</script>
+</body>
+</html>
