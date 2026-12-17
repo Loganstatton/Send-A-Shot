@@ -1,0 +1,24 @@
+# Render Blueprint for the always-on GENESIS server (cloud mode: Claude Haiku 5.5 as the mind).
+services:
+  - type: web
+    name: genesis
+    runtime: python
+    plan: starter            # paid instance: needed for the persistent disk and to never sleep
+    region: oregon
+    rootDir: genesis
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m genesis cloud
+    healthCheckPath: /healthz
+    disk:
+      name: genesis-data
+      mountPath: /var/data   # saves, backups and checkpoints live here and survive restarts and deploys
+      sizeGB: 1
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false          # you paste this into Render yourself; it is never stored in the repository
+      - key: GENESIS_ACCESS_KEY
+        generateValue: true  # random key for the phone link
+      - key: GENESIS_MAX_CALLS_PER_DAY
+        value: "1500"        # spending cap
+      - key: GENESIS_SPEED
+        value: "1"           # real time
