@@ -298,6 +298,12 @@ class WorldPhysics(unittest.TestCase):
         log = next(o for o in self.w.at(self.b.x, self.b.y) if o.get("burning"))
         self.assertGreater(log["fuel"], 10)
 
+    def test_striking_flint_onto_tinder_throws_sparks(self):
+        self.w.weather.update(kind="clear", forced_until=10**9)
+        fl = self._hold("flint"); g = self.w.add("dry_grass", self.b.x, self.b.y)
+        r = A.execute(self.w, self.b, {"action": "strike", "args": {"tool": f"o{fl['id']}", "target": f"o{g['id']}"}})
+        self.assertIn("sparks", r["text"].lower())
+
     def test_sticks_in_burning_grass_usually_catch(self):
         caught = 0
         for seed in range(20):

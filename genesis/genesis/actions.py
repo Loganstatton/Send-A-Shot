@@ -403,6 +403,9 @@ def act_strike(world, being, a):
         target["x"] = min(world.w - 1, max(0, target["x"] + being.rng.choice((-3, 3))))
         return _r(False, 5, "It dodges and runs." + out)
     tgh = world.prop(target, "hardness")
+    # striking a fire stone down onto tinder hits the ground under it: that throws sparks into the tinder
+    if tool and tool.get("material") in ("flint", "pyrite") and tgh < 3 and world.prop(target, "flammability") >= 0.5:
+        return _sparks(world, being, tool, None)
     # sparks from striking pyrite or flint against hard stone
     mats = {(tool or {}).get("material"), target.get("material")}
     if tool and "pyrite" in mats and ("flint" in mats or "stone" in mats):
