@@ -13,7 +13,7 @@ ACTIONS_HELP = """move {direction: north|north-east|east|south-east|south|south-
 go_to {target: a thing ref like "o12", or the name of a place you have named}
 look {direction}                         turn your head and look that way (north, north-east, ...)
 examine {target}                         look closely, touch, smell, weigh it in your hands ("ground" feels the place you stand)
-take {target}                            pick something up (you can carry limited weight)
+take {target}                            pick something up (you can carry limited weight); "grass" pulls up the grass you stand on
 drop {item}
 eat {item}                               put something in your mouth and swallow it
 drink {}                                 drink from water next to you
@@ -267,12 +267,35 @@ def act_examine(world, being, a):
         feel.append("there is nothing to pick or dig from it right now")
     if o["kind"] == "structure": feel.append(f"made of {len(o.get('parts', []))} things; it feels {'solid' if o.get('stability', 0) > 0.6 else 'shaky'}")
     if o.get("mass"): feel.append(f"you could {'easily' if o['mass'] < 5 else 'barely' if o['mass'] < 30 else 'not'} lift it")
+    if not feel: feel.append("small and ordinary; nothing more to learn by handling it")
     return _r(True, 3, f"{world.describe(o).capitalize()}: " + ", ".join(feel) + ".", examined=o["id"])
+
+
+def _pull_grass(world, being):
+    """Handfuls of the grass he stands in: dead and dry in autumn and winter, green and sappy otherwise."""
+    from .world import season_of
+    if world.tile(being.x, being.y) != GRASS:
+        return _r(False, 1, "There is no grass growing where you stand.")
+    wet = world.weather["kind"] in ("rain", "storm", "snow") and world.shelter_at(being.x, being.y) < 0.5
+    if season_of(world.minute) in ("autumn", "winter") and not wet:
+        if carried_mass(world, being) + 0.5 > being.body.carry_limit:
+            return _r(False, 2, "Your arms are too full to carry that as well.")
+        n = world.add("dry_grass", being.x, being.y, mass=0.5)
+        n["held_by"] = being.id; being.held.append(n["id"])
+        return _r(True, 5, "You tear up handfuls of the dead, pale grass around your feet. It is dry and light and crackles in your hands.", gained=n["id"])
+    if wet:
+        return _r(True, 5, "You tear up a handful of grass, but it is soaked and limp; it would not burn. You let it fall.")
+    return _r(True, 5, "You tear up a handful of grass. It is green and full of sap, and would not catch a spark. You let it fall.")
 
 
 def act_take(world, being, a):
     o = resolve(world, being, a.get("target"))
     if not o:
+        ref = str(a.get("target") or "").lower()
+        if "grass" in ref and not re.match(r"\s*o?\d", ref):
+            return _pull_grass(world, being)
+        if ref and not re.match(r"\s*o?\d", ref):
+            return _r(False, 1, f"There is no '{ref}' within reach to pick up. Only things listed within reach (by their ref, like o12) can be taken.")
         return _r(False, 1, "You cannot reach that.")
     if o["held_by"] == being.id:
         return _r(False, 1, "You already hold it.")

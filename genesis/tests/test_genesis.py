@@ -366,6 +366,19 @@ class WorldPhysics(unittest.TestCase):
         r = A.execute(self.w, self.b, {"action": "put", "args": {"item": f"o{g['id']}", "into": "ground"}})
         self.assertTrue(r["ok"]); self.assertIsNone(g["held_by"])
 
+    def test_taking_grass_pulls_dead_winter_grass(self):
+        w, b = self.w, self.b
+        b.x, b.y = next((x, y) for y in range(w.h) for x in range(w.w) if w.tile(x, y) == "g")
+        w.weather.update(kind="clear", forced_until=10**9)
+        w.minute = 96 * 1440 + 12 * 60  # winter
+        r = A.execute(w, b, {"action": "take", "args": {"target": "grass"}})
+        self.assertTrue(r["ok"]); self.assertEqual(w.objects[b.held[-1]]["kind"], "dry_grass")
+        w.minute = 10 * 1440 + 12 * 60  # spring
+        self.assertIn("green", A.execute(w, b, {"action": "take", "args": {"target": "grass"}})["text"])
+        self.assertIn("no 'pebble'", A.execute(w, b, {"action": "take", "args": {"target": "pebble"}})["text"])
+        sp = w.add("sprout", b.x, b.y, plant=True, size=0.05, stock=0)
+        self.assertNotIn(": .", A.execute(w, b, {"action": "examine", "args": {"target": f"o{sp['id']}"}})["text"])
+
     def test_sticks_in_burning_grass_usually_catch(self):
         caught = 0
         for seed in range(20):
