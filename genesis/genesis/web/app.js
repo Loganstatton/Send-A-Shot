@@ -256,14 +256,15 @@ function findNearest(kind) {
   let best = null;
   for (const o of f.test ? MAP.objects : []) if (f.test(o) && (!best || d(o.x, o.y) < best.d)) best = { x: o.x, y: o.y, d: d(o.x, o.y), what: glyph(o) };
   if (f.tiles) for (let y = 0; y < MAP.h; y++) for (let x = 0; x < MAP.w; x++)
-    if (f.tiles.includes(MAP.terrain[y][x]) && (!best || d(x, y) < best.d)) best = { x, y, d: d(x, y), what: [kind === "water" ? "💧" : "🕳️", TNAME[MAP.terrain[y][x]]] };
+    if (f.tiles.includes(MAP.terrain[y][x]) && (!best || d(x, y) < best.d)) best = { x, y, d: d(x, y), what: [kind === "water" ? "💧" : "🕳️", kind === "water" ? "fresh water to drink" : "a cave to shelter in"] };
   const out = $("#findOut");
   if (!best) { FIND = null; out.innerHTML = `<span class="x" data-close>✕</span>No ${f.label} anywhere on the map right now.`; out.hidden = false; drawMap(); return; }
   FIND = best; follow = false; $("#follow").classList.remove("on");
   cam = [(bx + best.x) / 2 + .5, (by + best.y) / 2 + .5];
   const fit = Math.min(cv.clientWidth, cv.clientHeight) / (2 * best.d + 6); zoom = Math.max(6, Math.min(zoom, fit, 40));
   const dir = dirWords(best.x - bx, best.y - by);
-  const advice = best.d === 0 ? `There is ${best.what[1].replace(/ \(.*/, "")} right where you are.` : `Go ${dir.replace(/^\d+ steps? /, "")} about ${best.d} steps. You will find ${best.what[1].replace(/ \(.*/, "")} there.`;
+  const thing = best.what[1].replace(/ \(.*/, ""), named = /^(a |an |fresh |fallen |meat|berries|dry |leaves|animal )/.test(thing) ? thing : "a " + thing;
+  const advice = best.d === 0 ? `There is ${named} right where you are.` : `Go ${dir.replace(/^\d+ steps? /, "")} about ${best.d} steps. You will find ${named} there.`;
   out.innerHTML = `<span class="x" data-close>✕</span>${best.what[0]} <b>Nearest ${esc(f.label)}:</b> ${esc(best.what[1])}<br><span class="muted">${esc(dir)} from him</span>
     <div class="row"><button data-tell="${esc(advice)}">💬 Tell him this</button></div>`;
   out.hidden = false; drawMap();
