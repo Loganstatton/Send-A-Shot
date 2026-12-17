@@ -235,7 +235,7 @@ def make_handler(app: App):
                 if u.path == "/api/command":
                     req = str(body.get("text", "")).strip()[:600]
                     if not req: return self._send(400, {"error": "empty"})
-                    cmds = body.get("commands") or creator.translate(app.llm, req)
+                    cmds = body.get("commands") or (creator.body_request(req) if body.get("on_him") else None) or creator.translate(app.llm, req)
                     with sim.lock:
                         results, jump = creator.execute(sim, cmds)
                         sim.store.admin_add(sim.world.minute, req, cmds, "; ".join(results))

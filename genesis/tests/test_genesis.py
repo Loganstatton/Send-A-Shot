@@ -260,6 +260,21 @@ class WorldPhysics(unittest.TestCase):
                 self.assertNotIn("fire_burnt_out", kinds); return
         self.fail("rain never put a fire out")
 
+    def test_creator_acts_on_his_body(self):
+        from genesis import creator
+        class Sim: pass
+        sim = Sim(); sim.world, sim.being = self.w, self.b
+        bd = self.b.body
+        bd.integrity, bd.pain, bd.warmth, bd.wet, bd.satiety = 0.05, 0.8, 0.02, 1.0, 0.1
+        bd.unconscious_until = self.w.minute + 300; bd.asleep = True
+        res, _ = creator.execute(sim, creator.body_request("heal"))
+        self.assertEqual(bd.integrity, 1.0); self.assertIn("blacked out", res[0])
+        creator.execute(sim, creator.body_request("wake up"))
+        self.assertFalse(bd.unconscious(self.w.minute + 1))
+        creator.execute(sim, creator.body_request("warm him and give him food"))
+        self.assertGreaterEqual(bd.warmth, 0.55); self.assertEqual(bd.wet, 0); self.assertEqual(bd.satiety, 1.0)
+        self.assertIsNone(creator.body_request("dance"))
+
     def test_sticks_in_burning_grass_usually_catch(self):
         caught = 0
         for seed in range(20):

@@ -27,6 +27,7 @@ OPS = {
     "gravity": "args {factor (0 = none, 1 = normal), seconds}",
     "advance_time": "args {amount, unit: hours|days|months|years}",
     "restore_structure": "args {} restores the most recent structure the inhabitant built that has since been destroyed",
+    "body": "args {effects: list of wake|heal|warm|dry|feed|water|rest|all} acts directly on the inhabitant's own body (wake him, heal injuries and sickness, warm and dry him, fill his belly, quench thirst, restore energy)",
     "unsupported": "args {reason} use when the request cannot be done with these commands",
 }
 
@@ -158,6 +159,8 @@ def execute(sim, commands: list[dict]) -> list[str]:
             elif op == "restore_structure":
                 txt = restore_structure(sim)
                 results.append(txt)
+            elif op == "body":
+                results.append(body_effects(sim, a.get("effects") or a.get("effect") or []))
             elif op == "unsupported":
                 results.append("not possible: " + str(a.get("reason", "this cannot be done with the available commands")))
         except (TypeError, ValueError) as e:
@@ -181,3 +184,64 @@ def restore_structure(sim):
                     b.emotions.appraise_event("unexplained", w.minute, text="a destroyed structure stands again")
                 return f"restored a structure of {len(o.get('parts', []))} pieces at ({o['x']},{o['y']}) from snapshot '{snap['label']}'"
     return "nothing to restore: no destroyed structure built by the inhabitant was found in the snapshots"
+
+
+BODY_WORDS = [("wake", ("wake", "awake", "conscious", "get up", "revive")),
+              ("heal", ("heal", "health", "hurt", "injur", "pain", "cure", "sick", "better", "fix")),
+              ("warm", ("warm", "cold", "freez", "heat")),
+              ("dry", ("dry", "wet", "soak")),
+              ("feed", ("feed", "food", "hungry", "hunger", "eat", "full", "belly")),
+              ("water", ("water", "thirst", "drink", "hydrat")),
+              ("rest", ("rest", "energy", "tired", "sleep", "strength", "stamina")),
+              ("all", ("everything", "fully", "restore", "all better", "save him", "full health", "all"))]
+
+
+def body_request(text: str):
+    """Commands for a request aimed at his own body (typed between *asterisks*), or None if no word matches."""
+    import re
+    t = text.lower()
+    effects = [e for e, words in BODY_WORDS if any(re.search(r"\b" + re.escape(w) + (r"\b" if e == "all" else ""), t) for w in words)]
+    return [{"op": "body", "args": {"effects": effects}}] if effects else None
+
+
+def body_effects(sim, effects):
+    w, b = sim.world, sim.being
+    bd = b.body
+    if isinstance(effects, str): effects = [effects]
+    eff = {str(e).strip().lower() for e in effects}
+    if "all" in eff: eff = {"wake", "heal", "warm", "dry", "feed", "water", "rest"}
+    eff &= {"wake", "heal", "warm", "dry", "feed", "water", "rest"}
+    if not eff:
+        return "refused: say what to do to him (wake, heal, warm, dry, feed, water, rest)"
+    done, felt = [], []
+    if "heal" in eff:
+        bd.integrity, bd.pain, bd.sickness = 1.0, 0.0, 0.0; b.pending_sickness = []
+        done.append("healed"); felt.append("the pain and weakness drain out of your body; you feel whole and sound")
+    if "warm" in eff:
+        bd.warmth = max(bd.warmth, 0.55); bd.wet = 0.0
+        done.append("warmed and dried (the cold returns if he stays exposed)"); felt.append("warmth floods through you from nowhere and your skin is dry")
+    elif "dry" in eff:
+        bd.wet = 0.0; done.append("dried"); felt.append("the wet is suddenly gone from your skin")
+    if "feed" in eff:
+        bd.satiety = 1.0; done.append("fed"); felt.append("your belly is full, as if you had just eaten")
+    if "water" in eff:
+        bd.hydration = 1.0; done.append("thirst quenched"); felt.append("your thirst is gone")
+    if "rest" in eff:
+        bd.energy = 1.0; done.append("rested"); felt.append("tiredness lifts and strength returns to your limbs")
+    out = cold = bd.unconscious(w.minute)
+    if "wake" in eff:
+        if bd.unconscious(w.minute):
+            bd.unconscious_until = w.minute  # the simulation's own waking runs on the next tick and tells him
+            bd.integrity = max(bd.integrity, 0.3)
+            done.append("woken from his blackout"); out = False
+        elif bd.asleep:
+            bd.asleep = False; b.busy_until = w.minute; b.plan = []
+            done.append("woken"); felt.insert(0, "you are suddenly wide awake")
+        else:
+            done.append("already awake")
+    if felt and not (out or (bd.asleep and "wake" not in eff)):
+        txt = "Something changes inside you: " + "; ".join(felt) + "."
+        b.interrupts.append(txt)
+        b.emotions.appraise_event("unexplained", w.minute, text=txt)
+    note = " (he is blacked out, so he will not feel it until he wakes)" if cold and "wake" not in eff else ""
+    return "Done to him: " + ", ".join(done) + note

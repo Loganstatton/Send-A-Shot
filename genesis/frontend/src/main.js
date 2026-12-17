@@ -422,8 +422,9 @@ R.mind = async () => {
 
 // --- Communicate
 R.talk = async force => {
-  const tl = await api("timeline?n=120&kinds=creator_message,voice_reply,being_speaks");
+  const tl = await api("timeline?n=120&kinds=creator_message,voice_reply,being_speaks,intervention");
   const rows = tl.slice().reverse().map(m => {
+    if (m.kind === "intervention") return `<div class="msg you act"><div class="who">You did · ${fmtT(m.t)}</div>${esc(m.text.replace(" -> ", " → "))}</div>`;
     if (m.kind === "creator_message") return `<div class="msg you"><div class="who">You · ${fmtT(m.t)}</div>${esc(m.text)}</div>`;
     if (m.kind === "voice_reply") {
       const d = m.data || {}, md = d.mode || "", dream = md.includes("dream") ? " · in a dream" : "";
@@ -437,15 +438,24 @@ R.talk = async force => {
   const draft = force ? pendingMsg || ($("#msgText")?.value ?? "") : ($("#msgText")?.value ?? "");
   pendingMsg = "";
   return `<p class="lead">Your words arrive in his mind as a voice from nowhere. He isn't told who you are, and he doesn't have to believe, obey or answer. Short, concrete advice works best.</p>
-    <textarea id="msgText" placeholder="e.g. There are roots to dig six steps north-west of you.">${esc(draft)}</textarea>
+    <textarea id="msgText" placeholder="e.g. There are roots to dig six steps north-west of you.   *heal*">${esc(draft)}</textarea>
     <div class="row"><button class="btn primary" data-act="send">${ic("send")} Send</button><span class="hint">${note || "Tip: tap the ground or use Find in Observe, then “Tell him”."}</span></div>
+    <p class="hint">Put an action between stars to make it happen to him instead of saying it: <b>*wake up*</b>, <b>*heal*</b>, <b>*warm him*</b>, <b>*dry*</b>, <b>*feed*</b>, <b>*water*</b>, <b>*rest*</b> or <b>*restore everything*</b>. You can mix them with words, e.g. “Build a fire. *warm him*”.</p>
     <h3>Your conversation</h3>${rows || '<div class="empty">Nothing yet.</div>'}`;
 };
 AFTER.talk = () => { const t = $("#msgText"); if (t && t.value && document.activeElement !== t && !isPhone()) t.focus(); };
 ACT.send = async btn => {
   const t = $("#msgText").value.trim(); if (!t) return;
   btn.disabled = true;
-  try { const r = await api("message", { text: t }); $("#msgText").value = ""; toast(r.note); world.pulseVoice(); renderPanel(true); } catch (e) { toast(e.message, true); }
+  const acts = [...t.matchAll(/\*([^*]+)\*/g)].map(m => m[1].trim()).filter(Boolean);
+  const words = t.replace(/\*[^*]*\*/g, " ").replace(/\s+/g, " ").trim();
+  try {
+    const done = [];
+    for (const a of acts) { const r = await api("command", { text: a, on_him: true }); done.push(...r.results); }
+    if (words) { const r = await api("message", { text: words }); if (!acts.length) toast(r.note); world.pulseVoice(); }
+    if (acts.length) toast(done.join(" · ") || "Nothing changed.");
+    $("#msgText").value = ""; await pollState(); renderPanel(true);
+  } catch (e) { toast(e.message, true); }
   btn.disabled = false;
 };
 
