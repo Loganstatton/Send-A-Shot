@@ -1,0 +1,128 @@
+"""What the inhabitant can sense. It never sees world state directly: only
+what is in reach of its eyes, ears, skin and body."""
+from __future__ import annotations
+
+import math
+
+from .world import (CAVE, FOREST, LAKE, MOUNTAIN, OCEAN, RIVER, ROCK, TERRAIN_NAMES, WATER)
+
+DIRS = [("north", 0, -1), ("north-east", 1, -1), ("east", 1, 0), ("south-east", 1, 1),
+        ("south", 0, 1), ("south-west", -1, 1), ("west", -1, 0), ("north-west", -1, -1)]
+DIR_VEC = {n: (dx, dy) for n, dx, dy in DIRS}
+
+
+def direction_word(dx: int, dy: int) -> str:
+    if dx == 0 and dy == 0:
+        return "here"
+    a = math.degrees(math.atan2(dy, dx))  # 0 = east, 90 = south
+    idx = int(((a + 90 + 22.5) % 360) // 45)
+    return DIRS[idx][0]
+
+
+def where(dx: int, dy: int) -> str:
+    d = max(abs(dx), abs(dy))
+    if d == 0:
+        return "right here"
+    return f"{d} step{'s' if d > 1 else ''} {direction_word(dx, dy)}"
+
+
+def view_radius(world, x, y) -> int:
+    dl = world.daylight()
+    r = 2 + 7 * dl
+    if world.weather["kind"] == "fog": r *= 0.4
+    elif world.weather["kind"] in ("rain", "snow"): r *= 0.75
+    elif world.weather["kind"] == "storm": r *= 0.5
+    r += max(0.0, world.elev[y][x] - 0.45) * 20  # high ground sees far
+    if any(max(abs(f["x"] - x), abs(f["y"] - y)) <= 1 for f in world.fires.values()):
+        r = max(r, 3)
+    if world.tile(x, y) == CAVE: r = min(r, 2)
+    return max(1, int(r))
+
+
+def perceive(world, being) -> dict:
+    x, y = being.x, being.y
+    r = view_radius(world, x, y)
+    out = {"ground": TERRAIN_NAMES.get(world.tile(x, y), "ground"), "view_radius": r}
+    # landscape by direction
+    land = []
+    for name, dx, dy in DIRS:
+        seen = {}
+        for d in range(1, r + 1):
+            tx, ty = x + dx * d, y + dy * d
+            if not world.inside(tx, ty):
+                seen.setdefault("edge", d); break
+            t = world.tile(tx, ty)
+            seen.setdefault(t, d)
+            if t in (MOUNTAIN,) and d > 1: break
+        parts = []
+        for t, d in sorted(seen.items(), key=lambda kv: kv[1]):
+            if t == "edge":
+                parts.append(f"open sea stretching away without end ({d} steps)")
+            elif t in (RIVER, LAKE, OCEAN, MOUNTAIN, CAVE, FOREST, ROCK) or d == 1:
+                parts.append(f"{TERRAIN_NAMES[t]} ({d} step{'s' if d > 1 else ''})")
+        if parts:
+            land.append(f"{name}: " + ", ".join(parts[:3]))
+    out["landscape"] = land
+    # things
+    things, far = [], []
+    for o in world.near(x, y, r):
+        dx, dy = o["x"] - x, o["y"] - y
+        d = max(abs(dx), abs(dy))
+        if o.get("floating"):
+            desc = world.describe(o) + ", drifting in the air"
+        else:
+            desc = world.describe(o)
+        if d <= 2:
+            things.append({"ref": f"o{o['id']}", "what": desc, "where": where(dx, dy)})
+        elif o.get("animal") or o["kind"] in ("structure", "monolith", "gold_cube") or o.get("burning") or (o["kind"] == "tree" and o.get("stock")):
+            far.append({"ref": f"o{o['id']}", "what": desc, "where": where(dx, dy)})
+    things.sort(key=lambda t: (t["where"] != "right here", t["where"]))
+    out["near"] = things[:24]
+    out["in_view"] = far[:12]
+    # sky and weather
+    out["sky"] = sky_words(world)
+    t = world.temperature(x, y)
+    out["air"] = ("freezing" if t < 0 else "cold" if t < 8 else "cool" if t < 15 else "mild" if t < 22 else "warm" if t < 28 else "hot") + \
+                 ("; strong wind" if world.weather["wind"] > 0.6 else "; a breeze" if world.weather["wind"] > 0.25 else "")
+    sh = world.shelter_at(x, y)
+    if sh >= 0.5: out["cover"] = "there is cover over you"
+    # sounds and sights of recent events
+    heard = []
+    for ev in world.events:
+        if ev.get("x") is None:
+            heard.append(ev["text"]); continue
+        d = max(abs(ev["x"] - x), abs(ev["y"] - y))
+        if d <= r or (ev.get("loud") and d <= 25):
+            heard.append(ev["text"] + ("" if d <= 1 else f" ({where(ev['x'] - x, ev['y'] - y)})"))
+    if any(world.tile(x + dx, y + dy) == RIVER for _, dx, dy in DIRS):
+        heard.append("the rush of flowing water")
+    if any(world.tile(x + dx * 2, y + dy * 2) == OCEAN for _, dx, dy in DIRS):
+        heard.append("waves breaking")
+    out["sounds"] = heard[:10]
+    return out
+
+
+def sky_words(world) -> str:
+    dl = world.daylight()
+    w = world.weather["kind"]
+    h = world.sun_hour()
+    parts = []
+    if world.sky.get("color"):
+        parts.append(f"the sky is {world.sky['color']}")
+    if dl <= 0.05:
+        if world.weather["cloud"] < 0.6:
+            moons = world.sky.get("moons", 1)
+            phase = (world.minute // (24 * 60)) % 28
+            moon = "no moon" if phase in (0, 1, 27) else ("a full moon" if 12 <= phase <= 16 else "a partial moon")
+            parts.append("night; stars fill the sky" + (f", {moon}" if moons == 1 else f", {moons} moons"))
+        else:
+            parts.append("dark night under clouds")
+    else:
+        if world.weather["cloud"] < 0.6:
+            pos = "low in the east" if h < 9 else "high overhead" if h < 15 else "low in the west"
+            if world.sky.get("sun_stopped"): pos += ", and it has not moved"
+            parts.append(f"daylight; the sun is {pos}" if dl > 0.5 else "dim light at the edge of day")
+        else:
+            parts.append("grey daylight" if dl > 0.5 else "dim light under clouds")
+    parts.append({"clear": "clear", "cloudy": "overcast", "rain": "raining", "storm": "a storm rages", "snow": "snowing", "fog": "foggy"}[w])
+    return "; ".join(parts)

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+saves/
+logs/
+genesis_config.json
+runtime/

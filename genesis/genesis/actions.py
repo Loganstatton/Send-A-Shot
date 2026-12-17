@@ -1,0 +1,724 @@
+"""Physical actions. The mind proposes an action; this module works out what
+physically happens from material properties and the being's practised skill.
+There are no recipes: results follow from hardness, brittleness, flexibility,
+flammability, heat, wetness and so on, and are reported as sensations."""
+from __future__ import annotations
+
+from .perception import DIR_VEC, where
+from .world import CAVE, LAKE, MATERIALS, MOVE_COST, OCEAN, RIVER, SOIL, WATER, GRASS, FOREST, BEACH
+
+ACTIONS_HELP = """move {direction: north|north-east|east|south-east|south|south-west|west|north-west, steps: 1-20}
+go_to {target: a thing ref like "o12", or the name of a place you have named}
+examine {target}                         look closely, touch, smell, weigh it in your hands
+take {target}                            pick something up (you can carry limited weight)
+drop {item}
+eat {item}                               put something in your mouth and swallow it
+drink {}                                 drink from water next to you
+strike {tool, target}                    hit target with a held tool ("hand" to use your fist; target may be "ground")
+rub {item, against}                      rub a held item hard against another, again and again
+cut {tool, target}                       draw an edge across something
+bind {items: [ref, ref], binder}         tie two things together with something flexible
+carve {tool, target, shape}              shape something with a tool; shape = what you intend to make
+shape {target, shape}                    mould something soft with your hands
+dig {}                                   dig into the ground where you stand
+plant {item}                             push something into the ground here
+build {item, onto}                       set a held item into a structure here (onto: a structure ref, or "new")
+dismantle {target}                       take a structure apart
+wear {item}                              put something on your body
+put {item, into}                         put a held item into "fire", "water", or onto/into a thing ref
+throw {item, direction}
+mark {target, text}                      scratch signs into a surface; text = what you mean them to record
+speak {text}                             make sounds aloud with your voice
+name_place {name}                        give the place where you stand a name, so you can return to it
+rest {hours}  sleep {hours}  wait {hours}
+reflect {}                               stop and think about your experiences
+"""
+
+ACTION_NAMES = ["move", "go_to", "examine", "take", "drop", "eat", "drink", "strike", "rub", "cut", "bind", "carve", "shape", "dig",
+                "plant", "build", "dismantle", "wear", "put", "throw", "mark", "speak", "name_place", "rest", "sleep", "wait", "reflect"]
+
+
+class Result(dict):
+    """ok, minutes, text (what was sensed), plus optional effects."""
+
+
+def _r(ok, minutes, text, **kw):
+    return Result(ok=ok, minutes=minutes, text=text, **kw)
+
+
+def resolve(world, being, ref, reach=1, held_only=False):
+    if not ref or not isinstance(ref, str):
+        return None
+    ref = ref.strip()
+    if ref.startswith("o") and ref[1:].isdigit():
+        o = world.objects.get(int(ref[1:]))
+    elif ref.isdigit():
+        o = world.objects.get(int(ref))
+    else:
+        return None
+    if not o:
+        return None
+    if o["held_by"] == being.id:
+        return o
+    if held_only or o["held_by"] is not None:
+        return None
+    if max(abs(o["x"] - being.x), abs(o["y"] - being.y)) <= reach:
+        return o
+    return None
+
+
+def carried_mass(world, being):
+    return sum(world.objects[i].get("mass", 0.5) for i in being.held if i in world.objects)
+
+
+def skill(being, name):
+    return being.skills.get(name, 0.0)
+
+
+def practice(being, name, amount=0.02):
+    being.skills[name] = min(1.0, being.skills.get(name, 0.0) + amount * (1 - being.skills.get(name, 0.0)))
+
+
+def execute(world, being, action: dict) -> Result:
+    name = (action.get("action") or "").strip()
+    args = action.get("args") or {}
+    fn = globals().get("act_" + name)
+    if name not in ACTION_NAMES or not fn:
+        return _r(False, 1, f"You cannot do '{name}'.")
+    try:
+        return fn(world, being, args)
+    except (KeyError, TypeError, ValueError) as e:
+        return _r(False, 1, f"You fumble and fail to do that ({e}).")
+
+
+# ------------------------------------------------------------------ movement
+def step_cost(world, being, nx, ny):
+    t = world.tile(nx, ny)
+    if not world.inside(nx, ny):
+        return None
+    if t == OCEAN:
+        # shallow coastal sea can be waded; open sea cannot
+        return 8 if world.elev[ny][nx] > 0.06 else None
+    if t == LAKE:
+        return 8
+    return MOVE_COST[t]
+
+
+def act_move(world, being, a):
+    d = DIR_VEC.get(str(a.get("direction", "")).lower())
+    if not d:
+        return _r(False, 1, "You are not sure which way that is.")
+    steps = max(1, min(20, int(a.get("steps", 1) or 1)))
+    mins, moved, stop = 0, 0, ""
+    for _ in range(steps):
+        nx, ny = being.x + d[0], being.y + d[1]
+        c = step_cost(world, being, nx, ny)
+        if c is None:
+            stop = "Deep water (or the edge of everything) blocks the way; you cannot go further." if world.inside(nx, ny) else "Open sea without end blocks the way."
+            break
+        if world.tile(nx, ny) in WATER:
+            being.body.wet = 1.0
+        being.x, being.y = nx, ny
+        mins += c; moved += 1
+        for i in being.held:
+            o = world.objects.get(i)
+            if o: o["x"], o["y"] = nx, ny
+    if not moved:
+        return _r(False, 1, stop)
+    practice(being, "travel", 0.002 * moved)
+    return _r(True, mins, f"You walk {moved} step{'s' if moved > 1 else ''} {a.get('direction')}." + (" " + stop if stop else ""), moved=moved)
+
+
+def act_go_to(world, being, a):
+    tgt = a.get("target")
+    tx = ty = None
+    o = None
+    if isinstance(tgt, str) and tgt.startswith("o") and tgt[1:].isdigit():
+        o = world.objects.get(int(tgt[1:]))
+        if o and o["held_by"] is None:
+            tx, ty = o["x"], o["y"]
+    if tx is None:
+        place = being.places.get(str(tgt).strip().lower()) if tgt else None
+        if place:
+            tx, ty = place["x"], place["y"]
+    if tx is None:
+        return _r(False, 1, f"You do not know how to get to '{tgt}'.")
+    mins, moved = 0, 0
+    for _ in range(40):
+        if (being.x, being.y) == (tx, ty) or (o is not None and max(abs(tx - being.x), abs(ty - being.y)) <= 1):
+            break
+        dx = (tx > being.x) - (tx < being.x); dy = (ty > being.y) - (ty < being.y)
+        opts = [(dx, dy), (dx, 0), (0, dy), (dx, -dy if dy else 1), (-dx if dx else 1, dy)]
+        best = None
+        for ox, oy in opts:
+            if (ox, oy) == (0, 0): continue
+            c = step_cost(world, being, being.x + ox, being.y + oy)
+            if c is not None and (best is None or c < best[0]):
+                best = (c, ox, oy)
+        if not best:
+            break
+        being.x += best[1]; being.y += best[2]; mins += best[0]; moved += 1
+        if world.tile(being.x, being.y) in WATER: being.body.wet = 1.0
+        for i in being.held:
+            h = world.objects.get(i)
+            if h: h["x"], h["y"] = being.x, being.y
+    arrived = (being.x, being.y) == (tx, ty) or (o is not None and max(abs(tx - being.x), abs(ty - being.y)) <= 1)
+    if not moved and not arrived:
+        return _r(False, 1, "You cannot find a way there.")
+    practice(being, "travel", 0.002 * moved)
+    left = max(abs(tx - being.x), abs(ty - being.y))
+    return _r(True, max(1, mins), "You arrive." if arrived else f"You travel {moved} steps; it is still {left} steps away.",
+              moved=moved, arrived=arrived)
+
+
+# ------------------------------------------------------------------ handling
+def act_examine(world, being, a):
+    o = resolve(world, being, a.get("target"), reach=1)
+    if not o:
+        return _r(False, 1, "You cannot reach that to examine it.")
+    m = MATERIALS.get(o.get("material") or "", {})
+    feel = []
+    if m:
+        dens = m["density"]
+        feel.append("heavy for its size" if dens > 3 else "light for its size" if dens < 0.8 else "of ordinary weight")
+        feel.append("very hard" if m["hardness"] >= 6 else "hard" if m["hardness"] >= 3 else "soft")
+        if m["flexibility"] > 0.6: feel.append("it bends easily")
+        elif m["brittleness"] > 0.7: feel.append("it feels like it could chip or crack")
+        if m["conductivity"] > 0.5: feel.append("cold to the touch")
+        if o.get("material") == "unknown": feel = ["perfectly smooth, it does not warm under your hand, and nothing you do leaves any mark"]
+    if o.get("heat", 0) > 0.5: feel.append("hot")
+    if o.get("wet", 0) > 0.5: feel.append("wet")
+    smell = {"meat": "it smells of blood", "fish": "it smells strongly", "berry": "it smells sweet", "dark_berry": "it smells faintly bitter",
+             "fruit": "it smells sweet and ripe", "pale_mushroom": "it smells earthy and sharp", "mushroom": "it smells earthy"}.get(o.get("material"))
+    if smell: feel.append(smell)
+    if o.get("rot", 0) > 0.5: feel.append("it is starting to rot")
+    if o.get("marks"): feel.append("scratched signs on it: " + "; ".join(f'"{m}"' for m in o["marks"][-3:]))
+    if o.get("plant") and o.get("stock"): feel.append(f"there is something to pick from it ({o['stock']})")
+    if o["kind"] == "structure": feel.append(f"made of {len(o.get('parts', []))} things; it feels {'solid' if o.get('stability', 0) > 0.6 else 'shaky'}")
+    if o.get("mass"): feel.append(f"you could {'easily' if o['mass'] < 5 else 'barely' if o['mass'] < 30 else 'not'} lift it")
+    return _r(True, 3, f"{world.describe(o).capitalize()}: " + ", ".join(feel) + ".", examined=o["id"])
+
+
+def act_take(world, being, a):
+    o = resolve(world, being, a.get("target"))
+    if not o:
+        return _r(False, 1, "You cannot reach that.")
+    if o["held_by"] == being.id:
+        return _r(False, 1, "You already hold it.")
+    if o.get("plant"):
+        if o.get("stock", 0) > 0:
+            o["stock"] -= 1
+            kind = {"tree": "fruit", "berry_bush": "berry", "dark_bush": "dark_berry", "reeds": "fiber", "root_plant": "root"}[o["kind"]]
+            if kind == "root":
+                if skill(being, "digging") < 0.1 and being.rng.random() < 0.5:
+                    practice(being, "digging", 0.05)
+                    return _r(False, 15, "You tug at the plant; the stem snaps and the root stays in the ground.")
+            n = world.add(kind, being.x, being.y)
+            n["held_by"] = being.id; being.held.append(n["id"])
+            practice(being, "gathering", 0.02)
+            return _r(True, 3, f"You pull off {world.describe(n)}.", gained=n["id"])
+        if o["kind"] == "tree":
+            return _r(False, 2, "You pull at the tree; it is rooted far too firmly.")
+        return _r(False, 2, "Nothing comes away in your hands.")
+    if o.get("animal") and not o.get("dead"):
+        if o["kind"] == "fish":
+            if being.rng.random() < 0.05 + 0.3 * skill(being, "fishing"):
+                o["dead"] = True; o["animal"] = False; o["kind"] = "fish"; o["material"] = "fish"; o["mass"] = 1
+                o["held_by"] = being.id; being.held.append(o["id"]); practice(being, "fishing", 0.05)
+                return _r(True, 20, "Your hands close around a slippery fish and you pull it out, still twitching.", gained=o["id"])
+            practice(being, "fishing", 0.03)
+            return _r(False, 20, "The silver shapes slip away from your grasping hands.")
+        o["x"] = min(world.w - 1, max(0, o["x"] + being.rng.choice((-2, 2))))
+        return _r(False, 3, "The animal bolts away from your hands.")
+    if o["kind"] in ("structure", "monolith") or (o.get("mass", 0) > 60):
+        return _r(False, 2, "It is far too heavy to lift.")
+    if carried_mass(world, being) + o.get("mass", 0.5) > being.body.carry_limit:
+        return _r(False, 2, "Your arms are too full to carry that as well.")
+    if o.get("burning") and o["kind"] not in ("branch", "stick"):
+        being.body.hurt(0.25)
+        return _r(False, 1, "Searing heat bites your hand and you snatch it back.", pain=0.25)
+    o["held_by"] = being.id; o["x"], o["y"] = being.x, being.y
+    o.pop("floating", None)
+    being.held.append(o["id"])
+    return _r(True, 1, f"You pick up {world.describe(o)}.")
+
+
+def act_drop(world, being, a):
+    o = resolve(world, being, a.get("item"), held_only=True)
+    if not o:
+        return _r(False, 1, "You are not holding that.")
+    being.held.remove(o["id"]); o["held_by"] = None; o["x"], o["y"] = being.x, being.y
+    if being.worn == o["id"]: being.worn = None
+    if world.tile(being.x, being.y) in WATER:
+        return _r(True, 1, "It " + ("floats on the water." if world.prop(o, "density") < 1 else "sinks out of sight."))
+    return _r(True, 1, "You set it down.")
+
+
+def act_eat(world, being, a):
+    o = resolve(world, being, a.get("item"))
+    if not o:
+        return _r(False, 1, "You cannot reach that.")
+    if o.get("plant") or o.get("animal") and not o.get("dead") or o["kind"] in ("structure",):
+        return _r(False, 2, "You cannot fit that in your mouth.")
+    m = MATERIALS.get(o.get("material") or "", {})
+    hard = m.get("hardness", 5)
+    if hard > 2.5:
+        being.body.hurt(0.1)
+        return _r(False, 1, "You bite down on it; it is hard and hurts your teeth. You cannot eat it.", pain=0.1)
+    nut = m.get("nutrition", 0) * (1.5 if o.get("cooked") else 1)
+    tox = m.get("toxicity", 0) * (0.2 if o.get("cooked") else 1) + (0.4 if o.get("rot", 0) > 0.7 else 0)
+    if o.get("burning"):
+        being.body.hurt(0.3); return _r(False, 1, "It burns your mouth.", pain=0.3)
+    taste = {"berry": "sweet and juicy", "dark_berry": "bitter", "fruit": "sweet, soft and filling", "root": "starchy and earthy",
+             "mushroom": "earthy", "pale_mushroom": "sharp and strange", "meat": "tough, bloody" if not o.get("cooked") else "rich and warm",
+             "fish": "slimy" if not o.get("cooked") else "flaky and rich", "leaf": "bitter and stringy", "seed": "hard and dry",
+             "dry_grass": "dry and scratchy", "fiber": "stringy", "ash": "chalky", "clay": "gritty", "sand": "gritty"}.get(o.get("material"), "strange")
+    world.remove(o["id"])
+    if o["id"] in being.held: being.held.remove(o["id"])
+    being.body.satiety = min(1.0, being.body.satiety + nut)
+    being.body.hydration = min(1.0, being.body.hydration + (0.03 if o.get("material") in ("berry", "fruit", "dark_berry") else 0))
+    being.pending_sickness.append({"at": world.minute + being.rng.randint(60, 240), "amount": tox, "what": world.describe(o)}) if tox > 0.05 else None
+    return _r(True, 5, f"You eat it. It tastes {taste}." + (" The emptiness in your belly eases." if nut > 0.05 else ""), ate=o.get("material"), nutrition=nut)
+
+
+def act_drink(world, being, a):
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            t = world.tile(being.x + dx, being.y + dy)
+            if t in (RIVER, LAKE):
+                being.body.hydration = 1.0
+                return _r(True, 5, "You drink the cool water until your thirst is gone.", drank=True)
+            if t == OCEAN and world.inside(being.x + dx, being.y + dy):
+                being.body.hydration = max(0.0, being.body.hydration - 0.1); being.body.sickness = min(1.0, being.body.sickness + 0.1)
+                return _r(True, 3, "You gulp the water: it is bitter and salty, and leaves you thirstier and queasy.", drank=False)
+    for o in world.near(being.x, being.y, 1):
+        if o.get("holds_water"):
+            o["holds_water"] = False
+            being.body.hydration = min(1.0, being.body.hydration + 0.5)
+            return _r(True, 3, "You drink the water held in the vessel.", drank=True)
+    return _r(False, 1, "There is no water within reach.")
+
+
+# ------------------------------------------------------------------ physics of making
+def _tool(world, being, ref):
+    if ref in (None, "", "hand", "hands", "fist"):
+        return None
+    return resolve(world, being, ref, held_only=True)
+
+
+def act_strike(world, being, a):
+    tool = _tool(world, being, a.get("tool"))
+    if a.get("tool") not in (None, "", "hand", "hands", "fist") and not tool:
+        return _r(False, 1, "You are not holding that.")
+    tref = a.get("target")
+    target = None if tref == "ground" else resolve(world, being, tref)
+    if tref != "ground" and not target:
+        return _r(False, 1, "You cannot reach that.")
+    th = world.prop(tool, "hardness") if tool else 2.0
+    tm = (tool or {}).get("mass", 1.0) if tool else 1.5
+    force = tm ** 0.5 * (0.6 + 0.6 * skill(being, "striking"))
+    practice(being, "striking", 0.02)
+    if target is None:
+        if tool and tool.get("material") in ("flint", "pyrite"):
+            return _sparks(world, being, tool, None)
+        return _r(True, 2, "You strike the ground. Dust jumps." if tool else "You punch the ground and hurt your knuckles.", pain=0 if tool else 0.05)
+    if target.get("animal") and not target.get("dead"):
+        spec_danger = {"boar": 0.5, "deer": 0.1}.get(target["kind"], 0)
+        hit = being.rng.random() < 0.15 + 0.4 * skill(being, "hunting") + (0.15 if tool and tool.get("sharpness", 0) > 0.5 else 0)
+        practice(being, "hunting", 0.03)
+        out = ""
+        if spec_danger and being.rng.random() < spec_danger:
+            being.body.hurt(spec_danger * 0.6); out = " It turns on you and hurts you before fleeing."
+        if hit:
+            target["hp"] = target.get("hp", 1) - (0.5 + force * 0.3 + (0.6 if tool and tool.get("sharpness", 0) > 0.5 else 0))
+            if target["hp"] <= 0:
+                target["dead"] = True; target["animal"] = False; target["kind_was"] = target["kind"]
+                world.add("meat", target["x"], target["y"], mass=max(1, target["mass"] * 0.3))
+                if target["mass"] > 20: world.add("hide", target["x"], target["y"], mass=4); world.add("bone", target["x"], target["y"])
+                world.remove(target["id"])
+                return _r(True, 10, "Your blow lands and the animal falls still. It is no longer moving." + out, killed=True, pain=spec_danger * 0.6 if out else 0)
+            target["x"] = min(world.w - 1, max(0, target["x"] + being.rng.choice((-3, 3))))
+            return _r(True, 5, "You hit it; it cries out and runs." + out)
+        target["x"] = min(world.w - 1, max(0, target["x"] + being.rng.choice((-3, 3))))
+        return _r(False, 5, "It dodges and runs." + out)
+    tgh = world.prop(target, "hardness")
+    # sparks from striking pyrite or flint against hard stone
+    mats = {(tool or {}).get("material"), target.get("material")}
+    if tool and "pyrite" in mats and ("flint" in mats or "stone" in mats):
+        return _sparks(world, being, tool, target)
+    brittle = world.prop(target, "brittleness")
+    if tool and th >= tgh - 2 and brittle > 0.6 and being.rng.random() < 0.25 + 0.5 * skill(being, "knapping") * force:
+        practice(being, "knapping", 0.05)
+        sh = world.add("shard", being.x, being.y, material=target["material"], mass=0.2, sharpness=round(0.4 + 0.6 * skill(being, "knapping"), 2))
+        target["mass"] = max(0.1, target.get("mass", 1) - 0.2)
+        return _r(True, 3, "A thin piece flakes off with a crack. Its edge is keen enough to cut skin.", made=sh["id"])
+    if tool and tool.get("material") == target.get("material") == "stone" and being.rng.random() < 0.1:
+        return _r(True, 2, "Stone cracks against stone; a chip flies off but it is blunt and crumbly.")
+    if target["kind"] in ("tree",) and tool and tool.get("sharpness", 0) > 0.4:
+        practice(being, "woodwork", 0.03)
+        if being.rng.random() < 0.15 + 0.4 * skill(being, "woodwork"):
+            b = world.add("branch", target["x"], target["y"])
+            return _r(True, 15, "After many blows a branch comes free and falls.", made=b["id"])
+        return _r(True, 15, "Chips of wood fly from the tree but nothing comes free yet.")
+    if target["kind"] == "branch" and tool and th > 3 and being.rng.random() < 0.4:
+        target["kind"] = "stick"; target["mass"] = max(0.5, target.get("mass", 3) / 2)
+        world.add("stick", being.x, being.y, mass=target["mass"])
+        return _r(True, 3, "The branch snaps in two.")
+    if target["kind"] == "structure":
+        target["stability"] = max(0, target.get("stability", 0.5) - 0.1 * force)
+        if target["stability"] < 0.1:
+            world.collapse(target, "The structure gives way under your blows and falls apart.")
+            return _r(True, 5, "The structure gives way under your blows and falls apart.")
+        return _r(True, 3, "The structure shudders.")
+    if target.get("material") == "unknown":
+        return _r(True, 2, "Your blow rings against it without a sound of damage. It is completely unmarked.")
+    if not tool and tgh > 3:
+        being.body.hurt(0.08)
+        return _r(True, 1, "You hit it with your bare hand. It hurts.", pain=0.08)
+    return _r(True, 2, "Thud. Nothing much changes.")
+
+
+def _sparks(world, being, tool, target):
+    practice(being, "firemaking", 0.04)
+    tinder = [o for o in world.at(being.x, being.y) + [world.objects[i] for i in being.held if i in world.objects]
+              if world.prop(o, "flammability") >= 0.8 and o.get("wet", 0) < 0.2 and o is not tool and o is not target]
+    if world.weather["kind"] in ("rain", "storm", "snow") and world.shelter_at(being.x, being.y) < 0.5:
+        return _r(True, 2, "Bright sparks jump from the stone, but they die at once in the wet.")
+    if tinder and being.rng.random() < 0.15 + 0.5 * skill(being, "firemaking"):
+        world.ignite(tinder[0], 0.3)
+        world.events.append({"t": world.minute, "kind": "made_fire", "x": being.x, "y": being.y, "text": "", "loud": False})
+        return _r(True, 3, "Bright sparks jump from the stone and land in the dry stuff beside you. A thread of smoke rises, then a small flame.", fire=True)
+    return _r(True, 2, "Bright sparks jump from the stone and vanish." + (" A spark lands on the dry stuff but does not catch." if tinder else ""))
+
+
+def act_rub(world, being, a):
+    o = resolve(world, being, a.get("item"), held_only=True)
+    b = resolve(world, being, a.get("against"))
+    if not o or not b:
+        return _r(False, 1, "You need to hold one thing and reach another to rub them together.")
+    practice(being, "firemaking", 0.02)
+    dry = min(1 - o.get("wet", 0), 1 - b.get("wet", 0))
+    wood = o.get("material") == "wood" and b.get("material") == "wood"
+    heat = 0.25 * dry * (1 + 2 * skill(being, "firemaking")) * (1.5 if wood else 0.4)
+    b["heat"] = min(1.0, b.get("heat", 0) + heat)
+    being.body.energy = max(0.0, being.body.energy - 0.03)
+    if b["heat"] >= 0.9 and world.prop(b, "flammability") > 0.4 and dry > 0.6:
+        tinder = [t for t in world.at(being.x, being.y) + [world.objects[i] for i in being.held if i in world.objects]
+                  if world.prop(t, "flammability") >= 0.8 and t.get("wet", 0) < 0.2]
+        target = tinder[0] if tinder else b
+        if world.ignite(target, 0.3):
+            world.events.append({"t": world.minute, "kind": "made_fire", "x": being.x, "y": being.y, "text": "", "loud": False})
+            return _r(True, 20, "The wood grows hot, then smokes. A glowing ember appears and catches: there is flame.", fire=True)
+    if b["heat"] > 0.5:
+        return _r(True, 20, "After long rubbing the surfaces grow very hot and smell of burning.")
+    if b["heat"] > 0.2:
+        return _r(True, 20, "The surfaces grow warm under your hands. Your arms ache.")
+    return _r(True, 20, "You rub and rub. Your arms tire; nothing seems to change.")
+
+
+def act_cut(world, being, a):
+    tool = resolve(world, being, a.get("tool"), held_only=True)
+    target = resolve(world, being, a.get("target"))
+    if not tool or not target:
+        return _r(False, 1, "You need a held tool and something within reach.")
+    sharp = tool.get("sharpness", 0)
+    practice(being, "cutting", 0.03)
+    if sharp < 0.3:
+        return _r(True, 3, "You drag it across, but it has no edge; nothing is cut.")
+    if target.get("plant") and target["kind"] in ("reeds",):
+        f = world.add("fiber", being.x, being.y)
+        return _r(True, 8, "The edge slices through the stems. You have long tough fibers.", made=f["id"])
+    if target.get("material") == "hide" or target["kind"] in ("dry_grass", "leaves"):
+        f = world.add("fiber", being.x, being.y)
+        return _r(True, 10, "You cut long strips from it.", made=f["id"])
+    if target["kind"] == "branch":
+        target["kind"] = "stick"; target["mass"] = 1
+        return _r(True, 10, "You trim the branch into a straight, clean stick.")
+    if target["kind"] == "stick" and sharp > 0.3:
+        target["sharpness"] = max(target.get("sharpness", 0), 0.4)
+        return _r(True, 10, "You whittle the end of the stick to a point.")
+    if target.get("material") in ("meat", "fish"):
+        return _r(True, 5, "The edge cuts the flesh into smaller pieces.")
+    if world.prop(target, "hardness") > world.prop(tool, "hardness"):
+        tool["sharpness"] = max(0, sharp - 0.2)
+        return _r(True, 3, "The edge skids off and goes a little dull.")
+    return _r(True, 5, "You cut into it.")
+
+
+def act_bind(world, being, a):
+    refs = a.get("items") or []
+    if len(refs) != 2:
+        return _r(False, 1, "You need two things to tie together.")
+    x1, x2 = resolve(world, being, refs[0]), resolve(world, being, refs[1])
+    binder = resolve(world, being, a.get("binder"))
+    if not x1 or not x2 or not binder or len({x1["id"], x2["id"], binder["id"]}) < 3:
+        return _r(False, 1, "You need two separate things and a third to tie them with, all within reach.")
+    if world.prop(binder, "flexibility") < 0.6:
+        return _r(False, 5, "What you are trying to tie with is too stiff to wrap around anything.")
+    practice(being, "binding", 0.04)
+    if being.rng.random() > 0.35 + 0.6 * skill(being, "binding"):
+        return _r(False, 15, "You wrap and knot, but the binding slips loose.")
+    parts = [x1, x2]
+    comp = world.add("composite", being.x, being.y, material=max(parts, key=lambda p: world.prop(p, "strength"))["material"],
+                     mass=x1.get("mass", 1) + x2.get("mass", 1) + 0.2,
+                     sharpness=max(x1.get("sharpness", 0), x2.get("sharpness", 0)),
+                     reach=sum(1 for p in parts if p["kind"] in ("stick", "branch")),
+                     part_desc=[world.describe(x1), world.describe(x2)], parts=[dict(x1), dict(x2), dict(binder)])
+    for p in (x1, x2, binder):
+        if p["id"] in being.held: being.held.remove(p["id"])
+        world.remove(p["id"])
+    comp["held_by"] = being.id; being.held.append(comp["id"])
+    return _r(True, 20, f"You tie them firmly together. You hold {world.describe(comp)}.", made=comp["id"])
+
+
+def act_carve(world, being, a):
+    tool = resolve(world, being, a.get("tool"), held_only=True)
+    target = resolve(world, being, a.get("target"))
+    shape = str(a.get("shape") or "").strip()[:80]
+    if not tool or not target or not shape:
+        return _r(False, 1, "You need a held tool, something within reach, and an idea of the shape.")
+    if tool.get("sharpness", 0) < 0.3 and world.prop(tool, "hardness") <= world.prop(target, "hardness"):
+        return _r(False, 10, "Your tool will not bite into it.")
+    if target.get("material") == "unknown":
+        return _r(False, 10, "Not even a scratch appears on it.")
+    practice(being, "carving", 0.04)
+    quality = round(min(1.0, 0.2 + skill(being, "carving") * 0.8 + being.rng.random() * 0.2), 2)
+    target["kind"] = "carving"; target["shape"] = shape; target["quality"] = quality; target["mass"] = max(0.2, target.get("mass", 1) * 0.7)
+    word = "rough" if quality < 0.4 else "recognisable" if quality < 0.7 else "fine"
+    return _r(True, 60, f"After long work you have shaped it into a {word} {shape}.", made=target["id"], art=shape)
+
+
+def act_shape(world, being, a):
+    target = resolve(world, being, a.get("target"))
+    shape = str(a.get("shape") or "").strip()[:80]
+    if not target or not shape:
+        return _r(False, 1, "You need something soft within reach and a shape in mind.")
+    if world.prop(target, "flexibility") < 0.5 or world.prop(target, "hardness") > 1.5:
+        return _r(False, 5, "It is too hard to mould with your hands.")
+    practice(being, "pottery", 0.04)
+    target["shape"] = shape
+    if target.get("material") == "clay" and any(w in shape.lower() for w in ("bowl", "pot", "cup", "vessel", "jar", "container")):
+        target["vessel"] = True
+    return _r(True, 30, f"You press and smooth it into a {shape}.", made=target["id"], art=shape)
+
+
+def act_dig(world, being, a):
+    t = world.tile(being.x, being.y)
+    tool = next((world.objects[i] for i in being.held if world.objects.get(i, {}).get("sharpness", 0) > 0.3 or world.objects.get(i, {}).get("kind") in ("stick", "composite")), None)
+    practice(being, "digging", 0.03)
+    if t in WATER:
+        return _r(False, 2, "Your hands sink into mud and water.")
+    if t in ("k", "M"):
+        if being.rng.random() < 0.2 + (0.3 if tool else 0):
+            kind = being.rng.choice(["stone", "stone", "flint", "copper_ore", "pyrite"])
+            o = world.add(kind, being.x, being.y)
+            return _r(True, 40, f"You scrape at the rock and pry loose {world.describe(o)}.", made=o["id"])
+        return _r(True, 30, "The rock is too hard; your fingers are raw.", pain=0.05)
+    mins = 30 if tool else 60
+    if t in (GRASS, FOREST, BEACH):
+        world.terrain[being.y][being.x] = SOIL if t != BEACH else BEACH
+        found = being.rng.random()
+        if t == BEACH:
+            o = world.add("sand", being.x, being.y); return _r(True, mins, "You scoop out a hollow in the sand.", made=o["id"])
+        if found < 0.25:
+            o = world.add("root", being.x, being.y); return _r(True, mins, "You turn the earth and find a thick pale root.", made=o["id"])
+        if found < 0.4:
+            o = world.add("stone", being.x, being.y); return _r(True, mins, "You turn the earth and find a stone.", made=o["id"])
+        return _r(True, mins, "You turn over dark soft earth. Small things wriggle away.")
+    if t == SOIL:
+        if any(world.tile(being.x + dx, being.y + dy) == RIVER for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+            o = world.add("clay", being.x, being.y); return _r(True, mins, "Near the water the earth turns into sticky clay.", made=o["id"])
+        return _r(True, mins, "You dig deeper into soft earth.")
+    return _r(True, mins, "You dig.")
+
+
+def act_plant(world, being, a):
+    o = resolve(world, being, a.get("item"), held_only=True)
+    if not o:
+        return _r(False, 1, "You are not holding that.")
+    t = world.tile(being.x, being.y)
+    if t not in (GRASS, FOREST, SOIL):
+        return _r(False, 2, "The ground here will not take it.")
+    being.held.remove(o["id"]); world.remove(o["id"])
+    grows = {"berry": "berry_bush", "dark_berry": "dark_bush", "fruit": "tree", "seed": "berry_bush", "root": "root_plant"}.get(o.get("material"))
+    if grows and being.rng.random() < (0.5 if t == SOIL else 0.25):
+        world.add("sprout", being.x, being.y, plant=True, grows_into=grows, size=0.05, stock=0, planted_by=being.id, planted_at=world.minute)
+    practice(being, "farming", 0.03)
+    return _r(True, 5, "You push it into the earth and cover it.", planted=o.get("material"))
+
+
+STRUCT_BASE = {"stability": 0.5, "shelter": 0.0}
+
+
+def _recompute_structure(world, s):
+    parts = s.get("parts", [])
+    long_ = sum(1 for p in parts if p.get("kind") in ("branch", "stick", "log", "composite"))
+    cover = sum(1 for p in parts if p.get("kind") in ("leaves", "hide", "dry_grass") or p.get("material") in ("leaf", "hide", "dry_grass"))
+    heavy = sum(1 for p in parts if p.get("material") in ("stone", "clay", "fired_clay"))
+    binds = sum(1 for p in parts if p.get("material") == "fiber")
+    mass = sum(p.get("mass", 1) for p in parts)
+    s["height"] = round(min(8.0, 0.3 * heavy + 0.25 * long_ + 0.05 * cover), 2)
+    support = 0.3 * long_ + 0.5 * heavy + 0.6 * binds + s.get("skill", 0) * 2
+    load = 0.02 * mass * s["height"] + 0.15 * cover
+    s["stability"] = round(max(0.0, min(1.0, 0.3 + (support - load) / 6)), 2)
+    s["shelter"] = round(min(1.0, (min(long_, 6) / 6) * 0.5 + min(cover, 6) / 6 * 0.5) if long_ >= 3 else 0.0, 2)
+    s["durability"] = 120 + 40 * heavy + 30 * binds + 60 * s.get("skill", 0)
+    s["mass"] = mass
+
+
+def act_build(world, being, a):
+    item = resolve(world, being, a.get("item"), held_only=True)
+    if not item:
+        return _r(False, 1, "You are not holding that.")
+    onto = a.get("onto")
+    s = resolve(world, being, onto, reach=0) if onto and onto != "new" else None
+    if s is not None and s["kind"] != "structure":
+        s = None
+    if s is None:
+        s = next((o for o in world.at(being.x, being.y) if o["kind"] == "structure"), None) if onto != "new" else None
+    if s is None:
+        s = world.add("structure", being.x, being.y, material="wood", parts=[], builder=being.id, started=world.minute, **STRUCT_BASE)
+    being.held.remove(item["id"]); world.remove(item["id"])
+    part = dict(item); part["held_by"] = None
+    s["parts"].append(part)
+    s["skill"] = round(skill(being, "building"), 2)
+    practice(being, "building", 0.03)
+    old_shelter = s.get("shelter", 0)
+    _recompute_structure(world, s)
+    txt = f"You set it into the structure ({len(s['parts'])} pieces now)."
+    if s["stability"] < 0.25 and being.rng.random() < 0.5:
+        world.collapse(s, "The structure wobbles and collapses in a heap.")
+        return _r(True, 10, txt + " It wobbles, then everything collapses in a heap.", collapsed=True)
+    if s["shelter"] >= 0.5 > old_shelter:
+        txt += " Now there is a covered space underneath, out of the wind."
+    elif s["stability"] < 0.4:
+        txt += " It feels shaky."
+    if s["height"] >= 3:
+        txt += f" It stands about {s['height']:.0f} times your height."
+    return _r(True, 10, txt, structure=s["id"])
+
+
+def act_dismantle(world, being, a):
+    s = resolve(world, being, a.get("target"))
+    if not s or s["kind"] != "structure":
+        return _r(False, 1, "There is no structure within reach.")
+    for p in s.get("parts", []):
+        p = dict(p); p["id"] = world.next_id; world.next_id += 1; p["x"], p["y"] = being.x, being.y; p["held_by"] = None
+        world.objects[p["id"]] = p
+    world.remove(s["id"])
+    return _r(True, 20, "You pull it apart into its pieces.")
+
+
+def act_wear(world, being, a):
+    o = resolve(world, being, a.get("item"), held_only=True)
+    if not o:
+        return _r(False, 1, "You are not holding that.")
+    if world.prop(o, "flexibility") < 0.6 or o.get("mass", 1) > 8:
+        return _r(False, 2, "It will not wrap around your body.")
+    being.worn = o["id"]
+    warm = {"hide": 0.8, "leaf": 0.2, "dry_grass": 0.3, "fiber": 0.3}.get(o.get("material"), 0.1)
+    return _r(True, 5, "You wrap it around yourself." + (" It holds in your body's warmth." if warm > 0.5 else ""))
+
+
+def act_put(world, being, a):
+    o = resolve(world, being, a.get("item"), held_only=True)
+    if not o:
+        return _r(False, 1, "You are not holding that.")
+    into = str(a.get("into") or "")
+    if into == "fire":
+        f = next((world.objects[i] for i, f in world.fires.items() if max(abs(f["x"] - being.x), abs(f["y"] - being.y)) <= 1 and world.objects.get(i, {}).get("held_by") is None), None)
+        if not f:
+            return _r(False, 1, "There is no fire within reach.")
+        being.held.remove(o["id"]); o["held_by"] = None; o["x"], o["y"] = f["x"], f["y"]
+        if world.prop(o, "flammability") > 0.3:
+            world.ignite(o, 0.5)
+            return _r(True, 2, "It catches and the flames grow bigger.")
+        return _r(True, 2, "You set it in the fire. It begins to heat.")
+    if into == "water":
+        t = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if world.tile(being.x + dx, being.y + dy) in WATER]
+        if not t:
+            return _r(False, 1, "There is no water within reach.")
+        dx, dy = t[0]
+        if o.get("vessel") and o.get("material") == "fired_clay":
+            o["holds_water"] = True
+            return _r(True, 2, "You dip it; it comes up holding water.")
+        if o.get("burning"):
+            o["fuel"] = 0; world.fires.pop(o["id"], None); o["burning"] = False
+        being.held.remove(o["id"]); o["held_by"] = None; o["x"], o["y"] = being.x + dx, being.y + dy; o["wet"] = 1.0
+        if o.get("material") == "clay" and not o.get("vessel"):
+            world.remove(o["id"]); return _r(True, 2, "It softens and washes away into the water.")
+        return _r(True, 2, "It " + ("floats." if world.prop(o, "density") < 1 else "sinks to the bottom."))
+    tgt = resolve(world, being, into)
+    if not tgt:
+        return _r(False, 1, "You cannot reach where you want to put it.")
+    being.held.remove(o["id"]); o["held_by"] = None; o["x"], o["y"] = tgt["x"], tgt["y"]
+    return _r(True, 2, f"You put it on {world.describe(tgt)}.")
+
+
+def act_throw(world, being, a):
+    o = resolve(world, being, a.get("item"), held_only=True)
+    d = DIR_VEC.get(str(a.get("direction", "")).lower())
+    if not o or not d:
+        return _r(False, 1, "You need a held thing and a direction.")
+    dist = max(1, int(6 - o.get("mass", 1) / 2))
+    g = world.sky.get("gravity", 1.0)
+    if g < 0.2: dist *= 6
+    nx, ny = max(0, min(world.w - 1, being.x + d[0] * dist)), max(0, min(world.h - 1, being.y + d[1] * dist))
+    being.held.remove(o["id"]); o["held_by"] = None; o["x"], o["y"] = nx, ny
+    txt = f"It flies {dist} steps and lands."
+    if g < 0.2: txt = f"It sails away and keeps rising slowly instead of falling."
+    if world.tile(nx, ny) in WATER: txt += " Splash."
+    return _r(True, 1, txt)
+
+
+def act_mark(world, being, a):
+    o = resolve(world, being, a.get("target"))
+    text = str(a.get("text") or "").strip()[:200]
+    if not o or not text:
+        return _r(False, 1, "You need a surface within reach and something to record.")
+    tool = next((world.objects[i] for i in being.held if world.prop(world.objects.get(i, {}), "hardness") >= world.prop(o, "hardness") or world.objects.get(i, {}).get("sharpness", 0) > 0.3), None)
+    if not tool and world.prop(o, "hardness") > 1.5:
+        return _r(False, 5, "Your fingernails leave no mark. You need something harder to scratch with.")
+    if o.get("material") == "unknown":
+        return _r(False, 5, "Nothing leaves a mark on it.")
+    o.setdefault("marks", []).append(text)
+    practice(being, "writing", 0.05)
+    return _r(True, 15, "You scratch signs into it to stand for what you mean.", marked=o["id"], record=text)
+
+
+def act_speak(world, being, a):
+    text = str(a.get("text") or "").strip()[:400]
+    if not text:
+        return _r(False, 1, "You open your mouth but make no sound.")
+    world.events.append({"t": world.minute, "kind": "speech", "x": being.x, "y": being.y, "text": f'A voice says: "{text}"', "loud": False, "speaker": being.id})
+    return _r(True, 1, "Your voice sounds in the air around you." + (" Nothing answers." if being.rng.random() < 0.7 else ""), spoke=text)
+
+
+def act_name_place(world, being, a):
+    name = str(a.get("name") or "").strip()[:40]
+    if not name:
+        return _r(False, 1, "You need a name.")
+    being.places[name.lower()] = {"name": name, "x": being.x, "y": being.y, "named_at": world.minute}
+    return _r(True, 1, f"You will remember this place as {name}.")
+
+
+def act_rest(world, being, a):
+    h = max(0.25, min(12.0, float(a.get("hours", 1) or 1)))
+    return _r(True, int(h * 60), "You rest.", resting=True)
+
+
+def act_wait(world, being, a):
+    h = max(0.25, min(24.0, float(a.get("hours", 1) or 1)))
+    return _r(True, int(h * 60), "You stay where you are and watch.", resting=True)
+
+
+def act_sleep(world, being, a):
+    h = max(1.0, min(14.0, float(a.get("hours", 8) or 8)))
+    if being.body.energy > 0.75:
+        return _r(True, 30, "You lie down, but you are not tired; sleep does not come.", resting=True)
+    being.body.asleep = True
+    return _r(True, int(h * 60), "You lie down and sleep.", slept=True)
+
+
+def act_reflect(world, being, a):
+    return _r(True, 20, "You sit still and think.", reflect=True)

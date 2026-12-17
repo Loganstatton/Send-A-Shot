@@ -1,0 +1,387 @@
+"""Automated tests.
+
+The tests use TestDoubleLLM, a deterministic stand-in that exists ONLY in this
+file so the simulation machinery can be tested without a GPU. The program
+itself never uses it: when the real model fails, GENESIS stops thinking and
+reports the error (tested below).
+Real-model tests live in `python -m genesis check`.
+"""
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from genesis import actions as A, creator, store as S  # noqa: E402
+from genesis.llm import LLMError, LLMStats  # noqa: E402
+from genesis.memory import Memory  # noqa: E402
+from genesis.mind import Being  # noqa: E402
+from genesis.sim import Simulation  # noqa: E402
+from genesis.world import MIN_PER_DAY, MIN_PER_YEAR, World  # noqa: E402
+
+
+class TestDoubleLLM:
+    """Deterministic stand-in for tests only."""
+    model = "test-double"
+    embed_ok = False
+
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.calls = []
+        self.stats = LLMStats()
+
+    def embed(self, texts):
+        return None
+
+    def chat_json(self, system, user, schema, purpose="", **kw):
+        self.calls.append(purpose)
+        if self.fail:
+            raise LLMError("test: model unavailable")
+        if purpose == "decide":
+            refs = [l.split("]")[0].split("[")[-1] for l in user.split("Within reach or close: ")[-1].split(";")] if "Within reach" in user else []
+            n = len(self.calls)
+            if refs and n % 3 == 1:
+                act = {"action": "examine", "args": {"target": refs[0]}}
+            elif refs and n % 3 == 2:
+                act = {"action": "take", "args": {"target": refs[0]}}
+            else:
+                act = {"action": "move", "args": {"direction": ["north", "east", "south", "west"][n % 4], "steps": 2}}
+            return {"thought": "I look around.", "action": act, "plan": [{"action": "wait", "args": {"hours": 0.5}}],
+                    "intention": "find out what is here", "goal_changes": [{"op": "add", "goal": "learn what is around me", "why": "test"}],
+                    "appraisal": {"curiosity": 0.05}, "importance": 0.3}
+        if purpose == "voice":
+            return {"interpretation": "words from nowhere", "thought": "What was that?", "response_mode": "reply_inwardly",
+                    "response": "Who are you?", "beliefs": [{"question": "What is the voice?", "hypothesis": "something outside me", "credence": 0.4, "why": "it came from nowhere"}],
+                    "appraisal": {"confusion": 0.1, "suspicion": 0.1}, "importance": 0.9}
+        if purpose == "reflect":
+            return {"reflection": "Things here can be picked up.", "knowledge": [{"statement": "Many things here can be picked up", "confidence": 0.6}],
+                    "beliefs": [{"question": "What is this world?", "hypothesis": "a place with ground and sky", "credence": 0.5, "why": "seen"}],
+                    "self": {"name": "Tester", "abilities": "I can walk and carry things"}, "goal_changes": [], "appraisal": {}}
+        if purpose == "consolidate":
+            return {"summary": "I walked and picked things up.", "importance": 0.3, "knowledge": [{"statement": "Walking takes time", "confidence": 0.7}]}
+        if purpose == "plan_period":
+            return {"thought": "I will keep exploring.", "intention": "explore",
+                    "routine": [{"action": "move", "args": {"direction": "east", "steps": 3}}, {"action": "move", "args": {"direction": "west", "steps": 3}}]}
+        if purpose == "world_command":
+            return {"commands": [{"op": "place_object", "args": {"kind": "gold_cube", "direction": "north", "distance_m": 10}},
+                                 {"op": "set_weather", "args": {"kind": "rain", "hours": 72}}]}
+        raise AssertionError(f"unexpected purpose {purpose}")
+
+
+def tmpdir():
+    d = tempfile.mkdtemp(prefix="genesis_t_")
+    return d
+
+
+class WorldPhysics(unittest.TestCase):
+    def setUp(self):
+        self.w = World(seed=42)
+        self.b = Being(self.w)
+
+    def test_generation_is_deterministic_and_varied(self):
+        w2 = World(seed=42)
+        self.assertEqual(self.w.terrain, w2.terrain)
+        kinds = {t for row in self.w.terrain for t in row}
+        self.assertTrue({"~", "g"} <= kinds and ("f" in kinds or "k" in kinds))
+        self.assertGreater(len(self.w.objects), 200)
+
+    def test_roundtrip(self):
+        self.w.step(300)
+        w2 = World.from_dict(json.loads(json.dumps(self.w.to_dict())))
+        self.assertEqual(w2.minute, self.w.minute); self.assertEqual(len(w2.objects), len(self.w.objects))
+        self.assertEqual(w2.rng.random(), self.w.rng.random())
+
+    def _hold(self, kind, **kw):
+        o = self.w.add(kind, self.b.x, self.b.y, **kw); o["held_by"] = self.b.id; self.b.held.append(o["id"]); return o
+
+    def test_rubbing_dry_wood_makes_fire_eventually(self):
+        self.w.weather.update(kind="clear", forced_until=10**9)
+        stick = self._hold("stick")
+        log = self.w.add("log", self.b.x, self.b.y)
+        self.w.add("dry_grass", self.b.x, self.b.y)
+        fire = False
+        for _ in range(40):
+            r = A.execute(self.w, self.b, {"action": "rub", "args": {"item": f"o{stick['id']}", "against": f"o{log['id']}"}})
+            if r.get("fire"):
+                fire = True; break
+        self.assertTrue(fire, "dry wood rubbed with tinder present should ignite")
+        self.assertTrue(self.w.fires)
+
+    def test_wet_wood_does_not_ignite(self):
+        stick = self._hold("stick", wet=1.0)
+        log = self.w.add("log", self.b.x, self.b.y, wet=1.0)
+        for _ in range(30):
+            r = A.execute(self.w, self.b, {"action": "rub", "args": {"item": f"o{stick['id']}", "against": f"o{log['id']}"}})
+            self.assertFalse(r.get("fire"))
+
+    def test_knapping_flint_gives_sharp_shard(self):
+        stone = self._hold("stone")
+        flint = self.w.add("flint", self.b.x, self.b.y)
+        shard = None
+        for _ in range(60):
+            r = A.execute(self.w, self.b, {"action": "strike", "args": {"tool": f"o{stone['id']}", "target": f"o{flint['id']}"}})
+            if r.get("made"):
+                shard = self.w.objects[r["made"]]; break
+        self.assertIsNotNone(shard)
+        self.assertGreater(shard["sharpness"], 0.3)
+
+    def test_soft_stone_does_not_cut(self):
+        stick = self._hold("stick")
+        reeds = self.w.add("reeds", self.b.x, self.b.y, plant=True, stock=0)
+        r = A.execute(self.w, self.b, {"action": "cut", "args": {"tool": f"o{stick['id']}", "target": f"o{reeds['id']}"}})
+        self.assertIn("no edge", r["text"])
+
+    def test_building_gives_shelter(self):
+        for _ in range(4):
+            o = self._hold("branch")
+            A.execute(self.w, self.b, {"action": "build", "args": {"item": f"o{o['id']}"}})
+        for _ in range(4):
+            o = self._hold("leaves", material="leaf")
+            A.execute(self.w, self.b, {"action": "build", "args": {"item": f"o{o['id']}"}})
+        s = [o for o in self.w.at(self.b.x, self.b.y) if o["kind"] == "structure"]
+        if s:  # it may have collapsed if unstable; a stable one shelters
+            self.assertGreaterEqual(s[0]["shelter"], 0.5)
+            self.assertGreaterEqual(self.w.shelter_at(self.b.x, self.b.y), 0.5)
+
+    def test_toxic_food_makes_sick_later_not_at_once(self):
+        o = self._hold("pale_mushroom")
+        self.b.pending_sickness = []
+        r = A.execute(self.w, self.b, {"action": "eat", "args": {"item": f"o{o['id']}"}})
+        self.assertTrue(r["ok"]); self.assertEqual(self.b.body.sickness, 0)
+        self.assertEqual(len(self.b.pending_sickness), 1)
+
+    def test_cannot_eat_stone(self):
+        o = self._hold("stone")
+        r = A.execute(self.w, self.b, {"action": "eat", "args": {"item": f"o{o['id']}"}})
+        self.assertFalse(r["ok"]); self.assertIn(o["id"], self.w.objects)
+
+    def test_unreachable_things_cannot_be_used(self):
+        far = self.w.add("stone", (self.b.x + 10) % self.w.w, self.b.y)
+        r = A.execute(self.w, self.b, {"action": "take", "args": {"target": f"o{far['id']}"}})
+        self.assertFalse(r["ok"])
+
+    def test_unknown_action_is_rejected(self):
+        r = A.execute(self.w, self.b, {"action": "teleport", "args": {}})
+        self.assertFalse(r["ok"])
+
+    def test_world_evolves_by_itself(self):
+        n0 = sum(1 for o in self.w.objects.values() if o["kind"] == "sprout")
+        self.w.step(60 * MIN_PER_DAY)
+        kinds = {o["kind"] for o in self.w.objects.values()}
+        self.assertTrue(any(ev for ev in self.w.history_events) or n0 != sum(1 for o in self.w.objects.values() if o["kind"] == "sprout") or "sprout" in kinds)
+
+
+class BodyImmortality(unittest.TestCase):
+    def test_body_collapses_and_recovers_but_never_dies(self):
+        w = World(seed=5); b = Being(w)
+        b.body.satiety = 0; b.body.hydration = 0
+        collapsed = False
+        for _ in range(400):
+            w.minute += 30
+            b.body.tick(30, w, b.x, b.y)
+            if b.body.check_collapse(w.minute):
+                collapsed = True; break
+        self.assertTrue(collapsed)
+        b.body.wake_from_collapse()
+        self.assertGreater(b.body.integrity, 0.2)
+        self.assertFalse(hasattr(b.body, "alive"))
+
+
+class MemoryTests(unittest.TestCase):
+    def setUp(self):
+        self.m = Memory(sqlite3.connect(":memory:"))
+
+    def test_recall_relevance_and_strengthening(self):
+        self.m.add_episode(10, 0, 0, "action", "I ate the purple berries", outcome="I was sick later", importance=0.8)
+        self.m.add_episode(20, 0, 0, "action", "I walked to the river", importance=0.2)
+        r = self.m.recall("berries purple", 100, k=1)
+        self.assertIn("purple", r[0]["what"])
+        s = self.m.db.execute("SELECT recalls FROM episodes WHERE id=?", (r[0]["id"],)).fetchone()[0]
+        self.assertEqual(s, 1)
+
+    def test_forgetting_keeps_important(self):
+        a = self.m.add_episode(10, 0, 0, "action", "trivial step", importance=0.1)
+        b = self.m.add_episode(10, 0, 0, "voice", "the voice spoke to me", importance=0.95)
+        self.m.mark_consolidated([a, b])
+        for _ in range(100):
+            self.m.fade(1)
+        ids = {r[0] for r in self.m.db.execute("SELECT id FROM episodes")}
+        self.assertNotIn(a, ids); self.assertIn(b, ids)
+
+    def test_beliefs_keep_history_and_compete(self):
+        self.m.set_belief("What is the voice?", "my own mind", 0.6, 1, "no one there")
+        self.m.set_belief("What is the voice?", "another being", 0.3, 1, "it spoke in words")
+        self.m.set_belief("What is the voice?", "my own mind", 0.2, 5, "it knew things I did not")
+        bs = self.m.beliefs()
+        self.assertEqual(len(bs), 2)
+        mine = next(b for b in bs if b["hypothesis"] == "my own mind")
+        self.assertEqual(len(mine["history"]), 2); self.assertAlmostEqual(mine["credence"], 0.2)
+
+    def test_self_model_change_history(self):
+        self.m.set_self("name", "Ash", 1); self.m.set_self("name", "Ember", 2)
+        self.assertEqual(self.m.self_model()["name"], "Ember")
+        self.assertEqual(self.m.self_history()[0]["old"], "Ash")
+        self.m.set_self("not_a_key", "x", 3)
+        self.assertNotIn("not_a_key", self.m.self_model())
+
+
+class SimulationTests(unittest.TestCase):
+    def setUp(self):
+        self.d = tmpdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_autonomous_loop_runs_without_input(self):
+        st = S.Store(self.d, "a"); llm = TestDoubleLLM()
+        sim = Simulation(st, llm, seed=7)
+        sim.advance(6 * 60, "high")
+        acts = [f for f in sim.feed if f["kind"] == "action"]
+        self.assertGreater(len(acts), 3)
+        self.assertIn("decide", llm.calls)
+        self.assertTrue(sim.memory.goals())
+        st.close()
+
+    def test_model_failure_never_substitutes_behaviour(self):
+        st = S.Store(self.d, "b"); llm = TestDoubleLLM(fail=True)
+        sim = Simulation(st, llm, seed=7)
+        n_actions = sim.being.stats["actions"]
+        with self.assertRaises(LLMError):
+            sim.advance(60, "high")
+        self.assertEqual(sim.being.stats["actions"], n_actions)
+        self.assertTrue(sim.error)
+        st.close()
+
+    def test_voice_is_perceived_and_answered_and_remembered(self):
+        st = S.Store(self.d, "c"); llm = TestDoubleLLM()
+        sim = Simulation(st, llm, seed=7)
+        sim.send_message("Hello. I have been watching you.")
+        sim.advance(30, "high")
+        conv = sim.memory.conversation()
+        self.assertEqual(conv[0]["who"], "creator"); self.assertEqual(conv[1]["text"], "Who are you?")
+        self.assertTrue(any(b["question"] == "What is the voice?" for b in sim.memory.beliefs()))
+        self.assertTrue(any("voice" in e["kind"] for e in sim.memory.recent_episodes(20)))
+        st.close()
+
+    def test_world_command_changes_world_and_is_admin_only(self):
+        st = S.Store(self.d, "d"); llm = TestDoubleLLM()
+        sim = Simulation(st, llm, seed=7)
+        cmds = creator.translate(llm, "Place a golden cube near him and make it rain for three days")
+        results, jump = creator.execute(sim, cmds)
+        self.assertTrue(any(o["kind"] == "gold_cube" for o in sim.world.objects.values()))
+        self.assertEqual(sim.world.weather["kind"], "rain")
+        # the being is not told what changed or why
+        self.assertFalse(any("creator" in i or "administrator" in i for i in sim.being.interrupts))
+        sim.advance(10, "high")
+        self.assertNotIn("gold_cube", json.dumps(sim.memory.conversation()))
+
+    def test_far_placement_is_reported_honestly(self):
+        st = S.Store(self.d, "e"); sim = Simulation(st, TestDoubleLLM(), seed=7)
+        results, _ = creator.execute(sim, [{"op": "place_object", "args": {"kind": "monolith", "direction": "north", "distance_m": 8000}}])
+        self.assertIn("placed at its edge", results[0])
+
+    def test_time_jump_accelerated_processes_every_minute(self):
+        st = S.Store(self.d, "f"); llm = TestDoubleLLM()
+        sim = Simulation(st, llm, seed=7)
+        t0 = sim.world.minute
+        sim.jump(3 * MIN_PER_DAY, "accelerated")
+        self.assertGreaterEqual(sim.world.minute, t0 + 3 * MIN_PER_DAY)
+        self.assertGreater(sim.meta["sim_minutes_by_fidelity"]["accelerated"], 0)
+        self.assertGreater(sim.being.stats["actions"], 10)
+        kinds = [t["kind"] for t in st.timeline()]
+        self.assertIn("jump", kinds)
+        st.close()
+
+    def test_time_jump_historical_uses_period_plans(self):
+        st = S.Store(self.d, "g"); llm = TestDoubleLLM()
+        sim = Simulation(st, llm, seed=7)
+        sim.jump(40 * MIN_PER_DAY, "historical")
+        self.assertIn("plan_period", llm.calls)
+        self.assertIn("consolidate", llm.calls)
+        self.assertGreater(sim.being.stats["routine_actions"], 20)
+        self.assertGreater(sim.meta["sim_minutes_by_fidelity"]["historical"], 39 * MIN_PER_DAY)
+        st.close()
+
+    def test_persistence_checkpoint_branch_and_recovery(self):
+        st = S.Store(self.d, "h"); sim = Simulation(st, TestDoubleLLM(), seed=7)
+        sim.send_message("remember me")
+        sim.advance(60, "high")
+        sim.save(backup=True)
+        cp = st.checkpoint("before")
+        minute = sim.world.minute
+        sm = sim.memory.self_model()
+        st.close()
+        # reload: identity and memories persist
+        st2 = S.Store(self.d, "h"); sim2 = Simulation(st2, TestDoubleLLM())
+        self.assertEqual(sim2.world.minute, minute)
+        self.assertEqual(sim2.memory.self_model(), sm)
+        self.assertTrue(any(c["text"] == "remember me" for c in sim2.memory.conversation()))
+        st2.close()
+        new = S.branch(self.d, "h", cp, "h_alt")
+        st3 = S.Store(self.d, new); sim3 = Simulation(st3, TestDoubleLLM())
+        self.assertEqual(sim3.world.minute, minute)
+        st3.close()
+        # corrupt the main save: it is restored from the backup
+        p = os.path.join(self.d, "h", "genesis.db")
+        for ext in ("-wal", "-shm"):
+            if os.path.exists(p + ext): os.remove(p + ext)
+        with open(p, "r+b") as f:
+            f.seek(0); f.write(b"garbage" * 200)
+        st4 = S.Store(self.d, "h")
+        self.assertIsNotNone(st4.recovered_from)
+        sim4 = Simulation(st4, TestDoubleLLM())
+        self.assertGreater(sim4.world.minute, 0)
+        st4.close()
+
+
+class ServerTests(unittest.TestCase):
+    def test_http_api(self):
+        from genesis import server
+        from http.server import ThreadingHTTPServer
+        d = tmpdir()
+        cfg = {"saves_dir": d, "slot": "web", "port": 0, "background_simulation": True, "backup_minutes": 999}
+        app = server.App(cfg, TestDoubleLLM())
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app))
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{port}"
+        def get(p): return json.loads(urllib.request.urlopen(base + p, timeout=10).read())
+        def post(p, b):
+            r = urllib.request.Request(base + p, data=json.dumps(b).encode(), headers={"Content-Type": "application/json"})
+            return json.loads(urllib.request.urlopen(r, timeout=30).read())
+        try:
+            self.assertIn("being", get("/api/state"))
+            self.assertIn("terrain", get("/api/map"))
+            self.assertTrue(urllib.request.urlopen(base + "/", timeout=10).read().startswith(b"<!DOCTYPE html>"))
+            post("/api/message", {"text": "hello"})
+            post("/api/speed", {"speed": 600})
+            time.sleep(2.5)
+            post("/api/speed", {"speed": 0})
+            feed = get("/api/feed?since=0")
+            self.assertTrue(any(f["kind"] == "creator_message" for f in feed))
+            r = post("/api/command", {"text": "put a golden cube north of him"})
+            self.assertTrue(r["results"])
+            self.assertTrue(get("/api/admin")["log"])
+            post("/api/checkpoint", {"name": "cp1"})
+            self.assertTrue(any(c["name"] == "cp1" for c in get("/api/admin")["checkpoints"]))
+            j = post("/api/jump", {"amount": 1, "unit": "days", "fidelity": "accelerated"})
+            for _ in range(200):
+                time.sleep(0.1)
+                if not app.job_thread: break
+            self.assertEqual(get("/api/state")["job"]["status"], "finished")
+            m = get("/api/memory")
+            self.assertIn("episodes", m)
+        finally:
+            app.stop = True; srv.shutdown(); app.sim.store.close()
+            shutil.rmtree(d, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
