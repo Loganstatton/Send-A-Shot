@@ -6,6 +6,7 @@ itself never uses it: when the real model fails, GENESIS stops thinking and
 reports the error (tested below).
 Real-model tests live in `python -m genesis check`.
 """
+import http.cookiejar
 import json
 import os
 import shutil
@@ -374,6 +375,33 @@ class SimulationTests(unittest.TestCase):
 
 
 class ServerTests(unittest.TestCase):
+    def test_phone_mode_requires_key(self):
+        from genesis import server
+        from http.server import ThreadingHTTPServer
+        import urllib.error
+        ip = server.local_ips()[0]
+        if ip.startswith("<"):
+            self.skipTest("no network address to test from")
+        d = tmpdir()
+        cfg = {"saves_dir": d, "slot": "phone", "port": 0, "access_key": "secret-key-123", "backup_minutes": 999}
+        app = server.App(cfg, TestDoubleLLM())
+        srv = ThreadingHTTPServer(("0.0.0.0", 0), server.make_handler(app))
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        jar = http.cookiejar.CookieJar()
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(jar))
+        base = f"http://{ip}:{port}"
+        try:
+            for path in ("/api/state", "/?key=wrong"):
+                with self.assertRaises(urllib.error.HTTPError) as e:
+                    op.open(base + path, timeout=10)
+                self.assertEqual(e.exception.code, 403)
+            page = op.open(base + "/?key=secret-key-123", timeout=10).read()   # sets the cookie, redirects to /
+            self.assertTrue(page.startswith(b"<!DOCTYPE html>"))
+            self.assertIn("being", json.loads(op.open(base + "/api/state", timeout=10).read()))
+        finally:
+            srv.shutdown(); app.stop = True; app.sim.store.close(); shutil.rmtree(d, ignore_errors=True)
+
     def test_http_api(self):
         from genesis import server
         from http.server import ThreadingHTTPServer

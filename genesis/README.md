@@ -41,11 +41,25 @@ Genesis.bat setup                 redo setup (re-detect hardware, re-test the mo
 Genesis.bat setup --model qwen3:8b   use a specific model
 Genesis.bat test                  run the automated tests
 Genesis.bat --slot second_world   open or create another world
+Genesis.bat --phone               also allow your phone (see below)
 ```
 
 On your PC (RTX 5070 Ti 16 GB, 32 GB RAM) setup will choose **qwen3:14b** (about 9.3 GB download, about 11 GB of VRAM with context).
 If it does not fit or fails its tests, setup tells you, and you can pick the next model down: `qwen3:8b`, `qwen3:4b`, `qwen3:1.7b`.
 Memory search uses `nomic-embed-text` (274 MB); if that is unavailable it falls back to word matching and says so in the Performance tab.
+
+## Watching from your phone
+
+The mind runs on your PC, so the PC must be on with GENESIS running. Your phone is a remote screen for it.
+
+1. On the PC, double-click **`Genesis Phone.bat`** (or run `Genesis.bat --phone`).
+2. The window prints a link such as `http://192.168.1.20:8765/?key=...`. If Windows asks whether Python may use the network,
+   allow **Private networks**.
+3. **At home:** with the phone on the same Wi-Fi, open that link. The key is remembered, so next time `http://192.168.1.20:8765/` is enough.
+4. **Away from home:** install the free **Tailscale** app on the PC and on the phone and sign in to the same account on both.
+   The window then also prints a `100.x.x.x` link; open that one from anywhere. Do not open port 8765 on your router instead.
+
+Without the key, other devices get "403". The key is stored in `genesis_config.json`; delete the `access_key` line to make a new one.
 
 ## Using it
 

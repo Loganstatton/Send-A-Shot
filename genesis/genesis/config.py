@@ -44,7 +44,7 @@ def load() -> dict:
 def save(cfg: dict):
     tmp = CONFIG_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=2)
+        json.dump({k: v for k, v in cfg.items() if k != "listen_host"}, f, indent=2)  # phone mode is per launch
     os.replace(tmp, CONFIG_PATH)
 
 

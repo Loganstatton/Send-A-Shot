@@ -5,12 +5,15 @@ it only exists inside the simulation objects.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import mimetypes
 import os
+import socket
 import threading
 import time
 import traceback
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -121,7 +124,30 @@ def make_handler(app: App):
             self.send_header("Cache-Control", "no-store")
             self.end_headers(); self.wfile.write(data)
 
+        def _allowed(self):
+            """The PC itself is always allowed. Other devices (phone mode) need the access key once; it is then kept in a cookie."""
+            if self.client_address[0] in ("127.0.0.1", "::1"):
+                return True
+            key = app.cfg.get("access_key")
+            if not key:
+                return False
+            u = urlparse(self.path); q = parse_qs(u.query)
+            if hmac.compare_digest(q.get("key", [""])[0], key):
+                self.send_response(303)
+                self.send_header("Set-Cookie", f"genesis_key={key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
+                self.send_header("Location", "/"); self.send_header("Content-Length", "0"); self.end_headers()
+                return None  # answered with a redirect
+            c = SimpleCookie(self.headers.get("Cookie", ""))
+            return "genesis_key" in c and hmac.compare_digest(c["genesis_key"].value, key)
+
+        def _gate(self):
+            ok = self._allowed()
+            if ok is False:
+                self._send(403, b"<h3>GENESIS: open the full link (with ?key=...) shown in the window on your PC.</h3>", "text/html")
+            return bool(ok)
+
         def do_GET(self):
+            if not self._gate(): return
             u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
             app.last_client = time.time()
             sim = app.sim
@@ -160,6 +186,7 @@ def make_handler(app: App):
                 return self._send(500, {"error": str(e)})
 
         def do_POST(self):
+            if not self._gate(): return
             u = urlparse(self.path)
             n = int(self.headers.get("Content-Length") or 0)
             try:
@@ -225,11 +252,33 @@ def make_handler(app: App):
     return H
 
 
+def local_ips():
+    """This PC's addresses that other devices can reach: home Wi-Fi/LAN and Tailscale (100.x)."""
+    ips = set()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
+            so.connect(("10.255.255.255", 1)); ips.add(so.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            ips.add(ip)
+    except OSError:
+        pass
+    return sorted(ip for ip in ips if not ip.startswith("127.")) or ["<this PC's IP address>"]
+
+
 def serve(cfg, llm):
     app = App(cfg, llm)
-    srv = ThreadingHTTPServer(("127.0.0.1", int(cfg["port"])), make_handler(app))
+    host = cfg.get("listen_host") or "127.0.0.1"
+    srv = ThreadingHTTPServer((host, int(cfg["port"])), make_handler(app))
     url = f"http://127.0.0.1:{cfg['port']}/"
     print(f"\nGENESIS is running. Open {url} in your browser. Press Ctrl+C here to stop (it saves first).\n", flush=True)
+    if host != "127.0.0.1":
+        print("PHONE MODE: on your phone, open one of these links (keep the key private):")
+        for ip in local_ips():
+            print(f"    http://{ip}:{cfg['port']}/?key={cfg['access_key']}")
+        print("If Windows asks whether Python may use the network, allow it on Private networks.\n", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
