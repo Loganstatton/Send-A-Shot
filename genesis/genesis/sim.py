@@ -185,18 +185,18 @@ class Simulation:
                 b.interrupts.append(txt)
                 mem.add_episode(w.minute, b.x, b.y, "sensation", "I suddenly felt sick: nausea and cramping.", importance=0.55)
                 b.emotions.bump("fear", 0.1, "sickness", w.minute)
-        if b.body.check_collapse(w.minute):
-            b.plan = []; b.busy_until = b.body.unconscious_until
-            mem.add_episode(w.minute, b.x, b.y, "sensation", "Everything went dark; my body gave out.", importance=0.8)
-            b.emotions.appraise_event("collapse", w.minute)
-            self._log("collapse", w.minute, "The inhabitant collapsed and lost consciousness.")
-            return False
         if b.body.unconscious_until and w.minute >= b.body.unconscious_until:
             b.body.wake_from_collapse(); b.body.unconscious_until = 0
             mem.add_episode(w.minute, b.x, b.y, "sensation", f"I woke up. I had lost all awareness; I do not know how long for. It was {_daypart(w)} when I woke.", importance=0.7)
             b.emotions.appraise_event("woke_from_collapse", w.minute)
             b.interrupts.append("You come back to awareness. You had lost consciousness.")
             self._log("collapse", w.minute, "The inhabitant regained consciousness.")
+        if b.body.check_collapse(w.minute):
+            b.plan = []; b.busy_until = b.body.unconscious_until
+            mem.add_episode(w.minute, b.x, b.y, "sensation", "Everything went dark; my body gave out.", importance=0.8)
+            b.emotions.appraise_event("collapse", w.minute)
+            self._log("collapse", w.minute, "The inhabitant collapsed and lost consciousness.")
+            return False
         if b.inbox and not b.body.unconscious(w.minute):
             msg = b.inbox.pop(0)
             if b.body.asleep:

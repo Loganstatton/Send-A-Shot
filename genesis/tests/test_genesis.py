@@ -277,6 +277,17 @@ class SimulationTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.d, ignore_errors=True)
 
+    def test_collapsed_being_wakes_up_in_the_running_simulation(self):
+        st = S.Store(self.d, "starve"); sim = Simulation(st, TestDoubleLLM(), seed=6)
+        b = sim.being
+        b.body.satiety = b.body.hydration = 0.0; b.body.integrity = 0.02
+        sim.advance(60, "accelerated")
+        self.assertTrue(b.body.unconscious(sim.world.minute))
+        sim.advance(9 * 60, "accelerated")                       # longer than one blackout
+        kinds = [f["text"] for f in sim.feed if f["kind"] == "collapse"]
+        self.assertIn("The inhabitant regained consciousness.", kinds)
+        st.close()
+
     def test_views_and_messages_do_not_wait_for_thinking(self):
         import threading, time as _t
         st = S.Store(self.d, "busy"); sim = Simulation(st, TestDoubleLLM(), seed=4)
