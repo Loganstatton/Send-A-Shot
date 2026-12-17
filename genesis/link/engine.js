@@ -642,7 +642,7 @@ class Emotions {
   constructor() {
     this.v = { curiosity: 0.6, fear: 0.1, happiness: 0.3, sadness: 0.1, loneliness: 0.1, anger: 0 };
     this.base = Object.assign({}, this.v);
-    Object.assign(this, { trust_other: 0.5, attachment: 0, trust_voice: 0.3 });
+    Object.assign(this, { trust_other: 0.5, attachment: 0, trust_voice: 0.5 });
   }
   bump(n, a) { this.v[n] = clamp(this.v[n] + a); }
   step(nearOther, otherAlive) {
@@ -762,7 +762,7 @@ class Agent {
       move_cd: 0, stm: [], ingested: [], last_sick: 0, percepts: [], candidates: [],
       voice_log: [], huddle: 0, voc: {}, prime: null, bond: {}, parents: [], children: [], gen: 0, preg: null, last_birth: -1e9,
       sleep_key: 'sleep|near:open', first: [], sleep_start: null, sleep_disc: null, action_label: 'just came into being', born,
-      wander_target: null, salient_flag: false, last_bite_day: -1, last_voc: -1e9, voice_follow: null, died: null,
+      wander_target: null, salient_flag: false, last_bite_day: -1, last_voc: -1e9, voice_follow: null, died: null, goal: null, avoids: [], voice_ingest: [], goalQueue: [],
     });
   }
   disc() { return this.body.discomfort(this.emo.v.loneliness); }
@@ -837,6 +837,11 @@ class Agent {
         const recent = [...new Set(ws.map(([k]) => splitKey(k)[1]))].sort().join(', ');
         this.remember(sim, 'sensation', `A churning sickness rose inside me. Earlier I had put in my mouth: ${recent}.`, -0.6, null, ['sickness'].concat(ws.map(([k]) => splitKey(k)[1])));
       } else this.remember(sim, 'sensation', 'A churning sickness rose inside me for no reason I could tell.', -0.5, null, ['sickness']);
+      this.voice_ingest = (this.voice_ingest || []).filter(t0 => tick - t0 < 700);
+      if (this.voice_ingest.length) {
+        this.emo.trust_voice = clamp(this.emo.trust_voice - 0.1); (this.voice_follow || (this.voice_follow = { helped: 0, misled: 0 })).misled++; this.voice_ingest = [];
+        this.remember(sim, 'voice', 'I put in my mouth what the voice told me to, and now I am sick. I trust it less.', -0.6, 0.7, ['voice', 'sickness']);
+      }
       this.emo.bump('fear', 0.1); this.emo.bump('sadness', 0.05); this.last_sick = s;
     } else if (s < this.last_sick) this.last_sick = s;
   }
@@ -844,6 +849,9 @@ class Agent {
     const world = sim.world, d = this.disc(), urg = urgencyOf(d, this.emo.v.fear), cur = this.emo.v.curiosity, fear = this.emo.v.fear;
     const held = this.held.map(t => world.things.get(t)).filter(Boolean);
     const cands = [], agg = this.learner.aggregates();
+    if (this.goal && world.tick > this.goal.until) sim.voiceOutcome(this, this.goal, null, null);
+    if (this.avoids && this.avoids.length) this.avoids = this.avoids.filter(av => world.tick < av.until);
+    const g = this.goal, avs = this.avoids || [];
     const restless = Math.max(0, Math.max(d.hunger, d.thirst, d.cold, d.sickness, d.loneliness * 0.6) - 0.3);
     const add = (act, key, desc, o = {}) => {
       let [u, n] = this.learner.utility(key, urg, cur, fear, agg, restless);
@@ -853,6 +861,17 @@ class Agent {
         const kt = normRef(keyTarget(splitKey(key)[1]));
         if (kt === pr.ref && !['strike', 'flee'].includes(act) && !pr.threat) u += pr.w;
         if (pr.threat && act === 'flee' && kt === pr.ref) u += pr.w * 1.5;
+      }
+      if (g && g.pats.length && keyMatches(key, g.pats)) {
+        let b = g.w;
+        if (g.site && act === 'set_down') b = cheb(this.x, this.y, g.site[0], g.site[1]) === 0 ? g.w * 1.3 : -0.3;
+        if (g.site && act === 'grab' && (held.length >= 2 || (o.target && o.target.x === g.site[0] && o.target.y === g.site[1]))) b = o.target && o.target.x === g.site[0] && o.target.y === g.site[1] ? -0.6 : 0;
+        if (g.act === 'fire') b += (key.includes('long-brown-piece/dry') ? 0.4 * g.w : key.includes('/damp') ? -0.4 * g.w : 0) + (act === 'rub' && key.endsWith('>long-brown-piece/dry') ? 0.5 * g.w : 0);
+        u += b;
+      }
+      if (avs.length) {
+        const kt = normRef(keyTarget(splitKey(key)[1]));
+        for (const av of avs) if (av.refs.includes(kt)) { if (act === 'flee') u += av.w * 1.5; else if (['mouth', 'grab', 'touch', 'enter', 'approach', 'give', 'return'].includes(act)) u -= av.w; }
       }
       cands.push({ act, key, desc, target: o.target || null, held: o.held || null, held2: o.held2 || null, dist, u, n, repeat: o.repeat || 1 });
     };
@@ -894,7 +913,7 @@ class Agent {
         add('strike', `strike|${sig}`, `${VERB.strike} ${label}`, { target: p, dist, repeat: 3 });
         add('grab', `grab|${sig}`, `${VERB.grab} ${label}`, { target: p, dist });
         const harm = this._harmAssoc(sig);
-        if (harm > 0.02 && dist <= 6) add('flee', `flee|${sig}`, `${VERB.flee} ${label}`, { target: p, dist: 0, extra: harm * (1 + 3 * fear) });
+        if ((harm > 0.02 || avs.some(av => av.refs.includes(normRef(sig)))) && dist <= 6) add('flee', `flee|${sig}`, `${VERB.flee} ${label}`, { target: p, dist: 0, extra: harm * (1 + 3 * fear) });
         for (const h of held) { const [hs, hd] = describeThing(h); add('strike', `strike|${hs}>${sig}`, `strike ${label} with ${this.nameOf(hs, hd)}`, { target: p, held: h.id, dist, repeat: 3 }); }
         continue;
       }
@@ -946,6 +965,14 @@ class Agent {
         cands.push({ act: 'return', key: bk, desc: `go back toward where you once found ${sig.replace(/-/g, ' ')}`, target: { x: loc[0], y: loc[1], sig }, held: null, held2: null, dist, u: bu * 0.9 - dist * 0.005 + pb, n: 0, repeat: 1 });
       }
     }
+    if (g) {
+      let dest = null, why = '';
+      const carrying = held.some(h => g.refs && g.refs.includes(normRef(describeThing(h)[0])));
+      if (g.follow) { const o = sim.agent(g.follow); if (o && o.body.alive && cheb(o.x, o.y, this.x, this.y) > 1) { dest = { target: ['agent', o.aid], x: o.x, y: o.y, sig: 'voice-goal', kind: 'follow' }; why = 'go to ' + o.aid + ', as the voice asked'; } }
+      else if (g.site && carrying && cheb(this.x, this.y, g.site[0], g.site[1]) > 0) { dest = { x: g.site[0], y: g.site[1], sig: 'voice-goal', kind: 'site' }; why = 'carry it to the spot the voice showed'; }
+      else if (g.loc && !(g.refs && this.percepts.some(p => g.refs.includes(normRef(p.sig)) && p.dist <= 4))) { dest = { x: g.loc[0], y: g.loc[1], sig: 'voice-goal', kind: 'loc' }; why = 'go where the voice showed me' + (g.en ? ' (' + g.en + ')' : ''); }
+      if (dest) { const dist = cheb(dest.x, dest.y, this.x, this.y); cands.push({ act: 'return', key: 'voice|goal', desc: why, target: dest, held: null, held2: null, dist, u: g.w + 0.25, n: 0, repeat: 1 }); }
+    }
     return cands;
   }
   _nearSig(world) {
@@ -982,13 +1009,17 @@ class Agent {
     }
     const xy = this._targetXY(sim, c); if (!xy) { this.intent = null; return; }
     const dist = cheb(xy[0], xy[1], this.x, this.y);
-    let reach = (act === 'enter' || act === 'return') ? 0 : 1; if (act === 'approach') reach = 1;
+    let reach = (act === 'enter' || act === 'return') ? 0 : 1; if (act === 'approach' || (c.key === 'voice|goal' && c.target.kind !== 'site')) reach = 1;
     if (dist > reach) { c.moving = true; if (!this._stepToward(sim, xy[0], xy[1])) { c.stuck = (c.stuck || 0) + 1; if (c.stuck > 6) this.intent = null; } return; }
     c.moving = false;
     if (act === 'return') {
       // arrived: if the thing is no longer here, forget this place for it
       const tg = c.target, l = this.places[tg.sig];
       if (l && !this.percepts.some(p => p.sig === tg.sig && cheb(p.x, p.y, tg.x, tg.y) <= 2)) { const i = l.findIndex(e => e[0] === tg.x && e[1] === tg.y); if (i >= 0) l.splice(i, 1); }
+    }
+    if (c.key === 'voice|goal' && this.goal) {
+      const gk = c.target.kind;
+      if (gk === 'loc') { this.goal.loc = null; if (!this.goal.pats.length) sim.voiceOutcome(this, this.goal, {}, { desc: 'go there', arrived: true }); }
     }
     if (act === 'return' || act === 'approach') { this.intent = null; return; }
     this.perform(sim, c); c.done++;
@@ -1047,6 +1078,7 @@ class Agent {
     if (relief > 0.12 || (novel && first)) { if (world.rng.random() < 0.45) sim.vocalize(this, tgt, 'excited'); }
     else if ((eff.pain || 0) > 0.1 || (eff.sickness || 0) > 0.1) sim.vocalize(this, tgt, 'alarm');
     if (this.prime && tgt === this.prime.ref) sim.primeOutcome(this, eff);
+    if (this.goal && keyMatches(key, this.goal.pats) && (first || last)) { if (c.act === 'mouth') this.voice_ingest.push(world.tick); sim.voiceOutcome(this, this.goal, eff, c, res); }
     sim.observeAction(this, c, eff, note, novel);
   }
   _apply(sim, c) {
@@ -1526,6 +1558,163 @@ function readMind(sim, agent) {
   };
 }
 
+/* ------------------------------------------- universal translator: your words to their minds
+ * The translator understands English and knows the world. It turns what you
+ * say into something a being can take in directly: an intention to do
+ * something, a picture of the thing and the direction it lies, or a warning.
+ * The being decides whether to act on it (trust), and whatever then happens
+ * is learned from its own body, exactly like anything else it does.
+ */
+const OBJ = {}; // English word -> appearance refs (things only, no feelings)
+for (const ref in GLOSS) if (!ref.startsWith('feel:')) for (const w of GLOSS[ref].slice(1).concat([GLOSS[ref][0]])) (OBJ[w] || (OBJ[w] = [])).includes(ref) || OBJ[w].push(ref);
+Object.assign(OBJ, {
+  food: ['tangle+red-spheres', 'red-sphere', 'orb', 'column+orbs'], berry: ['tangle+red-spheres', 'red-sphere'], berries: ['tangle+red-spheres', 'red-sphere'], 'red berries': ['tangle+red-spheres', 'red-sphere'], 'red berry': ['tangle+red-spheres', 'red-sphere'],
+  'purple berries': ['tangle+purple-spheres', 'purple-sphere'], 'purple berry': ['tangle+purple-spheres', 'purple-sphere'], fruit: ['orb', 'column+orbs'], apple: ['orb', 'column+orbs'], apples: ['orb', 'column+orbs'],
+  water: ['moving-surface', 'still-surface'], river: ['moving-surface'], stream: ['moving-surface'], lake: ['still-surface', 'dark-surface'], pond: ['still-surface'],
+  stick: ['long-brown-piece'], sticks: ['long-brown-piece'], branch: ['long-brown-piece'], branches: ['long-brown-piece'], wood: ['long-brown-piece'], log: ['long-brown-piece'],
+  rock: ['grey-lump'], rocks: ['grey-lump'], stone: ['grey-lump'], stones: ['grey-lump'], flint: ['glassy-lump'], meat: ['red-mass', 'browned-mass'], fish: ['silver-flicker', 'silver-body'],
+  wolf: ['grey-creature'], wolves: ['grey-creature'], rabbit: ['small-darting-creature'], rabbits: ['small-darting-creature'], deer: ['tall-creature'], mushroom: ['brown-cap', 'pale-cap'], mushrooms: ['brown-cap', 'pale-cap'],
+  fire: ['flicker'], cave: ['hollow'], shelter: ['shelter', 'hollow'], hut: ['shelter'], home: ['shelter'], house: ['shelter'], grass: ['ground-blades', 'blades'], hide: ['furred-sheet'], fur: ['furred-sheet'], bone: ['pale-piece'],
+  tree: ['column+orbs', 'column'], trees: ['column+orbs', 'column'], baby: ['small-being'], child: ['small-being'], children: ['small-being'], friend: ['other-being'], others: ['other-being'], mate: ['other-being'],
+});
+for (const k of ['eat', 'drink', 'hunger', 'thirst', 'danger', 'bad', 'no', 'stop', 'run', 'come', 'here', 'help', 'sleep', 'rest', 'warm', 'warmth', 'heat', 'together', 'other', 'edge', 'deep', 'cooked', 'sharp', 'blade', 'knife', 'body', 'dead']) delete OBJ[k];
+const VERBS = [
+  ['avoid', /^(avoid|don'?t|dont|never|stay away|keep away|beware)$/], ['drink', /^(drink|drinks|drinking|sip)$/], ['eat', /^(eat|eats|eating|taste|bite|chew|consume)$/],
+  ['build', /^(build|built|make a shelter|construct|stack|pile)$/], ['plant', /^(plant|plants|planting|sow|seed|seeds|grow)$/], ['fire', /^(light|ignite|spark|kindle)$/],
+  ['cook', /^(cook|cooks|cooking|roast|burn)$/], ['grab', /^(grab|take|pick|get|collect|gather|carry|hold|bring|fetch)$/], ['hit', /^(hit|strike|kill|hunt|attack|smash|knock)$/],
+  ['rub', /^(rub|scrape|drill|twist)$/], ['put', /^(put|drop|place|set|leave|lay)$/], ['sleep', /^(sleep|rest|nap|lie)$/], ['flee', /^(run|flee|escape|hide)$/],
+  ['give', /^(give|share|feed|offer)$/], ['wear', /^(wear|cover|wrap)$/], ['explore', /^(explore|wander|search|roam)$/], ['follow', /^(follow|join|find|meet|stay)$/], ['go', /^(go|walk|move|head|travel|come|swim|climb)$/],
+];
+const DIRS = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0], northeast: [1, -1], northwest: [-1, -1], southeast: [1, 1], southwest: [-1, 1], up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+const ACT_DESC = { drink: 'drink', eat: 'eat', build: 'build a shelter by leaning sticks together in one spot', plant: 'leave berries or fruit on open ground so they take root', fire: 'make fire by rubbing a dry stick hard against wood', cook: 'put meat into the fire', grab: 'pick up', hit: 'hit', rub: 'rub', put: 'put down', sleep: 'sleep', flee: 'move away from', give: 'give', wear: 'wear', explore: 'explore somewhere new', follow: 'go to', go: 'go', avoid: 'stay away from' };
+function interpretCommand(text, ids = []) {
+  let raw = String(text).slice(0, 500); const out = { cmds: [], questions: [], unknown: [], to: null };
+  const voc = raw.match(/^\s*([A-Z][0-9]?)\s*[,:]\s*/); if (voc && ids.includes(voc[1])) { out.to = voc[1]; raw = raw.slice(voc[0].length); }
+  const sentences = raw.split(/(?<=[.!?;])\s+|\s*\b(?:and then|then|also)\b\s*|\s*,\s*(?=(?:and\s+)?(?:don'?t|do|go|eat|drink|build|make|plant|cook|get|take|pick|run|stay|avoid|never|give|follow|find|sleep|rest)\b)/i).map(s => s && s.trim()).filter(Boolean);
+  for (const sent of sentences) {
+    const isQ = /\?\s*$/.test(sent) || /^(what|how|who|where|why|are|do|does|is|can|did|have|which)\b/i.test(sent);
+    const low = sent.toLowerCase().replace(/[^a-z' ]/g, ' ');
+    const toks = low.split(/\s+/).filter(Boolean);
+    let being = null;
+    for (const mt of sent.matchAll(/\b([A-Z][0-9]?)\b/g)) {
+      const t = mt[1], rest = sent.slice(mt.index + t.length);
+      if (!ids.includes(t) || t === 'I' || (t === 'A' && /^\s+[a-z]/.test(rest))) continue;
+      being = t; break;
+    }
+    let neg = /\b(don'?t|dont|do not|never|avoid|stay away|keep away|beware|not)\b/.test(low) || /\b(danger|dangerous|poison|poisonous|bad|deadly)\b/.test(low);
+    let act = null;
+    if (/\bmake (a )?(fire|flame)|\bstart (a )?fire|\bfire\b.*\b(make|start|light)/.test(low)) act = 'fire';
+    else if (/\b(make|build) (a |an )?(shelter|hut|home|house|camp)/.test(low)) act = 'build';
+    else { const v = VERBS.find(([n, re]) => n !== 'avoid' && toks.some(t => re.test(t))); if (v) act = v[0]; }
+    const refs = []; let dir = null;
+    for (let i = 0; i < toks.length; i++) {
+      const two = toks[i] + ' ' + (toks[i + 1] || '');
+      if (OBJ[two]) { refs.push({ en: two, refs: OBJ[two] }); i++; continue; }
+      if (DIRS[toks[i]]) { dir = toks[i]; continue; }
+      if (OBJ[toks[i]]) refs.push({ en: toks[i], refs: OBJ[toks[i]] });
+      else if (toks[i].endsWith('s') && OBJ[toks[i].slice(0, -1)]) refs.push({ en: toks[i], refs: OBJ[toks[i].slice(0, -1)] });
+    }
+    if (isQ) {
+      const q = /\b(feel|how are|okay|ok|hungry|thirsty|cold|tired|hurt|sick|lonely|happy|scared|afraid)\b/.test(low) ? 'feel'
+        : /\bdoing\b/.test(low) ? 'doing' : /\b(see|around you|near you)\b/.test(low) ? 'see' : /\bwhere\b/.test(low) && refs.length ? 'where'
+        : /\b(trust|believe)\b/.test(low) ? 'trust' : /\b(who am i|what am i|who is speaking|know me|hear me|who is this|am i)\b/.test(low) ? 'voice'
+        : /\b(name|who are you|what are you)\b/.test(low) ? 'self' : refs.length ? 'about' : /\b(know|learn|learned|remember)\b/.test(low) ? 'know' : 'feel';
+      out.questions.push({ q, refs: refs.length ? refs[0].refs : null, en: refs.length ? refs[0].en : null, text: sent });
+      continue;
+    }
+    if (neg && refs.length) { for (const r of refs) out.cmds.push({ act: 'avoid', refs: r.refs, en: r.en, text: sent }); continue; }
+    if (!act && !refs.length && !dir && !being) { if (toks.length) out.unknown.push(sent); continue; }
+    if (!act) { // a bare thing: what would one do with it
+      const r = refs[0] ? refs[0].refs[0] : null;
+      act = !r ? 'go' : /surface/.test(r) ? 'drink' : ['tangle+red-spheres', 'red-sphere', 'orb', 'column+orbs', 'browned-mass'].includes(r) ? 'eat' : r === 'grey-creature' ? 'avoid' : r === 'shelter' || r === 'hollow' ? 'sleep' : r === 'flicker' ? 'go' : /being/.test(r) ? 'follow' : 'grab';
+    }
+    if (act === 'drink' && !refs.length) refs.push({ en: 'water', refs: OBJ.water });
+    if (act === 'eat' && !refs.length) refs.push({ en: 'food', refs: OBJ.food });
+    if (act === 'cook' && !refs.some(r => r.refs.includes('flicker'))) refs.push({ en: 'fire', refs: ['flicker'] });
+    out.cmds.push({ act, refs: refs.length ? refs[0].refs : null, en: refs.length ? refs[0].en : null, tool: refs[1] ? refs[1].refs : null, dir, being, text: sent });
+  }
+  const withRefs = out.cmds.find(c => c.refs && c.act !== 'flee');
+  for (const c of out.cmds) if (c.act === 'flee' && !c.refs && withRefs) { c.refs = withRefs.refs; c.en = withRefs.en; }
+  return out;
+}
+const BUSH = { 'red-sphere': 'tangle+red-spheres', 'purple-sphere': 'tangle+purple-spheres', orb: 'column+orbs' };
+function patsFor(cmd) {
+  const R = cmd.refs || [], P = [];
+  const each = (act, list) => { for (const r of list) P.push([act, r]); };
+  switch (cmd.act) {
+    case 'drink': each('mouth', R.length ? R : ['moving-surface', 'still-surface']); break;
+    case 'eat': each('mouth', R); for (const r of R) if (BUSH[r]) P.push(['mouth', BUSH[r]], ['grab', BUSH[r]]); break;
+    case 'grab': each('grab', R); for (const r of R) if (BUSH[r]) P.push(['grab', BUSH[r]]); break;
+    case 'hit': each('strike', R); break;
+    case 'rub': each('rub', R.length ? R : ['long-brown-piece']); break;
+    case 'put': each('set_down', R); each('grab', R); break;
+    case 'build': P.push(['grab', 'long-brown-piece'], ['set_down', 'long-brown-piece'], ['grab', 'furred-sheet'], ['set_down', 'furred-sheet']); break;
+    case 'plant': P.push(['grab', 'tangle+red-spheres'], ['grab', 'column+orbs'], ['grab', 'orb'], ['grab', 'red-sphere'], ['set_down', 'red-sphere'], ['set_down', 'orb']); break;
+    case 'fire': P.push(['grab', 'long-brown-piece'], ['rub', 'long-brown-piece']); break;
+    case 'cook': P.push(['set_down', 'red-mass'], ['set_down', 'silver-body'], ['grab', 'red-mass'], ['grab', 'silver-body'], ['grab', 'still-small-darting-creature']); break;
+    case 'sleep': P.push(['sleep', null], ['rest', null], ['enter', 'shelter'], ['enter', 'hollow']); break;
+    case 'flee': if (R.length) each('flee', R); else P.push(['explore', null]); break;
+    case 'give': P.push(['give', null]); break;
+    case 'wear': P.push(['drape', null], ['grab', 'furred-sheet']); break;
+    case 'explore': P.push(['explore', null]); break;
+    case 'follow': P.push(['approach', 'other-being'], ['approach', 'small-being'], ['touch', 'other-being']); break;
+  }
+  return P;
+}
+function keyMatches(key, pats) {
+  const [act, what] = splitKey(key), parts = what.split(/[>@]/).map(normRef);
+  return pats.some(([a, r]) => a === act && (r === null || parts.includes(r) || (r && what.split('>').pop().split('@')[0].startsWith(r))));
+}
+const compass = (dx, dy) => { if (!dx && !dy) return 'right here'; const a = Math.atan2(dy, dx) * 180 / Math.PI; return ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][Math.round(((a + 360) % 360) / 45) % 8]; };
+function nearestOf(world, x, y, refs, dir, maxR = 40) {
+  let best = null;
+  const ok = (tx, ty) => !dir || ((Math.sign(tx - x) === DIRS[dir][0] || !DIRS[dir][0]) && (Math.sign(ty - y) === DIRS[dir][1] || !DIRS[dir][1]));
+  const consider = (tx, ty, ref) => { if (!ok(tx, ty)) return; const d = cheb(tx, ty, x, y); if (!best || d < best.d) best = { x: tx, y: ty, d, ref }; };
+  const tileRef = { [RIVER]: 'moving-surface', [SHALLOW]: 'still-surface', [DEEP]: 'dark-surface', [CAVE]: 'hollow' };
+  if (refs.some(r => Object.values(tileRef).includes(r))) for (let yy = Math.max(0, y - maxR); yy <= Math.min(world.h - 1, y + maxR); yy++) for (let xx = Math.max(0, x - maxR); xx <= Math.min(world.w - 1, x + maxR); xx++) { const r = tileRef[world.tile(xx, yy)]; if (r && refs.includes(r)) consider(xx, yy, r); }
+  if (refs.includes('shelter')) for (const th of world.near(x, y, maxR)) if (th.p.placed && world.builtCover(th.x, th.y) >= 0.5) consider(th.x, th.y, 'shelter');
+  for (const th of world.near(x, y, maxR)) { if (th.held_by !== null) continue; const r = normRef(describeThing(th)[0]); if (refs.includes(r) || refs.some(q => BUSH[q] === r)) consider(th.x, th.y, r); }
+  return best;
+}
+const plainEff = s => { const fx = Object.entries(s.eff).filter(([ch, v]) => Math.abs(v) >= 0.02 && CH_EN[ch]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2).map(([ch, v]) => CH_EN[ch][v < 0 ? 0 : 1]); if (s.delayed && s.delayed.sickness / Math.max(1, s.own) > 0.02) fx.push('later it made me sick'); return fx; };
+function experienceWith(agent, pats) {
+  let n = 0, good = 0, bad = 0; const fx = new Set();
+  for (const k in agent.learner.stats) if (keyMatches(k, pats)) {
+    const s = agent.learner.stats[k]; n += s.n; for (const f of plainEff(s)) fx.add(f);
+    for (const ch in s.eff) { if (s.eff[ch] < -0.02) good += -s.eff[ch]; if (s.eff[ch] > 0.02 && ['pain', 'sickness'].includes(ch)) bad += s.eff[ch]; }
+    if (s.delayed && s.delayed.sickness) bad += s.delayed.sickness / Math.max(1, s.own);
+  }
+  return { n, good, bad, fx: [...fx].slice(0, 3) };
+}
+function answerQuestion(sim, a, q) {
+  const m = readMind(sim, a), t = sim.world.tick;
+  switch (q.q) {
+    case 'feel': {
+      const and = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l[0];
+      const f = m.feels.slice(0, 3), e = m.emotions.slice(0, 2).map(x => x.replace(/^strong /, ''));
+      return (f.length ? `I feel ${and(f)}.` : 'My body is at ease.') + (e.length ? ` Inside I have ${and(e.map(x => ({ curiosity: 'curiosity', happiness: 'gladness', fear: 'fear', sadness: 'sadness', anger: 'anger', loneliness: 'loneliness' }[x] || x)))}.` : '');
+    }
+    case 'doing': return `I am ${m.doing.replace(/^(go|step|put|grab|strike|rub|touch|sit|wander|cry|lie|set|hold|move|drape|press)\b/, w => ({ go: 'going', step: 'stepping', put: 'putting', grab: 'grabbing', strike: 'hitting', rub: 'rubbing', touch: 'touching', sit: 'sitting', wander: 'wandering', cry: 'crying', lie: 'lying', set: 'setting', hold: 'holding', move: 'moving', drape: 'draping', press: 'pressing' }[w]))}.`;
+    case 'know': return m.knows.length ? 'What I have learned: ' + m.knows.slice(0, 5).map(k => k.text).join('; ') + '.' : 'I have not learned anything for certain yet.';
+    case 'about': {
+      const pats = ['mouth', 'grab', 'strike', 'touch', 'rub', 'enter', 'sleep', 'approach'].flatMap(ac => q.refs.map(r => [ac, r]));
+      const ks = m.knows.filter(k => q.refs.some(r => k.text.includes(glossRef(r)))).slice(0, 3);
+      if (ks.length) return `About ${q.en}: ` + ks.map(k => k.text).join('; ') + '.';
+      return experienceWith(a, pats).n ? `I have met ${q.en}, but nothing clear came of it.` : `I have never tried anything with ${q.en}.`;
+    }
+    case 'where': {
+      for (const r of q.refs) { const l = a.places[r]; if (l && l.length) { const e = l.reduce((p, c) => cheb(c[0], c[1], a.x, a.y) < cheb(p[0], p[1], a.x, a.y) ? c : p); return `I remember ${q.en} ${compass(e[0] - a.x, e[1] - a.y)} of here, about ${cheb(e[0], e[1], a.x, a.y)} steps.`; } }
+      return `I don't remember where ${q.en} is.`;
+    }
+    case 'see': { const seen = [...new Set(a.percepts.filter(p => p.sig !== 'void').sort((x, y) => x.dist - y.dist).map(p => p.target && p.target[0] === 'agent' ? p.target[1] : glossRef(normRef(p.sig))))].slice(0, 6); return seen.length ? `I see ${seen.join(', ')}.` : 'I see nothing much.'; }
+    case 'trust': return `I trust you ${pct(a.emo.trust_voice)}. Following you helped me ${m.voice.helped} time${m.voice.helped !== 1 ? 's' : ''} and hurt me ${m.voice.misled}.`;
+    case 'voice': return m.voice.heard > 1 ? `You are the voice with no body. I have heard you ${m.voice.heard} times. I don't know what you are.` : "I hear you, but I see no one. I don't know what you are.";
+    case 'self': return `I have no name. You call me ${a.aid}. I am ${m.age} days old${a.parents.length ? ', and came from ' + a.parents.join(' and ') : ''}.`;
+  }
+  return 'I don\'t understand the question.';
+}
+const pct = v => v < 0.2 ? 'barely' : v < 0.45 ? 'a little' : v < 0.7 ? 'quite a lot' : 'deeply';
+
 /* ------------------------------------------------------------ simulation */
 const DEFAULT_CFG = { world_w: 84, world_h: 64, season_days: 6, tps: 8, hearing_range: 12, max_pop: 14 };
 const idName = n => String.fromCharCode(65 + (n % 26)) + (n >= 26 ? Math.floor(n / 26) + 1 : '');
@@ -1635,52 +1824,130 @@ class Simulation {
     a.prime = null;
   }
 
-  /* ---- the observer's voice, through the translator */
+  /* ---- the observer's voice, through the universal translator
+   * The translator carries meaning, not sounds: the being receives the
+   * intention, a picture of the thing and where the nearest one lies, or a
+   * warning. Whether it acts on it depends on how far it trusts the voice and
+   * on what its own experience says; what then happens to its body is
+   * learned like anything else, and changes that trust.
+   */
   creatorVoice(target, text) {
     text = String(text).trim().slice(0, 500); if (!text) return [];
     const w = this.world, tick = w.tick, out = [];
+    const parsed = interpretCommand(text, this.living().map(a => a.aid));
+    if (target === 'all' && parsed.to) target = parsed.to;
     const targets = target === 'all' ? this.living() : this.living().filter(a => a.aid === target);
     for (const a of targets) {
-      const tr = translateIn(a, text), heard = tr.heard.join(' ');
-      const item = { id: ++this.voiceSeq, aid: a.aid, tick, text, parts: tr.parts, heard, reply: null, reaction: '' };
+      const item = { id: ++this.voiceSeq, v: 3, aid: a.aid, tick, text, understood: [], says: '', reply: null, outcome: null };
       this.voiceItems.push(item); if (this.voiceItems.length > 200) this.voiceItems.shift();
-      a.voice_log.push({ id: item.id, tick, heard }); if (a.voice_log.length > 30) a.voice_log.shift();
-      this.mem.log(tick, 'voice', { voice_id: item.id, text, heard }, a.aid);
-      if (!tr.heard.length) { item.reaction = 'Nothing reached it: the translator found no sounds to send.'; out.push(item); continue; }
-      a.emo.bump('curiosity', 0.06); a.emo.bump('fear', 0.05 * (1 - a.emo.trust_voice));
-      a.remember(this, 'voice', `Sounds came from nowhere, with no one making them: "${heard}"`, 0, 0.6, ['voice']);
-      if (a.body.asleep && w.rng.random() < 0.5) a.body.asleep = false;
-      const understood = [];
-      for (const p of tr.parts) {
-        if (p.skip) continue;
-        const snd = p.sound || p.en.split(' ').pop(), e = vocEntry(a, snd, p.sound ? (a.voc[snd] && a.voc[snd].origin) || 'voice' : 'voice', tick);
-        e.heard++;
-        if (p.sound) { const m = soundMeaning(a, snd); if (m) { understood.push(m.ref); if (!a.body.asleep) this._understand(a, snd, m, 'voice', 0.2 + a.emo.trust_voice * 1.4); } }
-        else { // an unknown word: linked weakly to the nearest one or two things, like any heard sound
-          const seen = new Set();
-          for (const q of a.percepts) { if (q.dist > 2 || q.sig === 'void' || q.sig === 'sound-source') continue; const r = normRef(q.sig); if (seen.has(r)) continue; seen.add(r); e.m[r] = Math.round(((e.m[r] || 0) + 0.3) * 1000) / 1000; if (seen.size >= 2) break; }
-        }
+      a.voice_log.push({ id: item.id, tick, heard: text }); if (a.voice_log.length > 30) a.voice_log.shift();
+      this.mem.log(tick, 'voice', { voice_id: item.id, text }, a.aid);
+      const lines = [];
+      if (a.body.asleep) { a.body.asleep = false; a.body.fatigue = Math.min(a.body.fatigue, 0.8); lines.push('You woke me.'); }
+      a.emo.bump('curiosity', 0.05); a.emo.bump('fear', 0.04 * (1 - a.emo.trust_voice));
+      // it also hears your words as sounds, and links them to what they meant
+      for (const c of parsed.cmds.concat(parsed.questions)) if (c.en && c.refs && !c.en.includes(' ')) { const e = vocEntry(a, c.en, 'voice', tick); e.heard++; e.m[c.refs[0]] = Math.round(((e.m[c.refs[0]] || 0) + 0.5) * 1000) / 1000; }
+      let mainRef = null; a.goalQueue = [];
+      for (const cmd of parsed.cmds.slice(0, 3)) { const r = this._deliver(a, cmd, item); if (r.say) lines.push(r.say); if (!mainRef && r.ref) mainRef = r.ref; }
+      if (a.goalQueue.length) { a.goal = null; this._nextGoal(a); }
+      for (const q of parsed.questions.slice(0, 3)) { item.understood.push('question: ' + q.text); lines.push(answerQuestion(this, a, q)); }
+      if (!parsed.cmds.length && !parsed.questions.length) {
+        item.understood.push('nothing the translator could carry');
+        lines.push("I hear you, but I can't tell what you want. Tell me what to do or ask me something.");
       }
-      const unknown = tr.parts.filter(p => !p.skip && !p.sound).length;
-      item.reaction = understood.length
-        ? `It recognised ${understood.map(glossRef).join(', ')}${unknown ? `; the other ${unknown} sound${unknown > 1 ? 's were' : ' was'} just noise to it` : ''}. Trust in the voice: ${Math.round(a.emo.trust_voice * 100)}%.`
-        : 'None of it matched a sound it knows. It heard only strange noise' + (a.percepts.some(q => q.dist <= 2) ? ', and linked it a little to what was next to it.' : '.');
-      if (a.body.asleep) item.reaction += ' It was asleep and heard it as in a dream.';
-      else {
-        const d = a.disc(); let ref = null, v = 0.45;
-        for (const ch of ['hunger', 'thirst', 'cold', 'pain', 'loneliness']) if (d[ch] > v) { v = d[ch]; ref = 'feel:' + ch; }
-        if (!ref && understood.length) ref = understood[0];
-        if (ref && w.rng.random() < 0.3 + a.emo.trust_voice) {
-          const before = this.mem.lseq; this.vocalize(a, ref, 'reply', true);
-          const lg = this.mem.logs[this.mem.logs.length - 1];
-          if (lg && lg.id >= before && lg.ch === 'sound') item.reply = { sound: lg.sound, gloss: glossSound(a, lg.sound) };
-        }
-      }
+      if (parsed.unknown.length && (parsed.cmds.length || parsed.questions.length)) item.understood.push('not carried: ' + parsed.unknown.join(' / '));
+      item.says = lines.join(' ');
+      a.remember(this, 'voice', `The voice from nowhere spoke and its meaning came straight into my mind: ${item.understood.join('; ')}.`, 0.05, 0.6, ['voice']);
+      // it answers aloud in its own sounds; the translator shows what it meant
+      const before = this.mem.lseq; this.vocalize(a, mainRef || (parsed.questions.length ? 'feel:' + (Object.entries(a.disc()).sort((x, y) => y[1] - x[1])[0][0]) : 'feel:loneliness'), 'reply', true);
+      const lg = this.mem.logs[this.mem.logs.length - 1];
+      if (lg && lg.id >= before && lg.ch === 'sound') item.reply = { sound: lg.sound, gloss: glossSound(a, lg.sound) };
       if (!this.meta.firsts.voice) this.milestone('voice', "The observer's voice was heard for the first time.", a.aid);
       out.push(item);
     }
     this.onChange('voice');
     return out;
+  }
+  _deliver(a, cmd, item) {
+    const w = this.world, tick = w.tick, trust = a.emo.trust_voice, R = cmd.refs || [];
+    if (cmd.act === 'avoid') {
+      const exp = experienceWith(a, ['mouth', 'grab', 'touch', 'enter', 'approach', 'strike'].flatMap(ac => R.map(r => [ac, r])));
+      a.avoids = (a.avoids || []).filter(av => av.until > tick && av.en !== cmd.en);
+      a.avoids.push({ refs: R.concat(R.map(r => BUSH[r]).filter(Boolean)), en: cmd.en, w: 0.3 + 1.4 * trust, until: tick + 3 * DAY, item: item.id }); if (a.avoids.length > 6) a.avoids.shift();
+      if (a.goal && a.goal.refs && a.goal.refs.some(r => R.includes(r))) a.goal = null;
+      a.intent = null; a.salient_flag = true;
+      item.understood.push(`stay away from ${cmd.en}`);
+      const say = exp.bad > 0.02 ? `Yes. I know ${cmd.en}: ${exp.fx.join(', ') || 'it hurt me'}. I'll keep away.`
+        : exp.good > 0.05 ? `But for me ${cmd.en}: ${exp.fx.join(', ')}. ${trust >= 0.45 ? "If you say so, I'll keep away." : "I'm not sure you're right."}`
+        : trust >= 0.45 ? `I'll keep away from ${cmd.en}.` : trust >= 0.25 ? `I don't know you well. I may keep away from ${cmd.en}.` : `I don't trust you. I may not listen.`;
+      return { say, ref: R[0] || 'feel:pain' };
+    }
+    const pats = patsFor(cmd), exp = experienceWith(a, pats);
+    let wgt = 0.3 + 1.4 * trust, say;
+    const fx = exp.fx.join(', ');
+    if (exp.bad > exp.good + 0.02) { if (trust > 0.8) { wgt *= 0.4; say = `I remember that: ${fx || 'it hurt me'}. I don't want to, but I trust you, so I'll try.`; } else { wgt = 0; say = `I remember that: ${fx || 'it hurt me'}. I won't do it.`; } }
+    else if (exp.good > 0.05) { wgt *= 1.3; say = `Yes. I know this: ${fx}.`; }
+    else say = trust >= 0.45 ? "I've never done that. I'll try." : trust >= 0.25 ? "I've never done that, and I'm unsure of you. Maybe." : "I don't trust you. I probably won't.";
+    const d = a.disc();
+    if (cmd.act === 'drink' && d.thirst < 0.2) say += " I'm not thirsty.";
+    if (cmd.act === 'eat' && d.hunger < 0.2) say += " I'm not hungry.";
+    if (cmd.act === 'sleep' && !(a.body.fatigue > 0.45 || (w.daylight < 0.2 && a.body.fatigue > 0.25))) say += " I'm not tired, so I can only rest.";
+    if (wgt === 0) { item.understood.push(`${ACT_DESC[cmd.act] || cmd.act}${cmd.en ? ' ' + cmd.en : ''}`); item.outcome = 'It refused: its own experience says no.'; return { say, ref: 'feel:pain' }; }
+    const goal = { act: cmd.act, pats, en: cmd.en, refs: R.length ? R.concat(R.map(r => BUSH[r]).filter(Boolean)) : null, loc: null, site: null, follow: null, w: wgt, until: tick + (['build', 'fire', 'plant', 'cook', 'follow'].includes(cmd.act) ? DAY : DAY / 3), item: item.id, done: 0 };
+    goal.dur = goal.until - tick;
+    let where = '';
+    if (cmd.being && cmd.being !== a.aid && this.agent(cmd.being) && this.agent(cmd.being).body.alive) { goal.follow = cmd.being; goal.pats = goal.pats.length ? goal.pats : [['touch', 'other-being'], ['touch', 'small-being']]; where = ` I know where ${cmd.being} is.`; }
+    else if (cmd.act === 'follow') { const o = this.others(a).filter(o => o.body.alive).sort((x, y) => cheb(x.x, x.y, a.x, a.y) - cheb(y.x, y.y, a.x, a.y))[0]; if (o) { goal.follow = o.aid; where = ` ${o.aid} is ${compass(o.x - a.x, o.y - a.y)}, ${cheb(o.x, o.y, a.x, a.y)} steps.`; } else where = ' There is no one else.'; }
+    const findRefs = cmd.act === 'build' ? ['long-brown-piece'] : cmd.act === 'fire' ? ['long-brown-piece'] : cmd.act === 'sleep' ? (R.length ? R : ['shelter', 'hollow']) : cmd.act === 'cook' ? ['flicker'] : cmd.act === 'plant' ? ['red-sphere', 'orb', 'tangle+red-spheres', 'column+orbs'] : R;
+    if (!goal.follow && findRefs.length && !['flee', 'explore', 'give'].includes(cmd.act)) {
+      const n = nearestOf(w, a.x, a.y, findRefs, cmd.dir, cmd.act === 'sleep' ? 25 : 40);
+      if (n) { if (n.d > 1) { goal.loc = [n.x, n.y]; where = ` I see where: ${compass(n.x - a.x, n.y - a.y)}, about ${n.d} steps.`; } else where = ' It is right here.'; if (!goal.refs || ['build', 'fire', 'cook', 'plant', 'sleep'].includes(cmd.act)) goal.refs = findRefs; }
+      else if (cmd.act !== 'sleep') where = ` But there is no ${cmd.act === 'cook' ? 'fire' : cmd.act === 'build' || cmd.act === 'fire' ? 'wood' : cmd.en || 'such thing'} anywhere near me${cmd.dir ? ' to the ' + cmd.dir : ''}.`;
+    }
+    if (cmd.act === 'go' && cmd.dir && !goal.loc && !goal.follow) { const [dx, dy] = DIRS[cmd.dir]; goal.loc = [clamp(a.x + dx * 15, 0, w.w - 1), clamp(a.y + dy * 15, 0, w.h - 1)]; where = ` Going ${cmd.dir}.`; }
+    if (cmd.act === 'build') {
+      let site = null; for (const th of w.near(a.x, a.y, 6)) if (th.p.placed && th.held_by === null) { const dd = cheb(th.x, th.y, a.x, a.y); if (!site || dd < site[2]) site = [th.x, th.y, dd]; }
+      goal.site = site ? [site[0], site[1]] : [a.x, a.y]; goal.refs = ['long-brown-piece', 'furred-sheet'];
+      where += site ? ' I will lean them on the heap nearby.' : ' I will lean them together here.';
+    }
+    if (cmd.act === 'flee' && R.length) a.avoids.push({ refs: R, en: cmd.en, w: wgt, until: tick + DAY / 3, item: item.id });
+    a.goalQueue.push(goal); a.intent = null; a.salient_flag = true;
+    item.understood.push(`${ACT_DESC[cmd.act] || cmd.act}${cmd.en && !['build', 'fire', 'plant', 'cook'].includes(cmd.act) ? ' ' + cmd.en : ''}${goal.follow && cmd.act !== 'follow' ? ' with ' + goal.follow : goal.follow ? ' ' + goal.follow : ''}${cmd.dir ? ' (' + cmd.dir + ')' : ''}`);
+    a.remember(this, 'voice', `The voice put an urge in my mind: ${item.understood[item.understood.length - 1]}.`, 0.1, 0.6, ['voice'].concat(R));
+    return { say: say + where, ref: R[0] || (cmd.act === 'drink' ? 'moving-surface' : cmd.act === 'eat' ? 'feel:hunger' : null) };
+  }
+  _nextGoal(a) { const g = (a.goalQueue || []).shift() || null; if (g) g.until = this.world.tick + g.dur; a.goal = g; if (g) { a.intent = null; a.salient_flag = true; } }
+  _endGoal(a, g) { if (a.goal === g) this._nextGoal(a); }
+  voiceOutcome(a, g, eff, c, res) {
+    const item = this.voiceItems.find(v => v.id === g.item), tick = this.world.tick;
+    const vf = a.voice_follow || (a.voice_follow = { helped: 0, misled: 0 });
+    const set = t => { if (item) item.outcome = t; };
+    if (!eff) { if (item && !item.outcome) set(g.done ? 'It tried, then moved on.' : g.w < 0.5 ? "It didn't do it: it didn't trust you enough." : "It didn't get to it in time."); this._endGoal(a, g); this.onChange('voice'); return; }
+    if (c.arrived) { set('It went where you said.'); this._endGoal(a, g); this.onChange('voice'); return; }
+    g.done++;
+    let good = 0, bad = 0; for (const ch in eff) { if (eff[ch] < 0) good -= eff[ch]; else if (['pain', 'sickness', 'cold'].includes(ch)) bad += eff[ch]; }
+    const FN = { hunger: 'hunger', thirst: 'thirst', pain: 'pain', sickness: 'sickness', cold: 'cold', heat: 'heat', fatigue: 'tiredness', wet: 'wetness', loneliness: 'loneliness' };
+    const felt = Object.entries(eff).filter(([ch, v]) => FN[ch] && Math.abs(v) >= 0.01).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1])).slice(0, 3).map(([ch, v]) => FN[ch] + (v < 0 ? ' eased' : ' grew'));
+    const DID = { mouth: g.act === 'drink' ? 'drank' : 'ate', grab: 'took hold of it', set_down: 'set it down', rub: 'rubbed wood together', strike: 'hit it', touch: 'touched them', give: 'gave food', drape: 'put it on', enter: 'went in', explore: 'went off', flee: 'ran', sleep: 'lay down', rest: 'rested' };
+    const what = DID[c.act] || c.act;
+    if (bad > 0.03 && bad > good) {
+      a.emo.trust_voice = clamp(a.emo.trust_voice - 0.08); vf.misled++;
+      a.remember(this, 'voice', `I did what the voice wanted (${what}) and it hurt me. I trust it less.`, -0.5, 0.6, ['voice']);
+      set(`It ${what}: ${felt.join(', ')}. Its trust in you fell.`); this._endGoal(a, g);
+    } else if (good > 0.03) {
+      a.emo.trust_voice = clamp(a.emo.trust_voice + 0.05); vf.helped++;
+      a.remember(this, 'voice', `I did what the voice wanted (${what}) and it went well.`, 0.4, 0.5, ['voice']);
+      a.firstTime(this, 'voice_helped', `Following the voice helped ${a.aid} for the first time.`);
+      set(`It ${what}: ${felt.join(', ')}. Its trust in you grew.`);
+      if (['eat', 'drink', 'sleep', 'grab', 'hit', 'give', 'wear', 'put', 'cook'].includes(g.act) && a.goal === g) a.goal = null;
+    } else {
+      set(`It ${what}.${res && res.note ? ' It says: “' + res.note + '”' : ''}`);
+      if (['grab', 'give', 'wear', 'put', 'hit'].includes(g.act) && a.goal === g) a.goal = null;
+    }
+    if (g.act === 'build' && g.site && c.act === 'set_down') { const n = this.world.at(g.site[0], g.site[1]).filter(t => t.p.placed).length; set(`Building: ${n} piece${n !== 1 ? 's' : ''} leaned together so far, about ${Math.min(99, Math.round(this.world.builtCover(g.site[0], g.site[1]) * 200))}% of a shelter.`); }
+    if (g.act === 'build' && g.site && this.world.builtCover(g.site[0], g.site[1]) >= 0.5) { set('It built a shelter where you showed it.'); this._endGoal(a, g); }
+    if (g.act === 'fire' && this.world.near(a.x, a.y, 1).some(t => t.kind === 'fire')) { set('It made fire!'); this._endGoal(a, g); }
+    this.onChange('voice');
   }
 
   /* ---- watching others */
@@ -1842,6 +2109,6 @@ class Simulation {
   }
 }
 
-const Genesis = { DAY, ADULT_AGE, viewRadius, World, Agent, Simulation, Body, Learner, MemoryStore, describeThing, perceive, effectWords, knowledge, readMind, translateIn, glossSound, glossRef, soundMeaning, wordFor, GLOSS, DEFAULT_CFG, WATER, clamp };
+const Genesis = { DAY, ADULT_AGE, viewRadius, World, Agent, Simulation, Body, Learner, MemoryStore, describeThing, perceive, effectWords, knowledge, readMind, translateIn, glossSound, glossRef, soundMeaning, wordFor, interpretCommand, GLOSS, DEFAULT_CFG, WATER, clamp };
 if (typeof module !== 'undefined' && module.exports) module.exports = Genesis; else root.Genesis = Genesis;
 })(typeof self !== 'undefined' ? self : this);

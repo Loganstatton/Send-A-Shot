@@ -373,16 +373,17 @@ const PANES = {
   },
   voice() {
     const items = sim.voiceItems.slice(-40).reverse(), living = sim.living();
-    return `<div class="card"><h3>Speak to them</h3><p class="muted">Type in English. The translator swaps each word for that being's own sound if it has one. Words it has no sound for reach it as strange noise; if you keep using a word near the thing it means, it may learn it from you. Grammar words are dropped.</p>
+    return `<div class="card"><h3>Speak to them</h3><p class="muted">Say anything in plain English. The translator carries your meaning straight into their minds: what you want them to do, where the nearest such thing is, or a warning. They understand you exactly, but each one decides whether to trust you. It weighs that against what its own body has taught it, and what actually happens changes how far it trusts you next time. Ask a question and it answers from what it really feels and knows.</p>
       <label for="vt">Speak to</label><select id="vt"><option value="all">Everyone alive</option>${living.map(a => `<option value="${a.aid}" ${ui.vt === a.aid ? 'selected' : ''}>${a.aid}</option>`).join('')}</select>
-      <label for="vx">Words</label><textarea id="vx" placeholder="e.g. water, wolf danger, eat red berries"></textarea>
+      <label for="vx">What you say</label><textarea id="vx" placeholder="e.g. drink water · don't eat purple berries · build a shelter · make fire · B, follow A · how are you? · where is water?"></textarea>
       <div class="flex" style="margin-top:8px"><button class="hot" id="vsend">Speak</button></div></div>
-      <ul class="list">${items.map(v => `<li><span class="tag">${esc(v.aid)}</span><span class="muted">${fmtT(v.tick)}</span>
+      <ul class="list">${items.map(v => v.v === 3 ? `<li><span class="tag">${esc(v.aid)}</span><span class="muted">${fmtT(v.tick)}</span>
         <div>You: “${esc(v.text)}”</div>
-        <div>It heard: ${v.heard ? sndTag(v.heard) : '<span class="muted">nothing</span>'}</div>
-        <div class="muted">${v.parts.filter(p => !p.skip).map(p => `${esc(p.en)} → ${p.sound ? '“' + esc(p.sound) + '”' : 'no word (noise)'}`).join(' · ')}</div>
-        <div class="muted">${esc(v.reaction)}</div>
-        ${v.reply ? `<div class="q">It answered ${sndTag(v.reply.sound)}: ${esc(v.reply.gloss.text)}${v.reply.gloss.conf ? ` (${Math.round(v.reply.gloss.conf * 100)}% sure)` : ''}</div>` : ''}</li>`).join('')}</ul>`;
+        <div class="muted">Understood as: ${esc(v.understood.join(' · '))}</div>
+        <div class="q">${dot(v.aid)} ${esc(v.aid)}${v.reply ? ' ' + sndTag(v.reply.sound) : ''} <span class="muted">(translated)</span>: ${esc(v.says)}</div>
+        ${v.outcome ? `<div><b>What happened:</b> ${esc(v.outcome)}</div>` : '<div class="muted">Waiting to see what it does…</div>'}</li>`
+      : `<li><span class="tag">${esc(v.aid)}</span><span class="muted">${fmtT(v.tick)} · older translator</span>
+        <div>You: “${esc(v.text)}”</div><div class="muted">${esc(v.reaction || '')}</div></li>`).join('')}</ul>`;
   },
   language() {
     const shared = sim.sharedLanguage(), t = sim.world.tick;
@@ -450,7 +451,7 @@ $('pane').addEventListener('click', async e => {
   if (b.id === 'vsend') {
     const t = $('vx').value.trim(); if (!t) return;
     ui.vt = $('vt').value; const out = sim.creatorVoice(ui.vt, t); $('vx').value = ''; dirty = true;
-    toast(out.length ? 'Sent through the translator' : 'Nobody alive to hear it'); render(true);
+    toast(out.length ? 'Heard by ' + out.map(o => o.aid).join(', ') : 'Nobody alive to hear it'); render(true);
   }
   if (b.id === 'bfluent') fluentTranslate(ui.who);
   if (b.id === 'bsave') save('manual');
