@@ -24,7 +24,7 @@ from .memory import Memory
 from .mind import Being, Mind
 from .perception import perceive, view_radius
 from .store import Store, now_iso
-from .world import MIN_PER_DAY, MIN_PER_YEAR, WATER, World, fmt_time, clock
+from .world import MIN_PER_DAY, MIN_PER_YEAR, WATER, World, fmt_time, clock, season_of
 
 LOGGED_KINDS = {"thought", "reflection", "chapter", "voice_reply", "being_speaks", "creator_message", "discovery", "creation",
                 "construction", "goal", "named_self", "environment", "collapse", "intervention", "jump", "error", "belief"}
@@ -393,6 +393,7 @@ class Simulation:
                 bd = self.being.body
                 st["being"] = dict(st["being"], x=self.being.x, y=self.being.y, age=fmt_age(m - self.being.born),
                                    asleep=bd.asleep, unconscious=bd.unconscious(m),
+                                   wakes_in=max(0, bd.unconscious_until - m) if bd.unconscious(m) else 0,
                                    body={k: round(v, 2) for k, v in dict(bd.__dict__).items() if isinstance(v, float)})
             return st
         try:
@@ -424,6 +425,7 @@ class Simulation:
                     "name": sm.get("name"), "age": fmt_age(w.minute - b.born), "x": b.x, "y": b.y,
                     "activity": b.current, "intention": b.intention, "last_thought": b.last_thought,
                     "asleep": b.body.asleep, "unconscious": b.body.unconscious(w.minute),
+                    "wakes_in": max(0, b.body.unconscious_until - w.minute) if b.body.unconscious(w.minute) else 0,
                     "body": {k: round(v, 2) for k, v in b.body.__dict__.items() if isinstance(v, float)},
                     "sensations": b.body.sensations(), "emotions": b.emotions.v, "temperament": b.emotions.temperament,
                     "skills": {k: round(v, 2) for k, v in sorted(b.skills.items(), key=lambda kv: -kv[1])},
@@ -449,9 +451,17 @@ class Simulation:
         with self.lock:
             w = self.world
             objs = [{"id": o["id"], "k": o["kind"], "x": o["x"], "y": o["y"], "b": bool(o.get("burning")), "s": o.get("stock", 0), "sh": o.get("shelter", 0)}
-                    for o in w.objects.values() if o["held_by"] is None and (o.get("plant") or o.get("animal") or o["kind"] in ("structure", "monolith", "gold_cube") or o.get("burning"))]
+                    for o in w.objects.values() if o["held_by"] is None and (o.get("plant") or o.get("animal") or o.get("burning")
+                                                                             or o["kind"] in MAP_KINDS)]
+            places = [{"name": p["name"], "x": p["x"], "y": p["y"]} for p in self.being.places.values() if not p.get("habit")]
             return {"w": w.w, "h": w.h, "terrain": ["".join(r) for r in w.terrain], "objects": objs, "being": [self.being.x, self.being.y],
+                    "places": places, "season": season_of(w.minute),
                     "view": view_radius(w, self.being.x, self.being.y), "daylight": w.daylight(), "weather": w.weather["kind"], "sky": w.sky.get("color")}
+
+
+# loose things worth showing on the observer's map: food and the materials for fire, tools and shelter
+MAP_KINDS = {"structure", "monolith", "gold_cube", "fruit", "berry", "dark_berry", "root", "meat", "mushroom", "pale_mushroom",
+             "branch", "log", "leaves", "dry_grass", "flint", "hide"}
 
 
 def fmt_age(minutes):
