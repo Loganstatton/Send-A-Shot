@@ -67,7 +67,10 @@ function renderHeader() {
   if (document.activeElement !== $("#fidelity")) $("#fidelity").value = S.fidelity;
   let note = S.speed ? `target ${S.speed}× · actual ${S.perf.effective_speed}×` : "paused";
   if (S.speed && S.perf.effective_speed < S.speed * 0.5 && S.perf.effective_speed > 0) note += " (limited by thinking time)";
-  if (S.job && S.job.status === "running") note = `time jump running (${S.job.fidelity})`;
+  if (S.job && S.job.status === "running") {
+    const j = S.job, eta = j.eta_s != null ? ` · about ${Math.max(1, Math.round(j.eta_s / 60))} min left` : "";
+    note = `fast-forwarding (${j.fidelity}): day ${Math.floor(j.done / DAY)} of ${Math.round(j.minutes / DAY)}${eta}`;
+  }
   if (S.thinking) note += " · the mind is thinking…";
   $("#speedNote").textContent = note;
 }
@@ -233,7 +236,7 @@ TABS.time = async () => {
     <div class="small muted">Every simulated minute is processed by the world. What changes is how often the mind thinks:
     <b>high</b> = it thinks about each action; <b>accelerated</b> = learned habits and multi-step plans run between its decisions;
     <b>historical</b> = it plans each week or month, its routine is carried out minute by minute, and it reflects at the end of each period.
-    Auto picks high up to a day, accelerated up to 30 days, historical beyond. The fidelity used is recorded in the history.</div>
+    Auto picks high up to a day, accelerated up to 7 days, historical beyond. The fidelity used is recorded in the history.</div>
     ${job}
     <h3>Jump forward</h3>
     <div class="row">${presets.map(p => `<button data-act="jump" data-a="${p[0]}" data-u="${p[1]}">+${p[2]}</button>`).join("")}</div>

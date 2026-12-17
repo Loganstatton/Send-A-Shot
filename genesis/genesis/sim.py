@@ -320,7 +320,7 @@ class Simulation:
     # ------------------------------------------------------------ time jumps
     def plan_jump(self, minutes, fidelity="auto"):
         if fidelity == "auto":
-            fidelity = "high" if minutes <= MIN_PER_DAY else "accelerated" if minutes <= 30 * MIN_PER_DAY else "historical"
+            fidelity = "high" if minutes <= MIN_PER_DAY else "accelerated" if minutes <= 7 * MIN_PER_DAY else "historical"
         if fidelity == "historical":
             period = 7 if minutes <= 5 * MIN_PER_YEAR else 30 if minutes <= 50 * MIN_PER_YEAR else 120
         else:
@@ -371,8 +371,12 @@ class Simulation:
     def state(self):
         # The UI must not freeze while the model thinks: if the mind holds the lock, show the last state.
         if not self.lock.acquire(timeout=0.3):
-            st = dict(self._view_cache.get("state") or {"time": fmt_time(self.world.minute), "status": "thinking"})
-            st["thinking"] = True; st["llm"] = self.llm.stats.to_dict() if self.llm else None
+            st = dict(self._view_cache.get("state") or {"status": "thinking"})
+            # live values that are safe to read without the lock, so a running jump shows its progress
+            m = self.world.minute
+            st.update(thinking=True, time=fmt_time(m), clock=clock(m), job=self.job, speed=self.speed, llm=self._llm_info())
+            if "being" in st:
+                st["being"] = dict(st["being"], x=self.being.x, y=self.being.y, age=fmt_age(m - self.being.born))
             return st
         try:
             st = self._state(); st["thinking"] = False
@@ -380,6 +384,14 @@ class Simulation:
             return st
         finally:
             self.lock.release()
+
+    def _llm_info(self):
+        if not self.llm:
+            return None
+        d = self.llm.stats.to_dict()
+        if hasattr(self.llm, "cost_usd"):
+            d.update(est_cost_usd=self.llm.cost_usd(), calls_today=self.llm.calls_today(), max_calls_per_day=self.llm.max_calls_per_day)
+        return d
 
     def _state(self):
         with self.lock:
@@ -404,13 +416,13 @@ class Simulation:
                 },
                 "self_model": sm, "goals": mem.goals(), "beliefs": mem.beliefs(0.0)[:40],
                 "knowledge": mem.knowledge(None, 40), "memory_counts": mem.counts(), "retrieval": mem.retrieval_mode(),
-                "llm": dict(self.llm.stats.to_dict(), **({"est_cost_usd": self.llm.cost_usd(), "calls_today": self.llm.calls_today(),
-                                                          "max_calls_per_day": self.llm.max_calls_per_day} if hasattr(self.llm, "cost_usd") else {})) if self.llm else None, "model": getattr(self.llm, "model", None),
+                "llm": self._llm_info(), "model": getattr(self.llm, "model", None),
             }
 
     def map_data(self):
         if not self.lock.acquire(timeout=0.3):
-            return self._view_cache.get("map") or {}
+            m = self._view_cache.get("map")
+            return dict(m, being=[self.being.x, self.being.y]) if m else {}
         try:
             self._view_cache["map"] = self._map_data(); return self._view_cache["map"]
         finally:

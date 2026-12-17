@@ -21,6 +21,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from genesis import actions as A, creator, store as S  # noqa: E402
+from genesis.world import fmt_time  # noqa: E402
 from genesis.llm import LLMError, LLMStats  # noqa: E402
 from genesis.memory import Memory  # noqa: E402
 from genesis.mind import Being  # noqa: E402
@@ -289,6 +290,9 @@ class SimulationTests(unittest.TestCase):
         s1 = sim.state(); m1 = sim.map_data(); sim.send_message("are you there?")
         self.assertLess(_t.time() - t0, 3)
         self.assertTrue(s1["thinking"]); self.assertIn("terrain", m1)
+        sim.world.minute += 600; sim.job = {"status": "running", "done": 600}   # a jump moving on while the lock is held
+        s2 = sim.state()
+        self.assertEqual(s2["time"], fmt_time(sim.world.minute)); self.assertEqual(s2["job"]["done"], 600)
         self.assertEqual(len(sim.being.inbox), 0)        # queued, not yet delivered
         release.set(); th.join()
         sim.advance(10)
