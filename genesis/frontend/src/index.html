@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#090C10">
+<title>GENESIS</title>
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{CSS}}">
+</head>
+<body>
+<canvas id="world" aria-label="The world, seen in 3D"></canvas>
+
+<div id="loading" class="loading"><div class="wordmark">GENESIS</div><div class="loadline">Reaching the world…</div></div>
+
+<header class="topbar">
+  <div class="tb-left">
+    <span class="wordmark">GENESIS</span>
+    <span class="universe" id="universe"></span>
+  </div>
+  <div class="tb-clock" id="clock"></div>
+  <div class="tb-right">
+    <div class="seg speeds" id="speeds" role="group" aria-label="Simulation speed"></div>
+    <button class="icon-btn" id="btnPause" title="Pause / resume (Space)"></button>
+    <button class="icon-btn" id="btnSettings" title="Settings"></button>
+    <button class="icon-btn hide-sm" id="btnFull" title="Full screen (F)"></button>
+  </div>
+</header>
+
+<section class="status" id="status" aria-live="polite"></section>
+
+<div class="cam" id="cam" role="toolbar" aria-label="Camera"></div>
+
+<div class="subtitle" id="subtitle" hidden></div>
+
+<div class="tip" id="tip" hidden></div>
+
+<aside class="panel" id="panel" aria-hidden="true">
+  <div class="grab" id="grab"><span></span></div>
+  <div class="panel-head"><h2 id="panelTitle"></h2><button class="icon-btn" id="panelClose" title="Close (Esc)"></button></div>
+  <div class="panel-body" id="panelBody"></div>
+</aside>
+
+<nav class="dock" id="dock" aria-label="Panels"></nav>
+
+<div class="modal" id="modal" hidden><div class="modal-card"><div class="panel-head"><h2 id="modalTitle">Settings</h2><button class="icon-btn" id="modalClose"></button></div><div class="panel-body" id="modalBody"></div></div></div>
+
+<div class="toast" id="toast" role="status"></div>
+<script type="module" src="{{JS}}"></script>
+</body>
+</html>

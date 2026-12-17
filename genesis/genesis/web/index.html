@@ -2,73 +2,50 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#090C10">
 <title>GENESIS</title>
-<link rel="stylesheet" href="style.css">
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=6b44a8fddd">
 </head>
 <body>
-<header>
-  <div class="brand">GENESIS</div>
-  <div id="clock" class="clock">…</div>
-  <div class="timebar">
-    <span class="small muted lbl">Speed</span>
-    <button data-speed="0" title="Pause">❚❚</button>
-    <button data-speed="1" title="Real time">1×</button>
-    <button data-speed="10">10×</button>
-    <button data-speed="100">100×</button>
-    <button data-speed="1000">1000×</button>
-    <span id="speedNote" class="muted small"></span>
+<canvas id="world" aria-label="The world, seen in 3D"></canvas>
+
+<div id="loading" class="loading"><div class="wordmark">GENESIS</div><div class="loadline">Reaching the world…</div></div>
+
+<header class="topbar">
+  <div class="tb-left">
+    <span class="wordmark">GENESIS</span>
+    <span class="universe" id="universe"></span>
+  </div>
+  <div class="tb-clock" id="clock"></div>
+  <div class="tb-right">
+    <div class="seg speeds" id="speeds" role="group" aria-label="Simulation speed"></div>
+    <button class="icon-btn" id="btnPause" title="Pause / resume (Space)"></button>
+    <button class="icon-btn" id="btnSettings" title="Settings"></button>
+    <button class="icon-btn hide-sm" id="btnFull" title="Full screen (F)"></button>
   </div>
 </header>
 
-<main>
-  <section class="left">
-    <div class="panel" id="status"></div>
-    <div class="viewport">
-      <canvas id="map"></canvas>
-      <div class="viewctl">
-        <button id="follow" class="on" title="Keep him in the middle">◎ Him</button>
-        <button id="zoomIn" title="Zoom in">+</button><button id="zoomOut" title="Zoom out">−</button>
-        <button id="legendBtn" title="What the symbols mean">Key</button>
-      </div>
-      <div class="findbar">
-        <span class="small muted">Find nearest:</span>
-        <button data-find="food">🥔 Food</button>
-        <button data-find="water">💧 Water</button>
-        <button data-find="shelter">🕳️ Shelter</button>
-        <button data-find="wood">🪵 Wood</button>
-        <button data-find="animal">🐇 Animals</button>
-      </div>
-      <div id="findOut" class="findout" hidden></div>
-      <div id="mapTip" class="maptip" hidden></div>
-      <div id="legend" class="legend" hidden></div>
-    </div>
-  </section>
+<section class="status" id="status" aria-live="polite"></section>
 
-  <section class="right">
-    <div class="panel" id="stream">
-      <div class="streamhead">
-        <h2>What he's doing and thinking</h2>
-        <div class="seg" id="feedFilter">
-          <button data-ff="all" class="on">All</button><button data-ff="mind">Thoughts &amp; words</button>
-        </div>
-      </div>
-      <div id="feed"></div>
-    </div>
-    <nav class="tabs">
-      <button data-tab="talk" class="active">💬 Talk to him</button>
-      <button data-tab="world">🌍 Change the world</button>
-      <button data-tab="time">⏩ Time</button>
-      <button data-tab="mind">🧠 His mind</button>
-      <button data-tab="memory">📖 Memory</button>
-      <button data-tab="history">📜 History</button>
-      <button data-tab="saves">💾 Saves</button>
-      <button data-tab="perf">📊 Stats</button>
-    </nav>
-    <div class="panel tabbody" id="tab"></div>
-  </section>
-</main>
-<div id="toast"></div>
-<script src="app.js"></script>
+<div class="cam" id="cam" role="toolbar" aria-label="Camera"></div>
+
+<div class="subtitle" id="subtitle" hidden></div>
+
+<div class="tip" id="tip" hidden></div>
+
+<aside class="panel" id="panel" aria-hidden="true">
+  <div class="grab" id="grab"><span></span></div>
+  <div class="panel-head"><h2 id="panelTitle"></h2><button class="icon-btn" id="panelClose" title="Close (Esc)"></button></div>
+  <div class="panel-body" id="panelBody"></div>
+</aside>
+
+<nav class="dock" id="dock" aria-label="Panels"></nav>
+
+<div class="modal" id="modal" hidden><div class="modal-card"><div class="panel-head"><h2 id="modalTitle">Settings</h2><button class="icon-btn" id="modalClose"></button></div><div class="panel-body" id="modalBody"></div></div></div>
+
+<div class="toast" id="toast" role="status"></div>
+<script type="module" src="app.js?v=459cc1a134"></script>
 </body>
 </html>

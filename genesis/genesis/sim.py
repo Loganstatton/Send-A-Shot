@@ -15,6 +15,7 @@ Nothing is ever written into history that the simulation did not process.
 from __future__ import annotations
 
 import collections
+import hashlib
 import threading
 import time
 
@@ -151,7 +152,7 @@ class Simulation:
         # environmental events the being can perceive interrupt routine activity
         r = view_radius(w, b.x, b.y)
         for ev in w.events:
-            if ev["kind"] in ("storm_start", "lightning", "fire_start", "fire_spread", "structure_collapse", "eclipse", "plant_grown", "gravity_return", "fire_out"):
+            if ev["kind"] in ("storm_start", "lightning", "fire_start", "fire_spread", "structure_collapse", "eclipse", "plant_grown", "gravity_return", "fire_out", "fire_burnt_out"):
                 near = ev.get("x") is None or max(abs(ev["x"] - b.x), abs(ev["y"] - b.y)) <= (25 if ev.get("loud") else r)
                 if near and not b.body.unconscious(w.minute):
                     b.interrupts.append(ev["text"])
@@ -450,11 +451,16 @@ class Simulation:
     def _map_data(self):
         with self.lock:
             w = self.world
-            objs = [{"id": o["id"], "k": o["kind"], "x": o["x"], "y": o["y"], "b": bool(o.get("burning")), "s": o.get("stock", 0), "sh": o.get("shelter", 0)}
+            objs = [{"id": o["id"], "k": o["kind"], "x": o["x"], "y": o["y"], "b": bool(o.get("burning")), "s": o.get("stock", 0), "sh": o.get("shelter", 0),
+                     **({"n": len(o.get("parts") or []), "st": o.get("stability", 0)} if o["kind"] == "structure" else {}),
+                     **({"sz": round(o.get("size", 1), 2)} if o.get("plant") else {})}
                     for o in w.objects.values() if o["held_by"] is None and (o.get("plant") or o.get("animal") or o.get("burning")
                                                                              or o["kind"] in MAP_KINDS)]
             places = [{"name": p["name"], "x": p["x"], "y": p["y"]} for p in self.being.places.values() if not p.get("habit")]
-            return {"w": w.w, "h": w.h, "terrain": ["".join(r) for r in w.terrain], "objects": objs, "being": [self.being.x, self.being.y],
+            terrain = ["".join(r) for r in w.terrain]
+            elev = [[round(v, 3) for v in r] for r in w.elev]
+            tv = hashlib.md5(("".join(terrain) + repr(elev)).encode()).hexdigest()[:12]
+            return {"w": w.w, "h": w.h, "terrain": terrain, "elev": elev, "tv": tv, "objects": objs, "being": [self.being.x, self.being.y],
                     "places": places, "season": season_of(w.minute),
                     "view": view_radius(w, self.being.x, self.being.y), "daylight": w.daylight(), "weather": w.weather["kind"], "sky": w.sky.get("color")}
 

@@ -5,9 +5,11 @@ it only exists inside the simulation objects.
 """
 from __future__ import annotations
 
+import gzip
 import hmac
 import json
 import mimetypes
+mimetypes.add_type("font/woff2", ".woff2"); mimetypes.add_type("text/javascript", ".js")
 import os
 import socket
 import threading
@@ -105,7 +107,8 @@ class App:
             raise RuntimeError("A time jump is already running.")
         sim = self.sim
         f, period = sim.plan_jump(minutes, fidelity)
-        sim.job = {"minutes": minutes, "done": 0, "fidelity": f, "period_days": period, "started": time.time(), "real_s": 0, "status": "running"}
+        sim.job = {"minutes": minutes, "done": 0, "fidelity": f, "period_days": period, "started": time.time(), "real_s": 0, "status": "running",
+                   "from_t": sim.world.minute}
         self.job_stop = False
 
         def prog(done, total, real, fid):
@@ -134,11 +137,16 @@ def make_handler(app: App):
         def log_message(self, *a):
             pass
 
-        def _send(self, code, body, ctype="application/json"):
+        def _send(self, code, body, ctype="application/json", cache=False):
             data = body if isinstance(body, bytes) else json.dumps(body, default=str).encode()
+            gz = len(data) > 1400 and "gzip" in self.headers.get("Accept-Encoding", "") and not ctype.startswith(("image/", "font/"))
+            if gz:
+                data = gzip.compress(data, 5)
             self.send_response(code)
             self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
+            if gz: self.send_header("Content-Encoding", "gzip"); self.send_header("Vary", "Accept-Encoding")
+            # versioned static files (?v=...) may be cached; everything live must not be
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable" if cache else "no-store")
             self.end_headers(); self.wfile.write(data)
 
         def _allowed(self):
@@ -176,12 +184,15 @@ def make_handler(app: App):
                     if not p.startswith(WEB) or not os.path.isfile(p):
                         return self._send(404, {"error": "not found"})
                     with open(p, "rb") as f:
-                        return self._send(200, f.read(), mimetypes.guess_type(p)[0] or "application/octet-stream")
+                        return self._send(200, f.read(), mimetypes.guess_type(p)[0] or "application/octet-stream", cache="v" in q)
                 if u.path == "/api/state":
                     st = sim.state(); st["perf"] = app.perf; st["slot"] = sim.store.slot; st["background"] = app.cfg.get("background_simulation")
                     return self._send(200, st)
                 if u.path == "/api/map":
-                    return self._send(200, sim.map_data())
+                    m = sim.map_data()
+                    if m and q.get("tv") and q["tv"] == m.get("tv"):  # the client already has this terrain
+                        m = {k: v for k, v in m.items() if k not in ("terrain", "elev")}
+                    return self._send(200, m)
                 if u.path == "/api/feed":
                     since = float(q.get("since", 0))
                     top = sim.feed[-1]["seq"] if sim.feed else 0
@@ -189,7 +200,8 @@ def make_handler(app: App):
                     return self._send(200, [f for f in sim.feed if f["seq"] > since][-200:])
                 if u.path == "/api/timeline":
                     kinds = q.get("kinds", "").split(",") if q.get("kinds") else None
-                    return self._send(200, sim.store.timeline(int(q.get("n", 300)), kinds))
+                    after = int(float(q["after"])) if q.get("after") else None
+                    return self._send(200, sim.store.timeline(min(3000, int(q.get("n", 300))), kinds, after=after))
                 if u.path == "/api/memory":
                     mem = sim.memory
                     return self._send(200, {

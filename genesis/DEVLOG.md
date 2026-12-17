@@ -52,3 +52,21 @@ Bugs found on the live deployment and fixed:
 * While the mind was thinking, the screen showed the body from before a jump; the live body is now shown.
 * The activity panel was emptied by every restart, and an open page stopped updating; the feed is now saved and numbering continues.
 * `wait` with 0 hours made the being idle for a full hour; 0 now means a short pause (15 min).
+
+## 3D world and new interface
+
+The 2D emoji map is replaced by a real-time 3D view of the same world, built with three.js (bundled, so the server still needs no
+Node). Source in `frontend/` (`npm install && npm run build` writes `genesis/web/`). Everything drawn comes from the simulation:
+the 72×72 tile grid and its elevation are smoothed into continuous terrain, rivers and lakes are one surface levelled from the water
+tiles, and every plant, item, animal, structure and fire is an object from `/api/map`. Day, night, sun, moon, stars, fog, rain,
+snow and lightning follow the simulation's clock and weather.
+
+The interface is now a full-screen world with floating parts: a top bar (clock, weather, speed), a compact status card, a camera bar
+and a dock of seven panels (Observe, Inhabitant, Mind, Communicate, World, Time, Chronicle), one open at a time; Settings holds
+display, sound, saves and statistics. On phones the panels are bottom sheets and the dock shows five items plus More.
+
+Server: `/api/map` now sends elevation and a terrain hash (`tv`) so the terrain is sent once; static files are gzipped and cached by
+content hash; `/api/timeline` takes `after=` (for the time-jump summary); jobs record `from_t`.
+
+Bug found while testing against the live world: a fire that ran out of fuel vanished silently, so the being kept trying to feed a
+fire that was gone (a dry-grass flame lasts about 3 minutes). Burning out is now an event he perceives.

@@ -79,13 +79,15 @@ class Store:
         self.db.execute("INSERT INTO timeline(t,kind,text,data,real_time) VALUES(?,?,?,?,?)",
                         (t, kind, text[:2000], json.dumps(data or {}), now_iso()))
 
-    def timeline(self, n=200, kinds=None, before=None):
+    def timeline(self, n=200, kinds=None, before=None, after=None):
         q, args = "SELECT t,kind,text,data,real_time FROM timeline", []
         conds = []
         if kinds:
             conds.append("kind IN (" + ",".join("?" * len(kinds)) + ")"); args += list(kinds)
         if before is not None:
             conds.append("t<?"); args.append(before)
+        if after is not None:
+            conds.append("t>=?"); args.append(after)
         if conds: q += " WHERE " + " AND ".join(conds)
         q += " ORDER BY id DESC LIMIT ?"; args.append(n)
         rows = self.db.execute(q, args).fetchall()

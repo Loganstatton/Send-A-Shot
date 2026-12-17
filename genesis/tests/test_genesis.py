@@ -175,6 +175,17 @@ class WorldPhysics(unittest.TestCase):
         self.assertTrue(fire, "dry wood rubbed with tinder present should ignite")
         self.assertTrue(self.w.fires)
 
+    def test_fire_burning_out_is_announced(self):
+        self.w.weather.update(kind="clear", forced_until=10**9)
+        g = self.w.add("dry_grass", self.b.x, self.b.y)
+        self.w.ignite(g, 0.3)
+        self.w.events.clear()
+        for _ in range(30):
+            self.w.step(1)
+            if g["id"] not in self.w.fires: break
+        self.assertNotIn(g["id"], self.w.fires)
+        self.assertTrue(any(e["kind"] == "fire_burnt_out" for e in self.w.events), "a fire that runs out of fuel must say so")
+
     def test_wet_wood_does_not_ignite(self):
         stick = self._hold("stick", wet=1.0)
         log = self.w.add("log", self.b.x, self.b.y, wet=1.0)

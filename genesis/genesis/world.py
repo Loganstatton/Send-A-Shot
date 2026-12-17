@@ -472,6 +472,8 @@ class World:
             if o["fuel"] <= 0:
                 self.fires.pop(oid, None)
                 o["burning"] = False
+                if o["kind"] != "structure":  # without this the being never learns its fire went out
+                    self._emit("fire_burnt_out", o["x"], o["y"], text=f"The fire in {self.describe(o)} burns down and goes out.", obj=oid)
                 if o["kind"] == "tree":
                     o["burnt"] = True; o["stock"] = 0
                     self.add("charcoal", o["x"], o["y"], mass=2)
