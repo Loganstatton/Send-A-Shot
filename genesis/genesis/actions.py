@@ -376,6 +376,9 @@ def act_drop(world, being, a):
 def act_eat(world, being, a):
     o = resolve(world, being, a.get("item"))
     if not o:
+        ref = str(a.get("item") or "")
+        if ref and not re.match(r"\s*o?\d", ref):
+            return _r(False, 1, f"You have no {ref} in your hands or within reach.")
         return _r(False, 1, "You cannot reach that.")
     if o.get("plant") or o.get("animal") and not o.get("dead") or o["kind"] in ("structure",):
         return _r(False, 2, "You cannot fit that in your mouth.")

@@ -313,6 +313,13 @@ class Simulation:
             plants = [o for o in w.near(b.x, b.y, 1) if o.get("plant") and o.get("stock") and yields.get(o["kind"]) in good]
             if plants:
                 return {"action": "take", "args": {"target": f"o{plants[0]['id']}"}}
+            for k in [k for k in b.places if k.startswith("_food_")]:
+                p = b.places[k]
+                if max(abs(p["x"] - b.x), abs(p["y"] - b.y)) <= 1:
+                    # standing at a remembered food spot with nothing there: let the habit go and say so
+                    del b.places[k]
+                    b.interrupts.append(f"You came back to where you found {k[6:].replace('_', ' ')} before, but there is none here any more.")
+                    return None
             spots = [p for k, p in b.places.items() if k.startswith("_food_") and k[6:] in good]
             if spots:
                 p = min(spots, key=lambda p: abs(p["x"] - b.x) + abs(p["y"] - b.y))

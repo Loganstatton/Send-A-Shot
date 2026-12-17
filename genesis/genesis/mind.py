@@ -64,7 +64,7 @@ BELIEF = {"type": "object", "properties": {"question": {"type": "string"}, "hypo
 DECIDE_SCHEMA = {"type": "object", "properties": {
     "thought": {"type": "string"}, "action": ACTION_ITEM, "plan": {"type": "array", "items": ACTION_ITEM, "maxItems": 5},
     "intention": {"type": "string"}, "goal_changes": {"type": "array", "items": GOAL_CHANGE, "maxItems": 3},
-    "appraisal": APPRAISAL, "importance": {"type": "number"}}, "required": ["thought", "action", "intention"]}
+    "appraisal": APPRAISAL, "importance": {"type": "number"}}, "required": ["thought", "action"]}
 
 DECIDE_SCHEMA_VOICE = json.loads(json.dumps(DECIDE_SCHEMA))
 DECIDE_SCHEMA_VOICE["properties"]["address_the_voice"] = {"type": "string", "description": "words directed inwardly at the voice, or empty"}

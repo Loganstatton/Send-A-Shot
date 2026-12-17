@@ -548,6 +548,20 @@ class SimulationTests(unittest.TestCase):
         self.assertLess(b.busy_until, t0 + 300)
         st.close()
 
+    def test_empty_food_spot_habit_is_dropped_with_a_note(self):
+        st = S.Store(self.d, "foodspot"); sim = Simulation(st, TestDoubleLLM(), seed=4)
+        w, b = sim.world, sim.being
+        for o in w.near(b.x, b.y, 1): w.remove(o["id"])
+        b.body.satiety = 0.0
+        b.foods["fruit"] = {"eaten": 2, "sick": 0, "nutrition": 0.3}
+        b.places["_food_fruit"] = {"name": "_food_fruit", "x": b.x, "y": b.y, "habit": True}
+        self.assertIsNone(sim._habit())
+        self.assertNotIn("_food_fruit", b.places)
+        self.assertTrue(any("none here any more" in t for t in b.interrupts))
+        r = A.execute(w, b, {"action": "eat", "args": {"item": "pale root"}})
+        self.assertIn("no pale root", r["text"])
+        st.close()
+
     def test_historical_idle_does_not_ask_for_sleep_that_cannot_come(self):
         st = S.Store(self.d, "idle"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         w, b = sim.world, sim.being
