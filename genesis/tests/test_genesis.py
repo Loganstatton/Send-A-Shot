@@ -332,7 +332,7 @@ class WorldPhysics(unittest.TestCase):
         for _ in range(20):
             if sim.mind.perform(w, {"action": "strike", "args": {"tool": f"o{fl['id']}", "target": "ground"}}).get("fire"): break
         lessons = [k["statement"] for k in sim.memory.knowledge(None, 50)]
-        self.assertTrue(any("Fire can be made" in l for l in lessons), lessons)
+        self.assertIn("Fire can be made by striking the stone so its sparks fall into dry grass", lessons)
         ctx = sim.mind._context(w, __import__("genesis.perception", fromlist=["x"]).perceive(w, b), "")
         self.assertIn("HARD-WON LESSONS", ctx)
         st.close()
@@ -378,6 +378,14 @@ class WorldPhysics(unittest.TestCase):
         self.assertIn("no 'pebble'", A.execute(w, b, {"action": "take", "args": {"target": "pebble"}})["text"])
         sp = w.add("sprout", b.x, b.y, plant=True, size=0.05, stock=0)
         self.assertNotIn(": .", A.execute(w, b, {"action": "examine", "args": {"target": f"o{sp['id']}"}})["text"])
+
+    def test_things_can_be_named_instead_of_refs(self):
+        r = self._hold("root")
+        self.assertIs(A.resolve(self.w, self.b, "root"), r)
+        self.assertIs(A.resolve(self.w, self.b, "a thick pale root"), r)
+        res = A.execute(self.w, self.b, {"action": "eat", "args": {"item": "root"}})
+        self.assertTrue(res["ok"], res["text"])
+        self.assertIsNone(A.resolve(self.w, self.b, "unicorn"))
 
     def test_sticks_in_burning_grass_usually_catch(self):
         caught = 0

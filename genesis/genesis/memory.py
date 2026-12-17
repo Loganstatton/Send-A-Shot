@@ -162,6 +162,9 @@ class Memory:
             self.db.execute("INSERT INTO knowledge(statement,confidence,first_t,last_t,support,emb) VALUES(?,?,?,?,?,?)",
                             (statement, round(confidence, 3), t, t, json.dumps(list(support_ids)), _pack(self._embed(statement))))
 
+    def knows(self, statement) -> bool:
+        return self.db.execute("SELECT 1 FROM knowledge WHERE statement=?", (statement.strip()[:300],)).fetchone() is not None
+
     def revise(self, statement, confidence, t):
         self.db.execute("UPDATE knowledge SET confidence=?, last_t=?, contradicted=contradicted+? WHERE statement=?",
                         (round(confidence, 3), t, 1 if confidence < 0.3 else 0, statement))

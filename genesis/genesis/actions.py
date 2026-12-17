@@ -54,7 +54,7 @@ def resolve(world, being, ref, reach=1, held_only=False):
         return None
     m = re.match(r"\s*o?(\d+)", ref)  # tolerate stray characters a model sometimes appends ("o621'}")
     if not m:
-        return None
+        return _resolve_by_name(world, being, ref, reach, held_only)
     o = world.objects.get(int(m.group(1)))
     if not o:
         return None
@@ -65,6 +65,25 @@ def resolve(world, being, ref, reach=1, held_only=False):
     if max(abs(o["x"] - being.x), abs(o["y"] - being.y)) <= reach:
         return o
     return None
+
+
+_STOP = {"a", "an", "the", "of", "some", "my", "this", "that", "piece", "bit", "with", "and"}
+
+
+def _resolve_by_name(world, being, ref, reach, held_only):
+    """'root', 'the glassy stone', 'dry grass': match a plain name against what he holds, then what is in reach."""
+    words = [w for w in re.findall(r"[a-z]+", ref.lower()) if w not in _STOP and len(w) > 1]
+    if not words:
+        return None
+    def fits(o):
+        text = (world.describe(o) + " " + o["kind"].replace("_", " ") + " " + str(o.get("material") or "")).lower()
+        return all(w in text or w.rstrip("s") in text for w in words)
+    held = [world.objects[i] for i in being.held if i in world.objects and fits(world.objects[i])]
+    if held or held_only:
+        return held[0] if held else None
+    near = [o for o in world.near(being.x, being.y, reach) if fits(o)]
+    near.sort(key=lambda o: max(abs(o["x"] - being.x), abs(o["y"] - being.y)))
+    return near[0] if near else None
 
 
 def carried_mass(world, being):
@@ -289,7 +308,13 @@ def _pull_grass(world, being):
 
 
 def act_take(world, being, a):
-    o = resolve(world, being, a.get("target"))
+    ref0 = str(a.get("target") or "")
+    if ref0 and not re.match(r"\s*o?\d", ref0):  # by name: something lying in reach, not what is already in hand
+        saved, being.held = being.held, []
+        try: o = _resolve_by_name(world, being, ref0, 1, False)
+        finally: being.held = saved
+    else:
+        o = resolve(world, being, a.get("target"))
     if not o:
         ref = str(a.get("target") or "").lower()
         if "grass" in ref and not re.match(r"\s*o?\d", ref):

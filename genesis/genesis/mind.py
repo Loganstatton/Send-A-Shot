@@ -25,7 +25,7 @@ from .llm import LLMError
 from .memory import SELF_KEYS, Memory
 from . import vision
 from .perception import perceive, where
-from .world import MATERIALS, MIN_PER_DAY, WATER, fmt_time
+from .world import APPEARANCE, MATERIALS, MIN_PER_DAY, WATER, fmt_time
 
 SYSTEM = """You are the mind of a being that exists in a world. You are not playing a character and there is no story to follow.
 You decide what this being thinks and does, moment to moment, based only on:
@@ -209,7 +209,7 @@ class Mind:
         rel = mem.recall(query, now, k=7)
         if rel:
             lines.append("\nMEMORIES THAT COME TO MIND:\n" + "\n".join(f"- ({_ago(now - m['t'])}) {m['what']}" + (f" -> {m['outcome']}" if m['outcome'] else "") for m in rel))
-        sure = [k for k in mem.knowledge(None, 10) if k["confidence"] >= 0.75]
+        sure = _distinct([k for k in mem.knowledge(None, 60) if k["confidence"] >= 0.75])[:10]
         if sure:
             lines.append("\nYOUR HARD-WON LESSONS (you know these from experience): " + "; ".join(k["statement"] for k in sure))
         have = {k["statement"] for k in sure}
@@ -460,7 +460,7 @@ class Mind:
 
     def _lessons(self, world, action, res, before, after, desc, t):
         for text, conf in _lesson_text(world, action, res, before, after, desc):
-            new = not any(k["statement"] == text for k in self.mem.knowledge(None, 400))
+            new = not self.mem.knows(text)
             self.mem.learn(text, conf, t)
             if new: self.log("discovery", t, f"learned: {text}")
 
@@ -531,7 +531,9 @@ def _lesson_text(world, action, res, before, after, desc):
     """A few plain lessons drawn straight from what just happened, so they are never lost or re-tested."""
     name = action.get("action")
     if res.get("fire"):
-        return [(f"Fire can be made: {desc[len('I tried to '):]} gave a flame", 0.9),
+        how = ("striking the stone so its sparks fall into dry grass" if name == "strike" else
+               "rubbing dry wood hard and long against dry wood" if name == "rub" else desc[len("I tried to "):])
+        return [(f"Fire can be made by {how}", 0.9),
                 ("Fine dry grass catches a spark and burns out within minutes; sticks laid in it catch and burn longer", 0.75)]
     if res.get("ate") and res.get("nutrition", 0) > 0.05:
         return [(f"Eating {res['ate'].replace('_', ' ')} eases hunger", 0.85)]
@@ -545,8 +547,19 @@ def _lesson_text(world, action, res, before, after, desc):
         return [("Sitting close to a fire warms a cold body", 0.85)]
     if res.get("made") and res.get("ok"):
         o = world.objects.get(res["made"])
-        if o: return [(f"{desc[len('I tried to '):].capitalize()} can give {world.describe(o)}", 0.75)]
+        if o: return [(f"{name.capitalize()} can give {APPEARANCE.get(o['kind'], o['kind'])}", 0.75)]
     return []
+
+
+def _distinct(items, key="statement", limit=0.55):
+    """Drop near-repeats (the same lesson worded a little differently) so the list holds different things."""
+    out, seen = [], []
+    for it in items:
+        w = set(re.findall(r"[a-z']+", it[key].lower()))
+        if any(w and len(w & s) / len(w | s) >= limit for s in seen):
+            continue
+        out.append(it); seen.append(w)
+    return out
 
 
 def _num(v, default):
