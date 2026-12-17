@@ -87,6 +87,10 @@ def perceive(world, being) -> dict:
     t = world.temperature(x, y)
     out["air"] = ("freezing" if t < 0 else "cold" if t < 8 else "cool" if t < 15 else "mild" if t < 22 else "warm" if t < 28 else "hot") + \
                  ("; strong wind" if world.weather["wind"] > 0.6 else "; a breeze" if world.weather["wind"] > 0.25 else "")
+    fd = min((max(abs(f["x"] - x), abs(f["y"] - y)) for f in world.fires.values()), default=99)
+    if fd == 0: out["air"] += "; the fire is right beside you and its heat is on your face, hands and body"
+    elif fd == 1: out["air"] += "; you feel the heat of a fire one step away"
+    elif fd == 2: out["air"] += "; faint warmth reaches you from a fire two steps away"
     sh = world.shelter_at(x, y)
     if sh >= 0.5: out["cover"] = "there is cover over you"
     # sounds and sights of recent events

@@ -304,6 +304,11 @@ class WorldPhysics(unittest.TestCase):
         r = A.execute(self.w, self.b, {"action": "strike", "args": {"tool": f"o{fl['id']}", "target": f"o{g['id']}"}})
         self.assertIn("sparks", r["text"].lower())
 
+    def test_he_feels_the_heat_of_a_fire_beside_him(self):
+        from genesis.perception import perceive
+        lg = self.w.add("log", self.b.x, self.b.y); self.w.ignite(lg, 0.7)
+        self.assertIn("heat is on your face", perceive(self.w, self.b)["air"])
+
     def test_sticks_in_burning_grass_usually_catch(self):
         caught = 0
         for seed in range(20):
