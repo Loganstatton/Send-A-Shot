@@ -376,7 +376,10 @@ class Simulation:
             m = self.world.minute
             st.update(thinking=True, time=fmt_time(m), clock=clock(m), job=self.job, speed=self.speed, llm=self._llm_info())
             if "being" in st:
-                st["being"] = dict(st["being"], x=self.being.x, y=self.being.y, age=fmt_age(m - self.being.born))
+                bd = self.being.body
+                st["being"] = dict(st["being"], x=self.being.x, y=self.being.y, age=fmt_age(m - self.being.born),
+                                   asleep=bd.asleep, unconscious=bd.unconscious(m),
+                                   body={k: round(v, 2) for k, v in dict(bd.__dict__).items() if isinstance(v, float)})
             return st
         try:
             st = self._state(); st["thinking"] = False
