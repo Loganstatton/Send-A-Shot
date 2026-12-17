@@ -33,6 +33,7 @@ class ClaudeClient:
         self.effort = effort
         self.max_calls_per_day = max_calls_per_day
         self.stats = LLMStats()
+        self.sees = os.environ.get("GENESIS_SIGHT", "1") != "0"   # pictures of what his eyes see go with his decisions
         self.embed_ok = False          # no embedding model in cloud mode: memory search uses word overlap
         self.embed_model = None
         self._day, self._day_calls = _dt.date.today(), 0
@@ -60,7 +61,7 @@ class ClaudeClient:
 
     # ------------------------------------------------------------ generation
     def chat_json(self, system: str, user: str, schema: dict, purpose: str = "think",
-                  temperature: float = 0.8, max_tokens: int = 700, retries: int = 1) -> dict:
+                  temperature: float = 0.8, max_tokens: int = 700, retries: int = 1, images=None) -> dict:
         """Ask Claude for a JSON object following `schema`; validated here. `temperature` is accepted for
         interface compatibility but not sent (Claude Haiku 5.5 rejects non-default sampling settings)."""
         if self.client is None:
@@ -71,15 +72,29 @@ class ClaudeClient:
         for _ in range(retries + 1):
             self._spend_one()
             t0 = time.time()
+            content = user
+            if images and self.sees:
+                import base64
+                content = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(p).decode()}}
+                           for p in images] + [{"type": "text", "text": user}]
             try:
                 r = self.client.messages.create(
                     model=self.model,
                     max_tokens=max(2048, max_tokens * 3),   # room for adaptive thinking plus the answer
                     system=sys_prompt,
-                    messages=[{"role": "user", "content": user}],
+                    messages=[{"role": "user", "content": content}],
                     thinking={"type": "adaptive"},
                     output_config={"effort": self.effort},
                 )
+            except self._anthropic.BadRequestError as e:
+                if content is not user and "image" in str(e).lower():
+                    # this model will not take pictures: carry on with words alone rather than stop the mind
+                    self.sees = False
+                    self.stats.record(purpose, time.time() - t0, False, err=f"sight turned off: {e}")
+                    return self.chat_json(system, user, schema, purpose, temperature, max_tokens, retries)
+                msg = f"Claude API error: {e}"
+                self.stats.record(purpose, time.time() - t0, False, err=msg)
+                raise LLMError(msg) from None
             except self._anthropic.APIError as e:
                 msg = f"Claude API error: {e}"
                 self.stats.record(purpose, time.time() - t0, False, err=msg)

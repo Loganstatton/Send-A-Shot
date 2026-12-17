@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from .world import (CAVE, FOREST, LAKE, MOUNTAIN, OCEAN, RIVER, ROCK, TERRAIN_NAMES, WATER)
+from .world import (BEACH, CAVE, FOREST, GRASS, LAKE, MOUNTAIN, OCEAN, RIVER, ROCK, SOIL, TERRAIN_NAMES, WATER, season_of)
 
 DIRS = [("north", 0, -1), ("north-east", 1, -1), ("east", 1, 0), ("south-east", 1, 1),
         ("south", 0, 1), ("south-west", -1, 1), ("west", -1, 0), ("north-west", -1, -1)]
@@ -108,7 +108,73 @@ def perceive(world, being) -> dict:
     if any(world.tile(x + dx * 2, y + dy * 2) == OCEAN for _, dx, dy in DIRS):
         heard.append("waves breaking")
     out["sounds"] = heard[:10]
+    out["senses"] = senses(world, being)
     return out
+
+
+def senses(world, being) -> list[str]:
+    """Light, sound, smell and touch as he would meet them, drawn only from what is really around him.
+    Short plain sentences; never anything that is not actually there."""
+    x, y = being.x, being.y
+    t, dl, w = world.tile(x, y), world.daylight(), world.weather["kind"]
+    wind, season, h = world.weather["wind"], season_of(world.minute), world.sun_hour()
+    temp = world.temperature(x, y)
+    fd = min((max(abs(f["x"] - x), abs(f["y"] - y)) for f in world.fires.values()), default=99)
+    near = world.near(x, y, 3)
+    def within(r, pred): return any(max(abs(o["x"] - x), abs(o["y"] - y)) <= r and pred(o) for o in near)
+    out = []
+    # light
+    if fd <= 2 and dl < 0.5:
+        out.append("orange firelight flickers over " + ("the rock walls and roof around you" if t == CAVE else "the ground around you") + ", and shadows jump")
+    elif t == CAVE:
+        out.append("the light inside the cave is dim and grey" if dl > 0.5 else "inside the cave it is almost completely dark")
+    elif dl <= 0.05:
+        out.append("darkness; you can make out only shapes close by")
+    elif dl < 0.5:
+        out.append("the light is low and soft, colours fading" if h > 12 else "pale early light is creeping over the land")
+    elif w == "clear":
+        out.append("bright sunlight; shadows lie sharp on the ground" if 9 <= h <= 15 else "long slanting sunlight turns everything golden")
+    if season == "winter" and dl > 0.05 and w in ("clear", "cloudy") and h < 10 and temp < 2 and t not in (CAVE,) + tuple(WATER):
+        out.append("a thin white frost stiffens the grass and glitters where the light hits it")
+    if w == "snow" and t != CAVE:
+        out.append("snowflakes drift down and melt on your skin")
+    # sound
+    if fd <= 2:
+        out.append("the crackle and pop of burning wood" + (" echoes off the stone" if t == CAVE else ""))
+    if w == "storm":
+        out.append("thunder rolls and the wind howls")
+    elif w == "rain":
+        out.append("rain drums on the rock above you" if t == CAVE else "rain patters on the ground and on your skin")
+    elif wind > 0.6 and t != CAVE:
+        out.append("the wind roars in your ears")
+    elif wind > 0.3 and t != CAVE:
+        out.append("wind hisses through the " + ("trees" if t == FOREST else "grass" if t == GRASS else "air"))
+    elif t == CAVE and fd > 2:
+        out.append("it is very quiet in here; small sounds echo")
+    if within(3, lambda o: o.get("animal") and not o.get("dead") and o["kind"] != "fish"):
+        out.append("something small moves and rustles nearby")
+    # smell
+    if fd <= 3:
+        out.append("the sharp smell of woodsmoke")
+    if within(1, lambda o: o.get("rot", 0) > 0.6):
+        out.append("a sour, rotten smell")
+    if within(1, lambda o: o.get("material") in ("berry", "fruit")):
+        out.append("a faint sweet smell of fruit")
+    if any(world.tile(x + dx, y + dy) == OCEAN for dx in range(-3, 4) for dy in range(-3, 4)):
+        out.append("salt on the air")
+    elif w in ("rain", "storm") or (t in (GRASS, FOREST, SOIL) and world.weather.get("cloud", 0) > 0.8):
+        out.append("the smell of wet earth")
+    # touch: under foot and on the skin
+    foot = {GRASS: "soft grass under your feet", FOREST: "springy leaf litter under your feet", BEACH: "gritty sand under your feet",
+            ROCK: "hard bare rock under your feet", MOUNTAIN: "loose, steep stone under your feet", CAVE: "cold dry stone under you",
+            SOIL: "loose turned earth under your feet"}.get(t)
+    if t in WATER: foot = "cold water around your legs"
+    if foot: out.append(foot)
+    if being.body.wet > 0.6:
+        out.append("your skin is cold and slick with water")
+    if fd > 1 and t != CAVE and temp < 4 and wind > 0.2:
+        out.append("the cold air bites at your skin")
+    return out[:8]
 
 
 def sky_words(world) -> str:

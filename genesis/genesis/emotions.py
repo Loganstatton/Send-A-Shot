@@ -59,6 +59,13 @@ class Emotions:
     # ------------------------------------------------------------ appraisal rules
     def appraise_tick(self, hours, body_needs, idle, alone_hours, has_goal):
         """Slow drifts from bodily state and circumstances."""
+        prev = getattr(self, "_prev_needs", None) or body_needs
+        self._prev_needs = dict(body_needs)
+        eased = {k: prev.get(k, 0) - v for k, v in body_needs.items()}
+        if eased.get("cold", 0) > 0.2:
+            self.bump("happiness", 0.15, "warmth returned to a cold body"); self.bump("fear", -0.1); self.bump("satisfaction", 0.08)
+        if max(body_needs.values() or [0]) < 0.2 and self.v["fear"] < 0.2:
+            self.bump("satisfaction", 0.01 * hours); self.bump("hope", 0.005 * hours)
         worst = max(body_needs.values()) if body_needs else 0
         if worst > 0.6:
             self.bump("sadness", 0.01 * hours); self.bump("happiness", -0.03 * hours); self.bump("fear", 0.01 * hours * worst)

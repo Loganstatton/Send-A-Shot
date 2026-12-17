@@ -11,6 +11,7 @@ from .world import CAVE, TERRAIN_NAMES, LAKE, MATERIALS, MOVE_COST, OCEAN, RIVER
 
 ACTIONS_HELP = """move {direction: north|north-east|east|south-east|south|south-west|west|north-west, steps: 1-20}
 go_to {target: a thing ref like "o12", or the name of a place you have named}
+look {direction}                         turn your head and look that way (north, north-east, ...)
 examine {target}                         look closely, touch, smell, weigh it in your hands ("ground" feels the place you stand)
 take {target}                            pick something up (you can carry limited weight)
 drop {item}
@@ -36,7 +37,7 @@ rest {hours}  sleep {hours}  wait {hours}
 reflect {}                               stop and think about your experiences
 """
 
-ACTION_NAMES = ["move", "go_to", "examine", "take", "drop", "eat", "drink", "strike", "rub", "cut", "bind", "carve", "shape", "dig",
+ACTION_NAMES = ["move", "go_to", "look", "examine", "take", "drop", "eat", "drink", "strike", "rub", "cut", "bind", "carve", "shape", "dig",
                 "plant", "build", "dismantle", "wear", "put", "throw", "mark", "speak", "name_place", "rest", "sleep", "wait", "reflect"]
 
 
@@ -126,7 +127,7 @@ def act_move(world, being, a):
             break
         if world.tile(nx, ny) in WATER:
             being.body.wet = 1.0
-        being.x, being.y = nx, ny
+        being.x, being.y = nx, ny; being.facing = d
         mins += c; moved += 1
         for i in being.held:
             o = world.objects.get(i)
@@ -135,6 +136,14 @@ def act_move(world, being, a):
         return _r(False, 1, stop)
     practice(being, "travel", 0.002 * moved)
     return _r(True, mins, f"You walk {moved} step{'s' if moved > 1 else ''} {a.get('direction')}." + (" " + stop if stop else "") + _cave_note(world, start, being), moved=moved)
+
+
+def act_look(world, being, a):
+    d = DIR_VEC.get(str(a.get("direction", "")).lower().replace(" ", "-"))
+    if not d:
+        return _r(False, 1, "You are not sure which way that is.")
+    being.facing = d
+    return _r(True, 1, f"You turn and look {a.get('direction')}.")
 
 
 def _route(world, being, tx, ty, near=False):
@@ -183,6 +192,7 @@ def act_go_to(world, being, a):
     mins, moved, start = 0, 0, (being.x, being.y)
     for nx, ny in _route(world, being, tx, ty, near=o is not None)[:40]:
         c = step_cost(world, being, nx, ny)
+        being.facing = (max(-1, min(1, nx - being.x)), max(-1, min(1, ny - being.y)))
         being.x, being.y = nx, ny; mins += c; moved += 1
         if world.tile(being.x, being.y) in WATER: being.body.wet = 1.0
         for i in being.held:

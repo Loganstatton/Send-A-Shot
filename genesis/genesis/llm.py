@@ -120,7 +120,7 @@ class OllamaClient:
 
     # ------------------------------------------------------------ generation
     def chat_json(self, system: str, user: str, schema: dict, purpose: str = "think",
-                  temperature: float = 0.8, max_tokens: int = 700, retries: int = 1) -> dict:
+                  temperature: float = 0.8, max_tokens: int = 700, retries: int = 1, images=None) -> dict:
         """Ask the model for a JSON object that follows `schema`.
 
         Uses Ollama structured outputs. Raises LLMError when no valid object

@@ -188,6 +188,11 @@ def make_handler(app: App):
                 if u.path == "/api/state":
                     st = sim.state(); st["perf"] = app.perf; st["slot"] = sim.store.slot; st["background"] = app.cfg.get("background_simulation")
                     return self._send(200, st)
+                if u.path == "/api/view":
+                    from . import vision
+                    with sim.lock:
+                        png = vision.render(sim.world, sim.being)
+                    return self._send(200, png, "image/png")
                 if u.path == "/api/map":
                     m = sim.map_data()
                     if m and q.get("tv") and q["tv"] == m.get("tv"):  # the client already has this terrain

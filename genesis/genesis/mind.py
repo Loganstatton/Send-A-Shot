@@ -23,6 +23,7 @@ from .body import Body
 from .emotions import Emotions
 from .llm import LLMError
 from .memory import SELF_KEYS, Memory
+from . import vision
 from .perception import perceive, where
 from .world import MATERIALS, MIN_PER_DAY, WATER, fmt_time
 
@@ -38,6 +39,10 @@ You may use ordinary words to think about things, but do not assume facts about 
 (for example, which things are safe to eat, what will happen, or what anything "is for"). Test, observe, and update.
 
 It can be curious, bored, careful, reckless, playful, idle, or stubborn. It can make mistakes.
+Its feelings are real forces in it: let them colour its thoughts and shape what it chooses. Fear makes it careful,
+curiosity pulls it toward the unknown, frustration makes it try something different, warmth and a full belly can bring
+contentment, and a first success can bring delight. Notice the world with all its senses, not only what is useful.
+Its hard-won lessons are things it truly knows: lean on them instead of re-testing what it has already learned.
 It can do things that serve no practical purpose. It can choose to do nothing.
 If a voice or anything unexplained occurs, it interprets it however its experience suggests. That could be trust,
 doubt, fear, indifference, curiosity, or something else. It owes no one obedience or belief.
@@ -117,6 +122,7 @@ class Being:
         self.last_voice_t = None
         self.inbox: list[dict] = []      # voice messages not yet perceived
         self.interrupts: list[str] = []
+        self.facing = (0, -1)          # the way it last walked; what its eyes look toward
         self.foods: dict[str, dict] = {}  # learned from outcomes: material -> {eaten, sick, nutrition}
         self.water_seen: list[list[int]] = []
         self.idle_hours = 0.0
@@ -155,6 +161,7 @@ class Mind:
         self.b, self.mem, self.llm = being, memory, llm
         self.log = log or (lambda *a, **k: None)
         self.last_error = ""
+        self.last_view, self.last_view_t = None, None
 
     # ------------------------------------------------------------ context
     def _context(self, world, perc, query, include_actions=True):
@@ -178,6 +185,8 @@ class Mind:
             lines.append("Within reach or close: " + "; ".join(f"[{t['ref']}] {t['what']} ({t['where']})" for t in perc["near"]))
         if perc["in_view"]:
             lines.append("Further off: " + "; ".join(f"[{t['ref']}] {t['what']} ({t['where']})" for t in perc["in_view"]))
+        if perc.get("senses"):
+            lines.append("Your senses: " + "; ".join(perc["senses"]) + ".")
         if perc["sounds"]:
             lines.append("You notice: " + "; ".join(perc["sounds"]))
         held = [f"[o{i}] {world.describe(world.objects[i])}" for i in b.held if i in world.objects]
@@ -185,6 +194,9 @@ class Mind:
         sens = b.body.sensations()
         lines.append("Your body: " + ("; ".join(sens) if sens else "nothing pressing"))
         lines.append("Feelings: " + b.emotions.words())
+        if max(b.body.needs().values()) < 0.3:
+            lines.append("Nothing presses on your body right now. You are free: you could wander somewhere you have never been, "
+                         "look closely at something, make or try something new, or simply sit and take in the world.")
         named = [p for p in b.places.values() if not p.get("habit")]  # habit spots are bookkeeping, not names it chose
         if named:
             lines.append("Places you have named: " + "; ".join(f"{p['name']} ({where(p['x'] - b.x, p['y'] - b.y)})" for p in named[:12]))
@@ -197,9 +209,13 @@ class Mind:
         rel = mem.recall(query, now, k=7)
         if rel:
             lines.append("\nMEMORIES THAT COME TO MIND:\n" + "\n".join(f"- ({_ago(now - m['t'])}) {m['what']}" + (f" -> {m['outcome']}" if m['outcome'] else "") for m in rel))
-        kn = mem.knowledge(query, 10)
+        sure = [k for k in mem.knowledge(None, 10) if k["confidence"] >= 0.75]
+        if sure:
+            lines.append("\nYOUR HARD-WON LESSONS (you know these from experience): " + "; ".join(k["statement"] for k in sure))
+        have = {k["statement"] for k in sure}
+        kn = [k for k in mem.knowledge(query, 14) if k["statement"] not in have][:8]
         if kn:
-            lines.append("\nWHAT YOU HAVE LEARNED: " + "; ".join(f"{k['statement']} ({int(k['confidence'] * 100)}% sure)" for k in kn))
+            lines.append("OTHER THINGS YOU HAVE LEARNED: " + "; ".join(f"{k['statement']} ({int(k['confidence'] * 100)}% sure)" for k in kn))
         bel = [x for x in mem.beliefs(0.15)][:10]
         if bel:
             lines.append("WHAT YOU SUSPECT ABOUT BIG QUESTIONS: " + "; ".join(f"{x['question']}: {x['hypothesis']} ({int(x['credence'] * 100)}%)" for x in bel))
@@ -208,6 +224,9 @@ class Mind:
             vs = [c for c in mem.conversation(12)]
             lines.append(f"\nTHE VOICE: you have perceived it {b.voice_heard} times; last {_ago(now - b.last_voice_t)}. Recent exchange: " +
                          " | ".join(f"{'voice' if c['who'] == 'creator' else 'you'}: {c['text'][:160]}" for c in vs[-4:]))
+        elif b.voice_heard and now - b.last_voice_t > 2 * MIN_PER_DAY and b.emotions.v.get("loneliness", 0) < 0.4:
+            # long silent: it has faded into the back of its mind; a short memory, not a presence to keep testing
+            lines.append(f"\n(Long ago an unseen voice spoke to you; it has been silent for {_ago(now - b.last_voice_t)}.)")
         elif b.voice_heard:
             # otherwise a background memory: the silence itself is something it can notice and wonder about
             theory = str(mem.self_model().get("the_voice") or "").strip()
@@ -233,6 +252,17 @@ class Mind:
         last_addr = getattr(b, "last_address_t", -10**9)
         return (b.last_voice_t or -1) > last_addr or t - last_addr >= 60
 
+    def sight(self, world):
+        """A picture of what its eyes see, when the mind can take pictures."""
+        if not getattr(self.llm, "sees", False):
+            return None
+        try:
+            png = vision.render(world, self.b)
+        except Exception as e:  # a drawing fault must never stop it thinking
+            self.last_error = f"sight: {e}"; return None
+        self.last_view, self.last_view_t = png, world.minute
+        return png if getattr(self.llm, "sees", False) else None
+
     def decide(self, world, fidelity="high"):
         b = self.b
         perc = perceive(world, b)
@@ -242,9 +272,14 @@ class Mind:
                "few actions, your intention, any changes to your goals, how this moment affects your feelings (small numbers), "
                "and how important this moment is to you (0-1).")
         may_address = bool(b.voice_heard)
-        if may_address:
+        if may_address and world.minute - (b.last_voice_t or 0) <= MIN_PER_DAY:
             ask += " You can speak to the voice at any time, about anything, or not at all; if you want to, put it in address_the_voice, otherwise leave it empty."
-        out = self.llm.chat_json(SYSTEM, ctx + ask, DECIDE_SCHEMA_VOICE if may_address else DECIDE_SCHEMA, purpose="decide")
+        view = self.sight(world)
+        if view:
+            ask = (f"\nThe picture is what your eyes see right now, looking {vision.facing_word(b)} from where you stand. "
+                   "Take it in as you would a view: shapes, colours, light, distance. To see another way, use look.") + ask
+        out = self.llm.chat_json(SYSTEM, ctx + ask, DECIDE_SCHEMA_VOICE if may_address else DECIDE_SCHEMA, purpose="decide",
+                                 **({"images": [view]} if view else {}))
         b.stats["llm_decisions"] += 1
         t = world.minute
         thought = str(out.get("thought", ""))[:600]
@@ -423,6 +458,12 @@ class Mind:
                 elif op == "progress":
                     self.mem.update_goal(match["id"], t, progress=why or text)
 
+    def _lessons(self, world, action, res, before, after, desc, t):
+        for text, conf in _lesson_text(world, action, res, before, after, desc):
+            new = not any(k["statement"] == text for k in self.mem.knowledge(None, 400))
+            self.mem.learn(text, conf, t)
+            if new: self.log("discovery", t, f"learned: {text}")
+
     # ------------------------------------------------------------ acting and learning
     def perform(self, world, action, source="llm", fidelity="high"):
         """Execute an action, then learn from what happened (no model call)."""
@@ -447,7 +488,7 @@ class Mind:
         novel = None
         if sig not in b.seen and res.get("ok", False) is not None:
             b.seen.add(sig)
-            if name not in ("move", "go_to", "rest", "wait", "sleep", "reflect") and len(b.seen) > 1:
+            if name not in ("move", "go_to", "look", "rest", "wait", "sleep", "reflect") and len(b.seen) > 1:
                 novel = res["text"][:80]
         b.emotions.appraise_result(res, before, after, novel, t)
         relief = sum(max(0.0, before[k] - after[k]) for k in before)
@@ -456,7 +497,7 @@ class Mind:
             (0.2 if res.get("made") else 0)
         imp = min(1.0, imp)
         desc = f"I tried to {name}" + _args_text(world, action.get("args") or {})
-        if name not in ("move", "go_to", "rest", "wait") or not res["ok"] or imp > 0.3:
+        if name not in ("move", "go_to", "look", "rest", "wait") or not res["ok"] or imp > 0.3:
             self.mem.add_episode(t, b.x, b.y, "action", desc, observed=res["text"], feeling=b.emotions.words(), belief=b.intention,
                                  outcome=res["text"], importance=imp, tags=tuple(m for m in mats if m))
         b.importance_since_reflect += imp
@@ -465,6 +506,7 @@ class Mind:
         if res.get("spoke"):
             self.mem.say(t, "being", res["spoke"])
             self.log("being_speaks", t, res["spoke"], mode="aloud")
+        self._lessons(world, action, res, before, after, desc, t)
         if res.get("fire") and "made_fire" not in b.seen:
             b.seen.add("made_fire"); self.log("discovery", t, "made fire for the first time", source=source)
         if res.get("made") and novel:
@@ -483,6 +525,28 @@ class Mind:
             self.log("discovery", t, "killed an animal for the first time" if "killed" not in b.seen else "killed an animal")
             b.seen.add("killed")
         return res
+
+
+def _lesson_text(world, action, res, before, after, desc):
+    """A few plain lessons drawn straight from what just happened, so they are never lost or re-tested."""
+    name = action.get("action")
+    if res.get("fire"):
+        return [(f"Fire can be made: {desc[len('I tried to '):]} gave a flame", 0.9),
+                ("Fine dry grass catches a spark and burns out within minutes; sticks laid in it catch and burn longer", 0.75)]
+    if res.get("ate") and res.get("nutrition", 0) > 0.05:
+        return [(f"Eating {res['ate'].replace('_', ' ')} eases hunger", 0.85)]
+    if res.get("drank") is True:
+        return [("Drinking from flowing or still fresh water takes thirst away", 0.9)]
+    if res.get("drank") is False:
+        return [("Sea water is salty and makes thirst worse", 0.9)]
+    if name in ("move", "go_to") and "inside the cave now" in res["text"]:
+        return [("Inside a cave the wind and rain cannot reach me", 0.85)]
+    if before.get("cold", 0) - after.get("cold", 0) > 0.25:
+        return [("Sitting close to a fire warms a cold body", 0.85)]
+    if res.get("made") and res.get("ok"):
+        o = world.objects.get(res["made"])
+        if o: return [(f"{desc[len('I tried to '):].capitalize()} can give {world.describe(o)}", 0.75)]
+    return []
 
 
 def _num(v, default):

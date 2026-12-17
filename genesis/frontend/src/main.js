@@ -364,6 +364,8 @@ R.inhabitant = () => {
   const b = S.being, body = b.body, V = vitals(body), p = b.perception || {};
   const list = a => (a || []).map(x => typeof x === "string" ? x : `${x.what}${x.where ? " — " + x.where : ""}`);
   return `<div class="row" style="margin-top:2px">${stateChip(b)}<span class="tag">Age ${esc(b.age)}</span>${b.voice_heard ? `<span class="tag">Has heard your voice ${b.voice_heard} times</span>` : ""}</div>
+    <h3>Through his eyes <span class="muted" style="text-transform:none;letter-spacing:0">(looking ${esc(b.facing || "north")}${b.sees ? "" : " · his mind is not receiving pictures"})</span></h3>
+    <img class="eyes" alt="What he sees" src="/api/view?m=${S.clock.minute}">
     <h3>Body</h3>
     ${V.map(x => `<div class="bigmeter"><div class="top"><span>${ic(x.icon)} ${x.lab}</span><span class="c-${x.w[1]}">${x.w[0]} <span class="muted small">${x.v.toFixed(2)}</span></span></div>${meter(x.v, x.w[1])}</div>`).join("")}
     ${body.pain > 0.02 ? `<div class="bigmeter"><div class="top"><span>Pain</span><span class="c-warn">${Math.round(body.pain * 100)}%</span></div>${meter(body.pain, "warn")}</div>` : ""}
@@ -372,6 +374,7 @@ R.inhabitant = () => {
     <h3>Holding</h3><div>${b.held.length ? b.held.map(h => `<span class="tag gold">${esc(h)}</span>`).join("") : '<span class="muted">Nothing</span>'}</div>
     <h3>What he can sense</h3>
     <dl class="kv"><dt>Ground</dt><dd>${esc(p.ground || "")}</dd><dt>Air</dt><dd>${esc(p.air || "")}</dd><dt>Sky</dt><dd>${esc(p.sky || "")}</dd><dt>Can see</dt><dd>${p.view_radius ?? "?"} steps</dd>
+    ${(p.senses || []).length ? `<dt>Senses</dt><dd>${p.senses.map(esc).join("; ")}</dd>` : ""}
     ${(p.sounds || []).length ? `<dt>Hears</dt><dd>${p.sounds.map(esc).join("; ")}</dd>` : ""}</dl>
     ${list(p.near).length ? `<h3>Within reach</h3><ul class="small">${list(p.near).map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
     ${list(p.in_view).length ? `<h3>In view</h3><ul class="small">${list(p.in_view).slice(0, 14).map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}

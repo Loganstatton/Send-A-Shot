@@ -14,6 +14,8 @@ Nothing is ever written into history that the simulation did not process.
 """
 from __future__ import annotations
 
+from . import vision as _vision
+
 import collections
 import hashlib
 import threading
@@ -438,6 +440,7 @@ class Simulation:
                     "held": [w.describe(w.objects[i]) for i in b.held if i in w.objects],
                     "places": [p for k, p in b.places.items() if not p.get("habit")],
                     "stats": b.stats, "voice_heard": b.voice_heard, "perception": perc,
+                    "facing": _vision.facing_word(b), "sees": bool(getattr(self.llm, "sees", False)),
                 },
                 "self_model": sm, "goals": mem.goals(), "beliefs": mem.beliefs(0.0)[:40],
                 "knowledge": mem.knowledge(None, 40), "memory_counts": mem.counts(), "retrieval": mem.retrieval_mode(),

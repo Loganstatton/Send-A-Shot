@@ -309,6 +309,58 @@ class WorldPhysics(unittest.TestCase):
         lg = self.w.add("log", self.b.x, self.b.y); self.w.ignite(lg, 0.7)
         self.assertIn("heat is on your face", perceive(self.w, self.b)["air"])
 
+    def test_senses_are_rich_and_true(self):
+        from genesis.perception import perceive
+        w, b = self.w, self.b
+        w.weather.update(kind="clear", wind=0.1, forced_until=10**9)
+        w.terrain[b.y][b.x] = "c"
+        lg = w.add("log", b.x, b.y); w.ignite(lg, 0.7)
+        w.minute = (w.minute // 1440) * 1440 + 22 * 60
+        s = " ".join(perceive(w, b)["senses"])
+        for bit in ("firelight", "crackle", "woodsmoke", "stone"):
+            self.assertIn(bit, s)
+        w.fires.clear(); lg["burning"] = False
+        self.assertNotIn("crackle", " ".join(perceive(w, b)["senses"]))
+
+    def test_lessons_are_kept_from_experience(self):
+        st = S.Store(tmpdir(), "lessons"); sim = Simulation(st, TestDoubleLLM(), seed=4)
+        w, b = sim.world, sim.being
+        w.weather.update(kind="clear", forced_until=10**9)
+        b.skills["firemaking"] = 1.0
+        fl = w.add("flint", b.x, b.y); fl["held_by"] = b.id; b.held.append(fl["id"])
+        w.add("dry_grass", b.x, b.y)
+        for _ in range(20):
+            if sim.mind.perform(w, {"action": "strike", "args": {"tool": f"o{fl['id']}", "target": "ground"}}).get("fire"): break
+        lessons = [k["statement"] for k in sim.memory.knowledge(None, 50)]
+        self.assertTrue(any("Fire can be made" in l for l in lessons), lessons)
+        ctx = sim.mind._context(w, __import__("genesis.perception", fromlist=["x"]).perceive(w, b), "")
+        self.assertIn("HARD-WON LESSONS", ctx)
+        st.close()
+
+    def test_he_can_see_and_turn_his_head(self):
+        from genesis import vision
+        import struct
+        png = vision.render(self.w, self.b)
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", png[16:24]), (vision.W, vision.H))
+        r = A.execute(self.w, self.b, {"action": "look", "args": {"direction": "south-west"}})
+        self.assertTrue(r["ok"]); self.assertEqual(vision.facing_word(self.b), "south-west")
+        self.w.terrain[self.b.y][self.b.x] = "c"; lg = self.w.add("log", self.b.x, self.b.y); self.w.ignite(lg, 0.7)
+        self.assertNotEqual(vision.render(self.w, self.b), png)
+
+    def test_pictures_reach_the_mind_when_it_can_see(self):
+        st = S.Store(tmpdir(), "sight"); llm = TestDoubleLLM(); llm.sees = True
+        seen = []
+        orig = llm.chat_json
+        def spy(system, user, schema, purpose="", **kw):
+            if purpose == "decide": seen.append(kw.get("images"))
+            return orig(system, user, schema, purpose, **kw)
+        llm.chat_json = spy
+        sim = Simulation(st, llm, seed=4)
+        sim.mind.decide(sim.world)
+        self.assertTrue(seen and seen[0] and seen[0][0][:4] == b"\x89PNG")
+        st.close()
+
     def test_sticks_in_burning_grass_usually_catch(self):
         caught = 0
         for seed in range(20):
