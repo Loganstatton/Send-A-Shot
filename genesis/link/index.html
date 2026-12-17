@@ -82,6 +82,7 @@ td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertic
       <button id="sp2" title="Fast">4×</button>
       <button id="sp3" title="Faster">15×</button>
       <button id="sp4" title="Fastest">60×</button>
+      <button id="sp5" title="As fast as this device can go" aria-label="Maximum speed">Max</button>
       <span class="sp"></span>
       <button id="fprev" aria-label="Previous being">‹</button>
       <button id="fol" title="Follow this being">A</button>
@@ -104,7 +105,7 @@ const G = window.Genesis;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), 2600); };
-const SPEEDS = [0, 4, 16, 60, 240];
+const SPEEDS = [0, 4, 16, 60, 240, Infinity];
 const ui = { tab: 'beings', who: 'A', follow: 'A', vt: 'all', zoom: innerWidth > 900 ? 14 : 11, cx: 0, cy: 0, speed: 1, memq: '' };
 let sim = null, expId = null, store = null, sample = null, dirty = false, lastSave = Date.now();
 
@@ -322,7 +323,7 @@ function render(force) {
   if (!sim) return;
   const now = performance.now(); if (!force && now - lastRender < 700) return; lastRender = now;
   const w = sim.world;
-  $('clock').textContent = `Day ${w.day} · ${String(Math.floor(w.hour)).padStart(2, '0')}:${String(w.tick % 60).padStart(2, '0')} · ${w.season} · ${w.weather.state} · ${Math.round(w.ambientTemp())}°C · ${sim.living().length} alive`;
+  $('clock').textContent = `Day ${w.day} · ${String(Math.floor(w.hour)).padStart(2, '0')}:${String(w.tick % 60).padStart(2, '0')} · ${w.season} · ${w.weather.state} · ${Math.round(w.ambientTemp())}°C · ${sim.living().length} alive` + (ui.speed === 5 && ui.tpsNow ? ` · ${Math.round(ui.tpsNow / 4)}×` : '');
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === ui.tab);
   const banner = $('banner');
   if (!sim.living().length) { banner.hidden = false; banner.textContent = 'No beings are left alive in this world. Start a new world in Lab.'; } else banner.hidden = true;
@@ -502,9 +503,16 @@ function frame(now) {
   if (sim) {
     const tps = SPEEDS[ui.speed];
     if (tps && !document.hidden) {
-      acc += tps * dt; let n = 0; const t0 = performance.now();
-      while (acc >= 1 && n < 300 && performance.now() - t0 < 30) { sim.step(); acc--; n++; dirty = true; }
-      if (acc > 30) acc = 30;
+      let n = 0; const t0 = performance.now();
+      if (tps === Infinity) { // run as many steps as fit in most of a frame
+        while (performance.now() - t0 < 40) { for (let k = 0; k < 20; k++) sim.step(); n += 20; }
+        acc = 0; dirty = true;
+      } else {
+        acc += tps * dt;
+        while (acc >= 1 && n < 300 && performance.now() - t0 < 30) { sim.step(); acc--; n++; dirty = true; }
+        if (acc > 30) acc = 30;
+      }
+      ui.tpsNow = n / Math.max(dt, 0.001);
     }
     drawMap(); render(false);
     if (dirty && Date.now() - lastSave > 45000) save();
