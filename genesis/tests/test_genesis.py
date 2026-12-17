@@ -135,6 +135,12 @@ class WorldPhysics(unittest.TestCase):
         b.body.tick(60, w, b.x, b.y)
         if w.shelter_at(b.x, b.y) < 0.5: self.assertAlmostEqual(b.body.wet, 0.1, places=2)
 
+    def test_digging_beside_a_root_plant_brings_up_a_root(self):
+        w = World(3); b = Being(w)
+        p = w.add("root_plant", b.x + 1, b.y, plant=True, stock=2)
+        r = A.act_dig(w, b, {})
+        self.assertIn("root", r["text"]); self.assertEqual(p["stock"], 1)
+
     def test_json_followed_by_more_text_is_read(self):
         from genesis.llm import _strip_fences
         self.assertEqual(json.loads(_strip_fences('{"thought": "eat {first}"} {"thought": "again"}')), {"thought": "eat {first}"})

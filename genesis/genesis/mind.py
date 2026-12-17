@@ -239,10 +239,13 @@ class Mind:
             b.importance_since_reflect += imp
         addr = str(out.get("address_the_voice") or "").strip()
         said = [c["text"] for c in self.mem.conversation(6) if c["who"] == "being"]
-        if addr and addr not in said:  # an identical repeat is not a new act of speaking
+        last_addr = getattr(b, "last_address_t", -10**9)
+        fresh = (b.last_voice_t or -1) > last_addr or t - last_addr >= 12 * 60
+        if addr and addr not in said and fresh:  # speaks up again only if the voice spoke since, or after half a day
             self.mem.say(t, "being", addr)
             self.mem.add_episode(t, b.x, b.y, "voice", f"I directed words inwardly at the voice: \"{addr}\"", importance=0.6, tags=("voice",))
             self.log("being_speaks", t, addr, mode="inward")
+            b.last_address_t = t
         first = out.get("action") or {}
         b.plan = [p for p in (out.get("plan") or []) if isinstance(p, dict) and p.get("action") in A.ACTION_NAMES][:5]
         return first

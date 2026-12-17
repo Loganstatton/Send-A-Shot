@@ -532,6 +532,11 @@ def act_dig(world, being, a):
             return _r(True, 40, f"You scrape at the rock and pry loose {world.describe(o)}.", made=o["id"])
         return _r(True, 30, "The rock is too hard; your fingers are raw.", pain=0.05)
     mins = 30 if tool else 60
+    plant = next((o for o in world.near(being.x, being.y, 1) if o.get("kind") == "root_plant" and o.get("stock", 0) > 0), None)
+    if plant:
+        plant["stock"] -= 1
+        o = world.add("root", being.x, being.y)
+        return _r(True, mins, "You dig around the plant's base and pull up a thick pale root.", made=o["id"])
     if t in (GRASS, FOREST, BEACH):
         world.terrain[being.y][being.x] = SOIL if t != BEACH else BEACH
         found = being.rng.random()

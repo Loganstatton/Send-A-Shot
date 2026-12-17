@@ -100,7 +100,7 @@ class App:
             if now - last_backup > self.cfg.get("backup_minutes", 15) * 60:
                 sim.save(backup=True); last_backup = now
 
-    def start_jump(self, minutes, fidelity):
+    def start_jump(self, minutes, fidelity, resume=0.0):
         if self.job_thread:
             raise RuntimeError("A time jump is already running.")
         sim = self.sim
@@ -122,6 +122,8 @@ class App:
                 traceback.print_exc(); sim.job["status"] = f"error: {e}"
             finally:
                 self.job_thread = None
+                if resume and not sim.error and sim.speed == 0:
+                    sim.speed = resume  # the clock carries on at the speed it had before the jump
         self.job_thread = threading.Thread(target=run, daemon=True)
         self.job_thread.start()
         return sim.job
@@ -237,8 +239,8 @@ def make_handler(app: App):
                     return self._send(200, {"fidelity": sim.fidelity})
                 if u.path == "/api/jump":
                     mins = int(float(body.get("amount", 1)) * UNITS.get(body.get("unit", "hours"), 60))
-                    sim.speed = 0
-                    return self._send(200, app.start_jump(mins, body.get("fidelity", "auto")))
+                    resume, sim.speed = sim.speed, 0
+                    return self._send(200, app.start_jump(mins, body.get("fidelity", "auto"), resume=resume))
                 if u.path == "/api/jump/stop":
                     app.job_stop = True
                     return self._send(200, {"ok": True})
