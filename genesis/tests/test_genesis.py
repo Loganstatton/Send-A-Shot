@@ -371,6 +371,19 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(any("voice" in e["kind"] for e in sim.memory.recent_episodes(20)))
         st.close()
 
+    def test_voice_reaches_an_unconscious_being_as_a_dream(self):
+        st = S.Store(self.d, "dream"); llm = TestDoubleLLM()
+        sim = Simulation(st, llm, seed=7); b, w = sim.being, sim.world
+        b.body.unconscious_until = w.minute + 8 * 60; b.body.integrity = 0.3
+        sim.send_message("Dig for roots near the river.")
+        sim.advance(60, "high")
+        self.assertTrue(b.body.unconscious(w.minute))                       # the dream does not wake it
+        self.assertEqual(sim.memory.conversation()[1]["text"], "Who are you?")  # it answered inwardly, at once
+        self.assertTrue(any("in a dream" in e["what"] for e in sim.memory.recent_episodes(20)))
+        self.assertTrue(any("in a dream" in f.get("mode", "") for f in sim.feed if f["kind"] == "voice_reply"))
+        self.assertTrue(any("Dig for roots" in i for i in b.interrupts))     # remembered when it wakes
+        st.close()
+
     def test_world_command_changes_world_and_is_admin_only(self):
         st = S.Store(self.d, "d"); llm = TestDoubleLLM()
         sim = Simulation(st, llm, seed=7)

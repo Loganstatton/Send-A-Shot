@@ -247,7 +247,7 @@ class Mind:
         b.plan = [p for p in (out.get("plan") or []) if isinstance(p, dict) and p.get("action") in A.ACTION_NAMES][:5]
         return first
 
-    def respond_to_voice(self, world, msg, fidelity="high"):
+    def respond_to_voice(self, world, msg, fidelity="high", dream=False):
         b, t = self.b, world.minute
         b.voice_heard += 1
         prev = b.last_voice_t
@@ -257,8 +257,14 @@ class Mind:
         perc = perceive(world, b)
         ctx = self._context(world, perc, "voice " + msg["text"], include_actions=False)
         first = b.voice_heard == 1
-        event = ("\nSOMETHING HAPPENS: words arise in your awareness. They are not your own thought and they did not come "
-                 "through your ears; there is no one in sight. The words are:\n\u00ab" + msg["text"] + "\u00bb\n")
+        if dream:
+            event = ("\nRIGHT NOW your body has given out: you are unconscious and lying still. You cannot see, hear, feel or move, "
+                     "and you cannot act. What is described above is what you last knew before the darkness. In the darkness, "
+                     "as in a dream, words arise. They are not your own thought. The words are:\n\u00ab" + msg["text"] + "\u00bb\n"
+                     "You cannot speak aloud while unconscious; you can only reply inwardly or stay silent.\n")
+        else:
+            event = ("\nSOMETHING HAPPENS: words arise in your awareness. They are not your own thought and they did not come "
+                     "through your ears; there is no one in sight. The words are:\n\u00ab" + msg["text"] + "\u00bb\n")
         if first:
             event += "Nothing like this has ever happened to you before.\n"
         elif prev is not None:
@@ -270,9 +276,13 @@ class Mind:
         interp = str(out.get("interpretation", ""))[:600]
         thought = str(out.get("thought", ""))[:600]
         mode = out.get("response_mode", "stay_silent")
+        if dream and mode == "speak_aloud":
+            mode = "reply_inwardly"  # an unconscious body makes no sound
         resp = str(out.get("response") or "").strip()[:800]
         imp = max(0.6, _num(out.get("importance"), 0.8))
-        self.mem.add_episode(t, b.x, b.y, "voice", f"Words appeared in my mind from outside me: \"{msg['text']}\"", observed=interp,
+        heard = (f"While I was unconscious, in a dream, words came to me from outside me: \"{msg['text']}\"" if dream
+                 else f"Words appeared in my mind from outside me: \"{msg['text']}\"")
+        self.mem.add_episode(t, b.x, b.y, "voice", heard, observed=interp,
                              feeling=b.emotions.words(), belief=interp, outcome=(f"I {mode.replace('_', ' ')}" + (f": \"{resp}\"" if resp and mode != 'stay_silent' else "")),
                              importance=imp, tags=("voice",))
         b.importance_since_reflect += imp
@@ -290,7 +300,7 @@ class Mind:
             world.events.append({"t": t, "kind": "speech", "x": b.x, "y": b.y, "text": f'A voice says: "{resp}"', "loud": False, "speaker": b.id})
         if reply:
             self.mem.say(t, "being", resp)
-        self.log("voice_reply", t, resp if reply else "", interpretation=interp, thought=thought, mode=mode)
+        self.log("voice_reply", t, resp if reply else "", interpretation=interp, thought=thought, mode=mode + (" (in a dream)" if dream else ""))
         b.plan = []  # the moment interrupts whatever it was doing
         return reply
 

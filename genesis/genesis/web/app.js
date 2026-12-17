@@ -176,7 +176,8 @@ TABS.talk = async () => {
     if (m.kind === "creator_message") return `<div class="msg you"><div class="who">You · ${fmtT(m.t)}</div>${esc(m.text)}</div>`;
     if (m.kind === "voice_reply") {
       const d = m.data || {};
-      const head = d.mode === "stay_silent" || !m.text ? "It chose not to answer" : d.mode === "speak_aloud" ? "It answered aloud" : "It answered inwardly";
+      const md = d.mode || "", dream = md.includes("dream") ? " (in a dream, while blacked out)" : "";
+      const head = (md.startsWith("stay_silent") || !m.text ? "It chose not to answer" : md.startsWith("speak_aloud") ? "It answered aloud" : "It answered inwardly") + dream;
       return `<div class="msg it"><div class="who">${head} · ${fmtT(m.t)}</div>${m.text ? esc(m.text) : ""}
         <div class="small muted">How it read the voice: ${esc(d.interpretation)}${d.thought ? "<br>Its thought: " + esc(d.thought) : ""}</div></div>`;
     }

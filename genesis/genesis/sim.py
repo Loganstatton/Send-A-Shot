@@ -200,19 +200,24 @@ class Simulation:
             b.emotions.appraise_event("collapse", w.minute)
             self._log("collapse", w.minute, "The inhabitant collapsed and lost consciousness.")
             return False
-        if b.inbox and not b.body.unconscious(w.minute):
+        if b.inbox:
             msg = b.inbox.pop(0)
-            if b.body.asleep:
+            dream = b.body.unconscious(w.minute)
+            if not dream and b.body.asleep:
                 b.body.asleep = False
                 mem.note(w.minute, "I was woken by words in my mind.", "voice")
             try:
-                reply = self.mind.respond_to_voice(w, msg, fid)
+                reply = self.mind.respond_to_voice(w, msg, fid, dream=dream)
             except LLMError as e:
                 b.inbox.insert(0, msg)
                 self.error = str(e); self._log("error", w.minute, f"The mind could not think: {e}"); self.speed = 0.0
                 raise
             if reply:
-                self._log("being_speaks", w.minute, reply["text"], mode=reply["mode"])
+                self._log("being_speaks", w.minute, reply["text"], mode=reply["mode"] + (" (in a dream)" if dream else ""))
+            if dream:  # blacked out: the words reached it as a dream, and are remembered on waking
+                b.interrupts.append(f"You remember a dream from the darkness: words came to you, \u00ab{msg['text']}\u00bb.")
+                b.plan = []
+                return False  # it stays unconscious; time goes on
             b.busy_until = w.minute + 2; b.current = None
             return True
         return False
