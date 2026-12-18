@@ -34,13 +34,14 @@ throw {item, direction}
 mark {target, text}                      scratch signs into a surface; text = what you mean them to record
 speak {text}                             make sounds aloud with your voice
 name_place {name}                        give the place where you stand a name, so you can return to it
+name {target, name}                      give a name to an animal or a thing within reach
 unwind {}                                lie back and let your mind go quiet: watch the sky or the fire, listen, hum to yourself
 rest {hours}  sleep {hours}  wait {hours}  (you can lie down to sleep whenever you like)
 reflect {}                               stop and think about your experiences
 """
 
 ACTION_NAMES = ["move", "go_to", "look", "examine", "take", "drop", "eat", "drink", "strike", "rub", "cut", "bind", "carve", "shape", "dig",
-                "plant", "build", "dismantle", "wear", "put", "throw", "mark", "speak", "name_place", "rest", "sleep", "wait", "reflect", "unwind"]
+                "plant", "build", "dismantle", "wear", "put", "throw", "mark", "speak", "name_place", "name", "rest", "sleep", "wait", "reflect", "unwind"]
 
 # How hard each kind of activity works the body (1 = ordinary handling and walking on easy ground).
 EXERTION = {"move": 1.3, "go_to": 1.3, "dig": 2.6, "rub": 2.4, "strike": 1.8, "cut": 1.5, "carve": 1.5, "build": 2.0, "dismantle": 2.0,
@@ -113,7 +114,7 @@ def practice(being, name, amount=0.02):
 
 PRIMARY_ARG = {"take": "target", "examine": "target", "go_to": "target", "dismantle": "target", "move": "direction", "look": "direction",
                "eat": "item", "drop": "item", "put": "item", "wear": "item", "plant": "item", "build": "item", "throw": "item",
-               "speak": "text", "name_place": "name", "sleep": "hours", "rest": "hours", "wait": "hours", "unwind": "hours"}
+               "speak": "text", "name_place": "name", "name": "target", "sleep": "hours", "rest": "hours", "wait": "hours", "unwind": "hours"}
 
 
 def normalize(action):
@@ -125,6 +126,10 @@ def normalize(action):
         return {"action": "", "args": {}}
     name = str(action.get("action") or "").strip()
     args = action.get("args")
+    if name in ("give", "feed", "offer"):   # holding food out to an animal is putting it where the animal is
+        name = "put"
+        if isinstance(args, dict):
+            args = dict(args); args.setdefault("into", args.pop("to", None) or args.pop("target", None) or args.pop("animal", None))
     if isinstance(args, str):
         try:
             import json as _json
@@ -373,6 +378,9 @@ def act_examine(world, being, a):
         if not ref or any(w in ref for w in GROUND_WORDS) and not re.match(r"\s*o?\d", ref):
             return _examine_ground(world, being)
         return _r(False, 1, "You cannot reach that to examine it. Only things one step away or closer, or what you hold, can be examined; you can also examine \"ground\" to feel where you stand.")
+    if o.get("companion"):
+        from .companion import examine as _dog_examine
+        return _r(True, 3, _dog_examine(world, o), examined=o["id"], calmed=o.get("bond", 0) > 0.2)
     m = MATERIALS.get(o.get("material") or "", {})
     feel = []
     if m:
@@ -456,6 +464,8 @@ def act_take(world, being, a):
         if what:
             return _r(False, 2, f"There are no {what} on it to take right now." + (" The tree itself is rooted far too firmly to move." if o["kind"] == "tree" else ""))
         return _r(False, 2, "Nothing comes away in your hands.")
+    if o.get("companion"):
+        return _r(False, 2, "The dog wriggles in your arms and licks your face; it is too heavy and squirming to carry. You set it back down.")
     if o.get("animal") and not o.get("dead"):
         if o["kind"] == "fish":
             if being.rng.random() < 0.05 + 0.3 * skill(being, "fishing"):
@@ -561,6 +571,10 @@ def act_strike(world, being, a):
         if tool and tool.get("material") in ("flint", "pyrite"):
             return _sparks(world, being, tool, None)
         return _r(True, 2, "You strike the ground. Dust jumps." if tool else "You punch the ground and hurt your knuckles.", pain=0 if tool else 0.05)
+    if target.get("companion"):
+        target["bond"] = max(0.0, target.get("bond", 0) - 0.3)
+        target["hp"] = target.get("hp", 1) - 0.15 * (1 + force)
+        return _r(True, 2, "The dog yelps and cowers away from you, ears flat, watching you warily.")
     if target.get("animal") and not target.get("dead"):
         spec_danger = {"boar": 0.5, "deer": 0.1}.get(target["kind"], 0)
         hit = being.rng.random() < 0.15 + 0.4 * skill(being, "hunting") + (0.15 if tool and tool.get("sharpness", 0) > 0.5 else 0)
@@ -918,6 +932,14 @@ def act_put(world, being, a):
     if not tgt:
         return _r(False, 1, "You cannot reach where you want to put it.")
     being.held.remove(o["id"]); o["held_by"] = None; o["x"], o["y"] = tgt["x"], tgt["y"]
+    if tgt.get("companion"):
+        from .companion import DOG_FOODS, DOG_SCRAPS
+        m = o.get("material")
+        if m in DOG_FOODS or m in DOG_SCRAPS and tgt.get("satiety", 1) < 0.45:
+            return _r(True, 2, "You hold it out to the dog.")
+        if tgt.get("satiety", 1) > 0.9 and m in DOG_FOODS:
+            return _r(True, 2, "You hold it out to the dog. It sniffs it but is too full to want it now; you leave it by its paws.")
+        return _r(True, 2, "You hold it out to the dog. It sniffs it and turns its head away; it does not want that. You leave it on the ground.")
     return _r(True, 2, f"You put it on {world.describe(tgt)}.")
 
 
@@ -966,6 +988,22 @@ def act_name_place(world, being, a):
         return _r(False, 1, "You need a name.")
     being.places[name.lower()] = {"name": name, "x": being.x, "y": being.y, "named_at": world.minute}
     return _r(True, 1, f"You will remember this place as {name}.")
+
+
+def act_name(world, being, a):
+    """Giving something a name: an animal comes to know its name the more it hears it."""
+    name = str(a.get("name") or "").strip()[:30]
+    o = resolve(world, being, a.get("target"), reach=2)
+    if not o:
+        if name and not a.get("target"):
+            return act_name_place(world, being, {"name": name})
+        return _r(False, 1, "There is nothing like that close enough to name.")
+    if not name:
+        return _r(False, 1, "You need a name.")
+    o["name"] = name
+    if o.get("companion"):
+        return _r(True, 2, f"You say \"{name}\" to the dog, again and again. It cocks its head at the sound.")
+    return _r(True, 1, f"You will think of it as {name}.")
 
 
 def act_rest(world, being, a):
@@ -1027,7 +1065,11 @@ def act_unwind(world, being, a):
         text = "You sit in the dim quiet of the cave and let your breathing slow."
     else:
         text = "You lie back and watch the clouds drift. You hum a few low sounds to yourself, and the tightness in you loosens."
-    being.body.calm = min(1.0, being.body.calm + 0.5 * min(1.0, h / 0.5))
+    from .companion import comfort as _dog_near
+    dog = _dog_near(world, being)
+    if dog:
+        text += " The dog settles against you and rests its head on your leg; its warmth seeps into you."
+    being.body.calm = min(1.0, being.body.calm + (0.6 if dog else 0.5) * min(1.0, h / 0.5))
     return _r(True, int(h * 60), text, resting=True, calmed=True)
 
 

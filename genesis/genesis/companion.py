@@ -1,0 +1,125 @@
+"""A companion animal: a dog that stays with him, needs food and water, and grows attached to whoever cares for it.
+
+It follows him, drinks by itself when he leads it to fresh water, and eats meat or fish he gives it (fruit, berries
+and roots only when it is hungry). It grows weak if he neglects it, and can starve. Its state reaches him only as
+things he could notice: whining, panting, ribs showing, a wagging tail, warmth against his side at night.
+"""
+from .world import LAKE, RIVER, OCEAN, MOUNTAIN
+
+DOG_FOODS = {"meat": 0.45, "fish": 0.35}            # what a dog eats gladly
+DOG_SCRAPS = {"root": 0.12, "fruit": 0.08, "berry": 0.05, "mushroom": 0.05}   # what it eats only when hungry
+FRESH = (LAKE, RIVER)
+
+
+def dogs(world):
+    return [o for o in world.objects.values() if o.get("companion") and not o.get("dead")]
+
+
+def make_dog(world, x, y, owner):
+    return world.add("dog", x, y, animal=True, companion=True, hp=1.0, mass=18, satiety=0.8, hydration=0.8,
+                     bond=0.3, owner=owner, starving=0.0)
+
+
+def describe(o) -> str:
+    d = "a shaggy brown dog with a wagging tail"
+    if o.get("name"): d = f"{o['name']}, " + d
+    if o.get("dead"): return d.replace(" with a wagging tail", "") + " lying still"
+    return d
+
+
+def _near_fresh(world, x, y):
+    return any(world.tile(x + dx, y + dy) in FRESH for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+
+
+def _step_toward(world, o, tx, ty, steps):
+    for _ in range(steps):
+        if max(abs(o["x"] - tx), abs(o["y"] - ty)) <= 1: return
+        nx = o["x"] + (tx > o["x"]) - (tx < o["x"]); ny = o["y"] + (ty > o["y"]) - (ty < o["y"])
+        if not world.inside(nx, ny) or world.tile(nx, ny) in (OCEAN, MOUNTAIN):
+            nx, ny = tx, ty                     # it finds its own way round and catches up with him
+        o["x"], o["y"] = nx, ny
+
+
+def tick(world, being, minutes) -> list[str]:
+    """Advance every dog; returns what he notices at the moment it happens (eating, drinking, dying)."""
+    out = []
+    for o in dogs(world):
+        if o["held_by"] is not None: continue
+        o["satiety"] = max(0.0, o.get("satiety", 0.8) - minutes / (36 * 60))     # empty in about a day and a half
+        o["hydration"] = max(0.0, o.get("hydration", 0.8) - minutes / (20 * 60))  # dry in under a day
+        near_him = max(abs(o["x"] - being.x), abs(o["y"] - being.y))
+        # follow him; a dog that trusts him stays at his heel, a wary one hangs back a little
+        if near_him > (1 if o.get("bond", 0) > 0.2 else 3):
+            _step_toward(world, o, being.x, being.y, max(2, int(minutes * 3)))
+        near_him = max(abs(o["x"] - being.x), abs(o["y"] - being.y))
+        # drink
+        if o["hydration"] < 0.75 and _near_fresh(world, o["x"], o["y"]):
+            was = o["hydration"]; o["hydration"] = 1.0
+            if near_him <= 3 and was < 0.5: out.append("The dog laps noisily at the water for a long time, then shakes itself, spraying you.")
+        # eat food lying where it can reach it
+        for f in world.near(o["x"], o["y"], 1):
+            if f["held_by"] is not None or f.get("plant") or f.get("animal") or f.get("burning"): continue
+            m = f.get("material")
+            gain = DOG_FOODS.get(m) or (DOG_SCRAPS.get(m) if o["satiety"] < 0.45 else None)
+            if not gain or o["satiety"] > 0.9: continue
+            if f.get("cooked"): gain *= 1.3
+            gain *= min(2.0, max(0.5, f.get("mass", 1)))
+            o["satiety"] = min(1.0, o["satiety"] + gain)
+            world.remove(f["id"])
+            if near_him <= 2:
+                o["bond"] = min(1.0, o.get("bond", 0) + 0.06)
+                out.append(f"The dog snatches up {world.describe(f)} and gulps it down, then looks up at you, tail wagging.")
+            break
+        # neglect: hunger and thirst wear it down; sated and watered it recovers
+        if o["satiety"] <= 0 or o["hydration"] <= 0:
+            o["starving"] = o.get("starving", 0) + minutes
+            o["hp"] = o.get("hp", 1.0) - minutes / (60 * (24 if o["hydration"] <= 0 else 72))
+        else:
+            o["starving"] = 0
+            o["hp"] = min(1.0, o.get("hp", 1.0) + minutes / (24 * 60))
+        if near_him <= 2:
+            o["bond"] = min(1.0, o.get("bond", 0) + minutes / (60 * 24 * 20))  # time spent together
+        if o["hp"] <= 0:
+            o["dead"] = True; o["animal"] = False; o["companion"] = False; o["died_t"] = world.minute
+            world._emit("companion_died", o["x"], o["y"], text="The dog lies still. Its sides no longer rise and fall.", loud=True, obj=o["id"])
+    return out
+
+
+def senses(world, being) -> list[str]:
+    """What his companion looks, sounds and feels like right now."""
+    out = []
+    for o in dogs(world):
+        d = max(abs(o["x"] - being.x), abs(o["y"] - being.y))
+        if d > 3: continue
+        s, h = o.get("satiety", 1), o.get("hydration", 1)
+        if s < 0.15 or h < 0.15:
+            out.append("the dog is listless and weak; its ribs show and it barely lifts its head")
+        elif h < 0.35:
+            out.append("the dog pants hard, tongue hanging out, and keeps sniffing about as if looking for water")
+        elif s < 0.35:
+            out.append("the dog whines and nudges your hands, sniffing for food")
+        elif being.body.asleep or being.current in ("rest", "sleep", "unwind"):
+            out.append("the dog lies curled against you, warm, its breathing slow")
+        elif d <= 1:
+            out.append("the dog trots at your side, tail wagging" if o.get("bond", 0) > 0.4 else "the dog follows a few steps behind you, watching you")
+    return out
+
+
+def examine(world, o) -> str:
+    feel = ["warm and furry under your hand"]
+    s, h = o.get("satiety", 1), o.get("hydration", 1)
+    feel.append("its belly is round and full" if s > 0.7 else "it feels lean" if s > 0.35 else "you can feel every rib; it is hungry")
+    feel.append("its nose is cold and wet" if h > 0.4 else "its nose is dry and its tongue sticky; it needs water")
+    b = o.get("bond", 0)
+    feel.append("it leans its whole weight into you and licks your hand" if b > 0.6 else
+                "it licks your fingers and its tail thumps" if b > 0.3 else "it lets you touch it but stays tense, ready to pull away")
+    if o.get("hp", 1) < 0.5: feel.append("it is weak and trembling")
+    return f"{describe(o).capitalize()}: " + ", ".join(feel) + "."
+
+
+def comfort(world, being):
+    """A trusted dog close by eases loneliness and helps him settle."""
+    for o in dogs(world):
+        if max(abs(o["x"] - being.x), abs(o["y"] - being.y)) <= 1 and o.get("bond", 0) > 0.2:
+            return o
+    return None

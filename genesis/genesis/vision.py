@@ -270,8 +270,9 @@ def _draw_thing(v, img, depth, fwd, sx, base, o):
         col = {"fruit": (226, 190, 60), "berry": (200, 40, 50), "dark_berry": (70, 30, 80), "root": (220, 210, 180),
                "mushroom": (150, 110, 80), "pale_mushroom": (225, 225, 215), "meat": (150, 50, 50), "fish": (160, 170, 180)}[k]
         _ellipse(v, img, depth, sx, sy - 0.1 * px, 0.14 * px, 0.12 * px, lit(col), fwd)
-    elif k in ("rabbit", "deer", "boar") and o.get("animal"):
-        hgt, wd, col = {"rabbit": (0.3, 0.35, (120, 100, 80)), "deer": (1.4, 1.5, (140, 100, 62)), "boar": (0.9, 1.3, (70, 56, 46))}[k]
+    elif k in ("rabbit", "deer", "boar", "dog") and (o.get("animal") or k == "dog"):
+        hgt, wd, col = {"rabbit": (0.3, 0.35, (120, 100, 80)), "deer": (1.4, 1.5, (140, 100, 62)), "boar": (0.9, 1.3, (70, 56, 46)),
+                        "dog": (0.6 if not o.get("dead") else 0.3, 0.9, (128, 88, 52))}[k]
         _ellipse(v, img, depth, sx, sy - hgt * 0.55 * px, wd / 2 * px, hgt / 2 * px, lit(col), fwd)
     elif k == "structure":
         hgt = max(0.8, o.get("height", 1) or 1)

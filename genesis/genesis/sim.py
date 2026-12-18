@@ -22,6 +22,7 @@ import threading
 import time
 
 from . import actions as A
+from . import companion
 from .llm import LLMError
 from .memory import Memory
 from .mind import Being, Mind
@@ -141,6 +142,10 @@ class Simulation:
         w, b = self.world, self.being
         active = b.busy_until > w.minute and b.current not in ("rest", "wait", "sleep", "unwind")
         w.step(minutes)
+        for txt in companion.tick(w, b, minutes):
+            if not b.body.asleep and not b.body.sleep_at and not b.body.unconscious(w.minute):
+                b.interrupts.append(txt)
+            self._log("companion", w.minute, txt)
         self.meta.setdefault("sim_minutes_by_fidelity", {}).setdefault(fid, 0)
         self.meta["sim_minutes_by_fidelity"][fid] += minutes
         worn = w.objects.get(b.worn)
@@ -157,6 +162,8 @@ class Simulation:
         alone = (w.minute - b.last_voice_t) / 60 if b.last_voice_t is not None else (w.minute - b.born) / 60
         idle = b.current in ("rest", "wait", None)
         b.emotions.appraise_tick(h, b.body.needs(), idle, alone, bool(self.memory.goals(n=1)))
+        if companion.comfort(w, b):   # a dog that trusts him, close at hand: he is not entirely alone
+            b.emotions.bump("loneliness", -0.03 * h); b.emotions.bump("attachment", 0.01 * h)
         for i in b.held:
             o = w.objects.get(i)
             if o: o["x"], o["y"] = b.x, b.y
@@ -166,7 +173,7 @@ class Simulation:
             if ev["kind"] == "rotted_away" and ev.get("holder") == b.id:
                 b.held = [i for i in b.held if i in w.objects]
                 if not b.body.unconscious(w.minute): b.interrupts.append(ev["text"])
-            if ev["kind"] in ("storm_start", "lightning", "fire_start", "fire_spread", "structure_collapse", "eclipse", "plant_grown", "gravity_return", "fire_out", "fire_burnt_out"):
+            if ev["kind"] in ("storm_start", "lightning", "fire_start", "fire_spread", "structure_collapse", "eclipse", "plant_grown", "gravity_return", "fire_out", "fire_burnt_out", "companion_died"):
                 if (b.body.asleep or b.body.sleep_at) and not ev.get("loud") and ev["kind"] not in ("fire_spread", "structure_collapse"):
                     continue  # quiet things (a fire dying down, a plant growing) do not wake a sleeper; he finds them when he wakes
                 near = ev.get("x") is None or max(abs(ev["x"] - b.x), abs(ev["y"] - b.y)) <= (25 if ev.get("loud") else r)
@@ -175,6 +182,10 @@ class Simulation:
                     if ev.get("loud"): b.emotions.appraise_event("loud", w.minute, text=ev["text"])
                     if ev["kind"] == "structure_collapse" and ev.get("owner") == b.id:
                         b.emotions.appraise_event("own_structure_lost", w.minute)
+                    if ev["kind"] == "companion_died":
+                        b.emotions.bump("sadness", 0.6, "the dog died", w.minute); b.emotions.bump("loneliness", 0.4)
+                        self.memory.add_episode(w.minute, b.x, b.y, "event", "The dog died. It lay still and its sides stopped moving.", importance=0.95)
+                        self._log("companion", w.minute, "the dog died")
                     if ev["kind"] == "plant_grown":
                         p = w.objects.get(ev.get("obj"))
                         if p and p.get("planted_by") == b.id:
@@ -504,9 +515,10 @@ class Simulation:
             w = self.world
             objs = [{"id": o["id"], "k": o["kind"], "x": o["x"], "y": o["y"], "b": bool(o.get("burning")), "s": o.get("stock", 0), "sh": o.get("shelter", 0),
                      **({"n": len(o.get("parts") or []), "st": o.get("stability", 0)} if o["kind"] == "structure" else {}),
-                     **({"sz": round(o.get("size", 1), 2)} if o.get("plant") else {})}
+                     **({"sz": round(o.get("size", 1), 2)} if o.get("plant") else {}),
+                     **({"nm": o.get("name"), "dd": bool(o.get("dead"))} if o["kind"] == "dog" else {})}
                     for o in w.objects.values() if o["held_by"] is None and (o.get("plant") or o.get("animal") or o.get("burning")
-                                                                             or o["kind"] in MAP_KINDS)]
+                                                                             or o["kind"] in MAP_KINDS or o["kind"] == "dog")]
             places = [{"name": p["name"], "x": p["x"], "y": p["y"]} for p in self.being.places.values() if not p.get("habit")]
             terrain = ["".join(r) for r in w.terrain]
             elev = [[round(v, 3) for v in r] for r in w.elev]

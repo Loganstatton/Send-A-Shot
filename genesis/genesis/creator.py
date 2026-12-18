@@ -12,12 +12,12 @@ while it is awake, it perceives the change as it would any sudden change.
 from __future__ import annotations
 
 from .perception import DIR_VEC, view_radius
-from .world import (APPEARANCE, BEACH, CAVE, FOREST, GRASS, LAKE, MATERIALS, MIN_PER_DAY, MIN_PER_YEAR, MOUNTAIN, OCEAN, ROCK, TILE_M)
+from .world import (ANIMAL_KINDS, APPEARANCE, BEACH, CAVE, FOREST, GRASS, LAKE, MATERIALS, MIN_PER_DAY, MIN_PER_YEAR, MOUNTAIN, OCEAN, ROCK, TILE_M)
 
 OPS = {
     "set_weather": "args {kind: clear|cloudy|rain|storm|snow|fog, hours}",
     "set_sky_color": "args {color: a colour word, or null for normal}",
-    "place_object": "args {kind: one of " + ", ".join(sorted(k for k in APPEARANCE if k not in ('composite', 'carving'))) + "; direction; distance_m; count}",
+    "place_object": "args {kind: one of " + ", ".join(sorted([k for k in APPEARANCE if k not in ('composite', 'carving')] + list(ANIMAL_KINDS))) + "; direction; distance_m; count}. A 'dog' is a living companion that follows the inhabitant and must be fed and watered by him",
     "terrain": "args {feature: mountain|hill|island|lake|forest|meadow, direction, distance_m, size_m}",
     "cave": "args {direction, distance_m} makes a rock outcrop with a cave mouth (full shelter from rain and cold) at that spot; distance 0 puts it right where he stands",
     "start_fire": "args {direction (or \"fire\" for the fire nearest him, to add to it), distance_m, hours: how long it should burn, 1-12 (default about 5)}",
@@ -93,13 +93,21 @@ def execute(sim, commands: list[dict]) -> list[str]:
                 if not b.body.asleep: seen_changes.append(f"The sky has changed colour: it is now {w.sky['color'] or 'its usual colour again'}.")
                 results.append(f"sky colour: {w.sky['color'] or 'normal'}")
             elif op == "place_object":
-                kind = str(a.get("kind", "")).strip()
-                if kind not in APPEARANCE or kind in ("composite", "carving"):
+                kind = str(a.get("kind", "")).strip().lower()
+                kind = {"puppy": "dog", "hound": "dog", "rabbits": "rabbit", "bunny": "rabbit"}.get(kind, kind)
+                if (kind not in APPEARANCE and kind not in ANIMAL_KINDS) or kind in ("composite", "carving"):
                     results.append(f"refused: cannot create '{kind}'"); continue
                 tx, ty, note = _target(w, b, a)
                 n = max(1, min(20, int(a.get("count", 1) or 1)))
+                if kind == "dog": n = min(n, 3)
                 for _ in range(n):
-                    o = w.add(kind, tx, ty, placed_by_creator=True)
+                    if kind == "dog":
+                        from .companion import make_dog
+                        o = make_dog(w, tx, ty, b.id); o["placed_by_creator"] = True
+                    elif kind in ANIMAL_KINDS:
+                        o = w.add(kind, tx, ty, animal=True, hp=1.0, mass=ANIMAL_KINDS[kind]["mass"], placed_by_creator=True)
+                    else:
+                        o = w.add(kind, tx, ty, placed_by_creator=True)
                 results.append(f"placed {n} x {kind} at ({tx},{ty}){note}")
                 if visible(tx, ty): seen_changes.append(f"Where there was nothing a moment ago, there is now {w.describe(o)} ({'right here' if (tx, ty) == (b.x, b.y) else 'nearby'}). You did not see it arrive.")
             elif op == "terrain":

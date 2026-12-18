@@ -51,6 +51,8 @@ class Body:
         if world.daylight() > 0.5 and shelter < 0.5: q -= 0.1; trouble.append("the daylight")
         if fire_near and self.warmth >= 0.35: q += 0.1
         if shelter >= 0.5: q += 0.05
+        from .companion import dogs
+        if any(max(abs(d["x"] - x), abs(d["y"] - y)) <= 1 and d.get("bond", 0) > 0.2 for d in dogs(world)): q += 0.05
         return max(0.25, min(1.15, q)), trouble
 
     def tick(self, minutes: int, world, x: int, y: int, worn_warmth: float = 0.0, active: bool = True, fear: float = 0.0):

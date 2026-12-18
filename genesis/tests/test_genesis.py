@@ -684,6 +684,71 @@ class SimulationTests(unittest.TestCase):
         self.assertIn("soaked", r["text"]); self.assertEqual(b.body.wet, 1.0)
         st.close()
 
+    def test_a_dog_from_the_creator_follows_eats_drinks_and_can_starve(self):
+        from genesis import companion
+        from genesis.world import RIVER
+        st = S.Store(self.d, "dog"); sim = Simulation(st, TestDoubleLLM(), seed=8); w, b = sim.world, sim.being
+        res = creator.execute(sim, [{"op": "place_object", "args": {"kind": "dog", "direction": "east", "distance_m": 20}}])
+        self.assertIn("dog", res[0][0])
+        dog = companion.dogs(w)[0]
+        self.assertEqual(w.describe(dog), "a shaggy brown dog with a wagging tail")
+        # it follows him wherever he goes
+        b.x, b.y = (b.x + 6) % w.w, b.y
+        companion.tick(w, b, 5)
+        self.assertLessEqual(max(abs(dog["x"] - b.x), abs(dog["y"] - b.y)), 3)
+        # he can hold food out to it, and it eats meat at once
+        dog["satiety"] = 0.2; dog["x"], dog["y"] = b.x, b.y
+        meat = w.add("meat", b.x, b.y, mass=1); meat["held_by"] = b.id; b.held.append(meat["id"])
+        r = A.execute(w, b, {"action": "give", "args": {"item": f"o{meat['id']}", "to": f"o{dog['id']}"}})
+        self.assertIn("hold it out to the dog", r["text"])
+        said = companion.tick(w, b, 1)
+        self.assertNotIn(meat["id"], w.objects); self.assertGreater(dog["satiety"], 0.5)
+        self.assertTrue(any("gulps it down" in t for t in said))
+        # hunger and thirst show as things he can notice, never as numbers
+        dog["satiety"] = 0.3
+        self.assertTrue(any("whines" in t for t in companion.senses(w, b)))
+        self.assertIn("hungry", A.execute(w, b, {"action": "examine", "args": {"target": f"o{dog['id']}"}})["text"])
+        # led to fresh water, it drinks by itself
+        x, y = next((x, y) for y in range(1, w.h - 1) for x in range(1, w.w - 2) if w.tile(x, y) == RIVER and w.tile(x - 1, y) not in A.WATER)
+        b.x, b.y = x - 1, y; dog["x"], dog["y"] = x - 1, y; dog["hydration"] = 0.2
+        companion.tick(w, b, 1); self.assertEqual(dog["hydration"], 1.0)
+        # it cannot be carried off like a rabbit, and it does not bolt
+        self.assertIn("too heavy and squirming", A.execute(w, b, {"action": "take", "args": {"target": f"o{dog['id']}"}})["text"])
+        # he can give it a name
+        A.execute(w, b, {"action": "name", "args": {"target": f"o{dog['id']}", "name": "Ash"}})
+        self.assertTrue(w.describe(dog).startswith("Ash, "))
+        # neglected, with no food and no water, it dies within days
+        b.x, b.y = next((x, y) for y in range(2, w.h - 2) for x in range(2, w.w - 2)
+                        if all(w.tile(x + dx, y + dy) not in A.WATER for dx in range(-3, 4) for dy in range(-3, 4)))
+        dog["x"], dog["y"] = b.x, b.y
+        for o in list(w.objects.values()):
+            if o["held_by"] is None and o.get("material") in ("meat", "fish", "root", "fruit", "berry", "mushroom") and abs(o["x"] - b.x) < 6 and abs(o["y"] - b.y) < 6:
+                w.remove(o["id"])
+        for _ in range(5 * 24): companion.tick(w, b, 60)
+        self.assertTrue(dog.get("dead"))
+        self.assertTrue(any(e["kind"] == "companion_died" for e in w.events))
+        st.close()
+
+    def test_a_trusted_dog_nearby_eases_loneliness(self):
+        from genesis import companion
+        st = S.Store(self.d, "dog2"); sim = Simulation(st, TestDoubleLLM(), seed=8); w, b = sim.world, sim.being
+        b.emotions.v["loneliness"] = 0.6
+        sim._world_step(60, "accelerated"); alone = b.emotions.v["loneliness"]
+        d = companion.make_dog(w, b.x, b.y, b.id); d["bond"] = 0.5
+        b.emotions.v["loneliness"] = 0.6
+        sim._world_step(60, "accelerated")
+        self.assertLess(b.emotions.v["loneliness"], alone)
+        self.assertTrue(any("dog" in t for t in __import__("genesis.perception", fromlist=["senses"]).senses(w, b)))
+        st.close()
+
+    def test_creator_can_place_wild_animals(self):
+        st = S.Store(self.d, "deer"); sim = Simulation(st, TestDoubleLLM(), seed=8)
+        res = creator.execute(sim, [{"op": "place_object", "args": {"kind": "deer", "direction": "east", "distance_m": 40}}])
+        self.assertTrue(res[0][0].startswith("placed 1 x deer"))
+        deer = [o for o in sim.world.objects.values() if o.get("placed_by_creator")][0]
+        self.assertTrue(deer.get("animal")); self.assertEqual(deer["mass"], 60)
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()

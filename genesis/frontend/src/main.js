@@ -200,6 +200,7 @@ function describe(o) {
     case "structure": return o.sh >= 0.5 ? "a shelter he built (keeps the rain off)" : "something he started building (no roof yet)";
     case "deer": return "a deer (runs away; meat and hide)"; case "rabbit": return "a rabbit (runs away; meat)";
     case "boar": return "a boar (dangerous, fights back)"; case "fish": return "fish";
+    case "dog": return o.dd ? "his dog (dead)" : (o.nm ? `${o.nm}, his dog` : "his dog");
     case "tree": return o.s > 0 ? `a fruit tree (${o.s} fruit)` : "a tree (no fruit now)";
     case "berry_bush": return o.s > 0 ? `a berry bush (${o.s} berries)` : "a berry bush (bare now)";
     case "dark_bush": return o.s > 0 ? `a dark berry bush (${o.s}; may not be safe)` : "a dark berry bush (bare)";
@@ -218,7 +219,7 @@ const FINDERS = {
   water: { label: "fresh water", icon: "droplet", tiles: "or" },
   shelter: { label: "shelter", icon: "house", tiles: "c", test: o => o.k === "structure" && o.sh >= 0.5 },
   wood: { label: "wood or tinder", icon: "tree-pine", test: o => ["branch", "log", "dry_grass"].includes(o.k) },
-  animal: { label: "animals", icon: "rabbit", test: o => ["rabbit", "deer", "fish", "boar"].includes(o.k) },
+  animal: { label: "animals", icon: "rabbit", test: o => ["rabbit", "deer", "fish", "boar", "dog"].includes(o.k) },
 };
 function adviceFor(x, y, what) {
   const [bx, by] = MAP.being, d = Math.max(Math.abs(x - bx), Math.abs(y - by)), dir = dirWords(x - bx, y - by);
@@ -326,8 +327,8 @@ ACT.go = b => openPanel(b.dataset.p); ACT.settings = () => openSettings(); ACT.f
 // --- Observe: what he is doing right now, the camera, and help finding things
 const FEED_ICON = { thought: "brain", reflection: "sparkles", chapter: "book-open", action: "hand", being_speaks: "message-circle", voice_reply: "message-circle", creator_message: "send",
   collapse: "triangle-alert", jump: "fast-forward", intervention: "wand-sparkles", goal: "target", discovery: "sparkles", creation: "hammer", construction: "house", belief: "brain",
-  named_self: "user", journal: "book-open", self_image: "scan-eye", environment: "cloud", error: "triangle-alert", emotion: "heart", episode: "history" };
-const LABEL = { journal: "His journal", self_image: "How he sees himself now", creator_message: "You said", voice_reply: "He answered you", being_speaks: "He spoke to you", collapse: "His body", intervention: "You changed the world" };
+  named_self: "user", companion: "heart", journal: "book-open", self_image: "scan-eye", environment: "cloud", error: "triangle-alert", emotion: "heart", episode: "history" };
+const LABEL = { companion: "His dog", journal: "His journal", self_image: "How he sees himself now", creator_message: "You said", voice_reply: "He answered you", being_speaks: "He spoke to you", collapse: "His body", intervention: "You changed the world" };
 function actionHTML(text) {
   const m = /^([a-z_]+)(?: \((.*?)\))?: (.*)$/s.exec(text || "");
   return m ? `<span class="verb">${esc(cap(VERB[m[1]] || m[1].replace(/_/g, " ")))}</span>${m[2] ? ` <span class="muted small">${esc(m[2])}</span>` : ""} · ${esc(m[3])}` : esc(text);
@@ -519,7 +520,7 @@ ACT.cmd = async btn => {
 
 // --- Time
 const QUICK = [[1, "hours", "1 hour"], [1, "days", "1 day"], [7, "days", "1 week"], [1, "months", "1 month"], [1, "years", "1 year"], [10, "years", "10 years"], [100, "years", "100 years"]];
-const IMPORTANT = ["journal", "self_image", "chapter", "discovery", "creation", "construction", "named_self", "goal", "belief", "collapse", "voice_reply", "being_speaks", "reflection", "error"];
+const IMPORTANT = ["companion", "journal", "self_image", "chapter", "discovery", "creation", "construction", "named_self", "goal", "belief", "collapse", "voice_reply", "being_speaks", "reflection", "error"];
 const summaries = {};
 async function jumpSummary(j) {
   const key = j.from_t + ":" + j.done;

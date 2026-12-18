@@ -455,7 +455,7 @@ export class World3D {
     const plants = [], items = [], animals = [], structs = [], burning = [];
     for (const o of M.objects) {
       if (o.b) burning.push(o);
-      if (["rabbit", "deer", "boar", "fish"].includes(o.k)) animals.push(o);
+      if (["rabbit", "deer", "boar", "fish", "dog"].includes(o.k)) animals.push(o);
       else if (o.k === "structure") structs.push(o);
       else if (["tree", "berry_bush", "dark_bush", "root_plant", "reeds", "sprout"].includes(o.k)) plants.push(o);
       else items.push(o);
@@ -560,6 +560,16 @@ export class World3D {
       const h = body(new THREE.CapsuleGeometry(.16, .35, 3, 6).rotateZ(Math.PI / 2), "#7a4e2e", 2.55); h.position.x = 1.2;
       for (const z of [-.12, .12]) { const a = body(new THREE.CylinderGeometry(.03, .04, .7, 4), "#d8c8a8", 2.95); a.position.set(1.1, 2.95, z); a.rotation.x = z * 3; }
       for (const [x, z] of [[-.6, -.22], [-.6, .22], [.6, -.22], [.6, .22]]) { const l = body(new THREE.CylinderGeometry(.06, .05, 1.1, 5), "#6a4428", .55); l.position.set(x, .55, z); }
+    } else if (k === "dog") {
+      // a shaggy brown dog: body, chest, head with snout and drooping ears, four legs and a raised tail
+      body(new THREE.CapsuleGeometry(.24, .62, 4, 8).rotateZ(Math.PI / 2), "#7e5534", .62);
+      const ch = body(new THREE.SphereGeometry(.27, 10, 8), "#86603c", .66); ch.position.x = .34;
+      const h = body(new THREE.SphereGeometry(.2, 10, 8).scale(1.1, 1, .95), "#7e5534", .98); h.position.x = .6;
+      const sn = body(new THREE.CapsuleGeometry(.085, .16, 3, 6).rotateZ(Math.PI / 2), "#6e4a2c", .92); sn.position.x = .82;
+      const no = body(new THREE.SphereGeometry(.045, 6, 5), "#1c1410", .94); no.position.x = .96;
+      for (const z of [-.13, .13]) { const e = body(new THREE.SphereGeometry(.09, 6, 5).scale(.6, 1.4, .5), "#5e3e24", 1.0); e.position.set(.56, .98, z); e.rotation.x = z * 2.2; }
+      for (const [x, z] of [[-.3, -.13], [-.3, .13], [.3, -.13], [.3, .13]]) { const l = body(new THREE.CylinderGeometry(.06, .05, .5, 6), "#6e4a2c", .25); l.position.set(x, .25, z); }
+      const t = body(new THREE.CapsuleGeometry(.05, .34, 3, 5), "#86603c", .82); t.position.x = -.5; t.rotation.z = .9; g.userData.tail = t;
     } else if (k === "boar") {
       body(new THREE.CapsuleGeometry(.55, 1.1, 4, 8).rotateZ(Math.PI / 2), "#3e342c", .8);
       const h = body(new THREE.ConeGeometry(.4, .8, 8).rotateZ(-Math.PI / 2), "#3a302a", .75); h.position.x = 1.05;
@@ -574,6 +584,7 @@ export class World3D {
     for (const a of list) {
       seen.add(a.id); let cur = this.animals.get(a.id);
       if (!cur) { const g = this._animalMesh(a.k); this.scene.add(g); cur = { g, k: a.k, x: null, z: null }; this.animals.set(a.id, cur); }
+      cur.dead = !!a.dd; cur.g.rotation.x = cur.dead ? Math.PI / 2 : 0;
       const [x, , z] = this._place(a, .3);
       if (cur.x === null) { cur.x = cur.tx = x; cur.z = cur.tz = z; } else { cur.tx = x; cur.tz = z; }
     }
@@ -716,6 +727,7 @@ export class World3D {
       const y = a.k === "fish" ? this._waterLevelAt(a.x, a.z) : this.heightAt(a.x, a.z);
       a.g.position.set(a.x, (y > -90 ? y : this.heightAt(a.x, a.z)) + (a.k === "rabbit" ? Math.abs(Math.sin(this.time * 2 + a.x)) * .05 : 0), a.z);
       const dx = a.tx - a.x, dz = a.tz - a.z; if (dx * dx + dz * dz > .01) a.g.rotation.y = Math.atan2(-dz, dx);
+      if (a.g.userData.tail && !a.dead) a.g.userData.tail.rotation.x = Math.sin(this.time * 9) * .5;
     }
     let lit = 0;
     for (const f of this.fires.values()) {

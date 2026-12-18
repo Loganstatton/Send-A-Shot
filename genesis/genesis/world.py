@@ -92,6 +92,7 @@ ANIMAL_KINDS = {
     "deer": dict(mass=60, speed=3, terrain={GRASS, FOREST}, desc="a tall slender animal with branching antlers", flees=True, danger=0.1),
     "boar": dict(mass=80, speed=2, terrain={FOREST}, desc="a heavy bristled animal with tusks", flees=False, danger=0.5),
     "fish": dict(mass=1, speed=2, terrain={LAKE, RIVER, OCEAN}, desc="silver shapes moving under the water", flees=True, danger=0),
+    "dog": dict(mass=18, speed=3, terrain={GRASS, FOREST, BEACH, ROCK, SOIL, CAVE}, desc="a shaggy brown dog with a wagging tail", flees=False, danger=0),
 }
 
 
@@ -279,6 +280,9 @@ class World:
 
     def describe(self, o) -> str:
         k = o["kind"]
+        if k == "dog":
+            from .companion import describe as _dog
+            return _dog(o)
         if o.get("animal"):
             d = ANIMAL_KINDS[k]["desc"]
             return d + (" lying still" if o.get("dead") else "")
@@ -563,7 +567,7 @@ class World:
     def _animals(self, dt):
         r = self.rng
         for o in list(self.objects.values()):
-            if not o.get("animal") or o.get("dead") or o["held_by"] is not None:
+            if not o.get("animal") or o.get("dead") or o["held_by"] is not None or o.get("companion"):
                 continue
             spec = ANIMAL_KINDS[o["kind"]]
             if r.random() < 0.02 * dt:

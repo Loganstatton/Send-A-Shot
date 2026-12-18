@@ -165,8 +165,10 @@ def senses(world, being) -> list[str]:
         out.append("wind hisses through the " + ("trees" if t == FOREST else "grass" if t == GRASS else "air"))
     elif t == CAVE and fd > 2:
         out.append("it is very quiet in here; small sounds echo")
-    if within(3, lambda o: o.get("animal") and not o.get("dead") and o["kind"] != "fish"):
+    if within(3, lambda o: o.get("animal") and not o.get("dead") and o["kind"] != "fish" and not o.get("companion")):
         out.append("something small moves and rustles nearby")
+    from .companion import senses as _dog_senses
+    out.extend(_dog_senses(world, being))
     # smell
     if fd <= 3:
         out.append("the sharp smell of woodsmoke")
