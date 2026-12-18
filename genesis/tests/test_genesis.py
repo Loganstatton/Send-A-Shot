@@ -663,6 +663,16 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(any("29 more like it" in t["what"] for t in near))
         st.close()
 
+    def test_creator_can_add_an_all_night_log_to_his_fire(self):
+        from genesis import creator
+        st = S.Store(self.d, "log"); sim = Simulation(st, TestDoubleLLM(), seed=7); w, b = sim.world, sim.being
+        br = w.add("branch", b.x + 1, b.y + 1, wet=0.0); w.ignite(br, 0.5)
+        res, _ = creator.execute(sim, [{"op": "start_fire", "args": {"direction": "fire", "hours": 10}}])
+        self.assertIn(f"({b.x + 1},{b.y + 1})", res[0]); self.assertIn("10 hours", res[0])
+        w.step(9 * 60)
+        self.assertTrue(any(w.objects[i]["kind"] == "log" for i in w.fires))       # still burning nine hours later
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()

@@ -20,7 +20,7 @@ OPS = {
     "place_object": "args {kind: one of " + ", ".join(sorted(k for k in APPEARANCE if k not in ('composite', 'carving'))) + "; direction; distance_m; count}",
     "terrain": "args {feature: mountain|hill|island|lake|forest|meadow, direction, distance_m, size_m}",
     "cave": "args {direction, distance_m} makes a rock outcrop with a cave mouth (full shelter from rain and cold) at that spot; distance 0 puts it right where he stands",
-    "start_fire": "args {direction, distance_m}",
+    "start_fire": "args {direction (or \"fire\" for the fire nearest him, to add to it), distance_m, hours: how long it should burn, 1-12 (default about 5)}",
     "eclipse": "args {in_hours}",
     "stop_sun": "args {}", "resume_sun": "args {}",
     "set_moons": "args {count}",
@@ -49,6 +49,11 @@ def translate(llm, request: str) -> list[dict]:
 
 def _target(world, being, args):
     dname = str(args.get("direction") or "").strip().lower().replace(" ", "-")
+    if dname in ("fire", "his-fire", "the-fire", "into-the-fire", "into-his-fire"):
+        fires = sorted(world.fires.values(), key=lambda f: max(abs(f["x"] - being.x), abs(f["y"] - being.y)))
+        if fires and max(abs(fires[0]["x"] - being.x), abs(fires[0]["y"] - being.y)) <= 10:
+            return fires[0]["x"], fires[0]["y"], ""
+        dname = ""
     d = DIR_VEC.get(dname)
     if d is None:  # "here", "right where he is", "" or anything unknown means his own spot, never a guess
         d = (0, 0)
@@ -134,6 +139,10 @@ def execute(sim, commands: list[dict]) -> list[str]:
             elif op == "start_fire":
                 tx, ty, note = _target(w, b, a)
                 o = w.add("log", tx, ty, wet=0.0)  # a proper log fire that lasts hours, not a flash of his tinder
+                if a.get("hours"):
+                    hrs = max(1.0, min(12.0, float(a["hours"])))
+                    o["fuel"] = hrs * 6   # fuel burns at 0.1 a minute: a big log that smoulders on through the night
+                    o["mass"] = max(o.get("mass") or 40, 40)
                 w.ignite(o, 0.7, text="Flames leap up from a log that was not there before." if (tx, ty) == (b.x, b.y) or visible(tx, ty) else "Flames leap up.")
                 results.append(f"fire started at ({tx},{ty}){note}; a log fire that burns for about {o['fuel'] * 10 / 60:.0f} hours")
             elif op == "eclipse":
