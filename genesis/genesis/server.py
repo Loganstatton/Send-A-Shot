@@ -90,7 +90,10 @@ class App:
                 elif self.cfg.get("auto_resume_seconds"):
                     self.error_wait = (spd, time.time() + self.cfg["auto_resume_seconds"])
             except Exception as e:
-                sim.status = "error"; sim.error = f"{e}"; sim.speed = 0; traceback.print_exc()
+                sim.status = "error"; sim.error = f"{e}"; sim.speed = 0; traceback.print_exc(); carry = 0
+                if self.cfg.get("auto_resume_seconds") and spd > 0:
+                    # an unattended server tries again after a pause rather than staying frozen until someone notices
+                    self.error_wait = (spd, time.time() + self.cfg["auto_resume_seconds"])
             el = max(1e-3, time.time() - t0)
             self.perf["tick_real_s"] = round(el, 2)
             win.append((time.time(), sim.world.minute))

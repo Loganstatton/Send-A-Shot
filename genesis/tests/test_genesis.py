@@ -642,6 +642,17 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(b.interrupts)                                               # awake, he notices
         st.close()
 
+    def test_oddly_written_actions_never_crash_the_simulation(self):
+        st = S.Store(self.d, "odd"); sim = Simulation(st, TestDoubleLLM(), seed=7); w = sim.world
+        for act in [{"action": "put", "args": "o5 into fire"}, "rest", {"action": "take", "args": ["o1"]},
+                    {"action": "move", "args": "north"}, {"action": "examine", "args": '{"target": "ground"}'}, 42, {"action": "eat", "args": None}]:
+            res = sim.mind.perform(w, act)
+            self.assertIn("text", res)
+        from genesis import actions as A
+        self.assertEqual(A.normalize({"action": "move", "args": "north"})["args"], {"direction": "north"})
+        self.assertEqual(A.normalize("sleep"), {"action": "sleep", "args": {}})
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()

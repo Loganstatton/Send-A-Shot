@@ -111,15 +111,45 @@ def practice(being, name, amount=0.02):
     being.skills[name] = min(1.0, being.skills.get(name, 0.0) + amount * (1 - being.skills.get(name, 0.0)))
 
 
+PRIMARY_ARG = {"take": "target", "examine": "target", "go_to": "target", "dismantle": "target", "move": "direction", "look": "direction",
+               "eat": "item", "drop": "item", "put": "item", "wear": "item", "plant": "item", "build": "item", "throw": "item",
+               "speak": "text", "name_place": "name", "sleep": "hours", "rest": "hours", "wait": "hours", "unwind": "hours"}
+
+
+def normalize(action):
+    """An action as the mind wrote it, made into {action, args}. A model sometimes writes the args as plain text or a
+    list, or gives only the action's name; that is understood rather than allowed to stop the simulation."""
+    if isinstance(action, str):
+        action = {"action": action}
+    if not isinstance(action, dict):
+        return {"action": "", "args": {}}
+    name = str(action.get("action") or "").strip()
+    args = action.get("args")
+    if isinstance(args, str):
+        try:
+            import json as _json
+            args = _json.loads(args)
+        except ValueError:
+            pass
+    if isinstance(args, list):
+        args = args[0] if len(args) == 1 else {"items": args} if name == "bind" else (args[0] if args else {})
+    if isinstance(args, (str, int, float)) and not isinstance(args, bool):
+        args = {PRIMARY_ARG.get(name, "target"): args} if str(args).strip() else {}
+    if not isinstance(args, dict):
+        args = {}
+    return {"action": name, "args": args}
+
+
 def execute(world, being, action: dict) -> Result:
-    name = (action.get("action") or "").strip()
-    args = action.get("args") or {}
+    action = normalize(action)
+    name = action["action"]
+    args = action["args"]
     fn = globals().get("act_" + name)
     if name not in ACTION_NAMES or not fn:
         return _r(False, 1, f"You cannot do '{name}'.")
     try:
         return fn(world, being, args)
-    except (KeyError, TypeError, ValueError) as e:
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
         return _r(False, 1, f"You fumble and fail to do that ({e}).")
 
 

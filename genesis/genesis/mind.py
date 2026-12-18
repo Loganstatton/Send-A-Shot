@@ -343,8 +343,8 @@ class Mind:
             self.mem.add_episode(t, b.x, b.y, "voice", f"I directed words inwardly at the voice: \"{addr}\"", importance=0.6, tags=("voice",))
             self.log("being_speaks", t, addr, mode="inward")
             b.last_address_t = t
-        first = out.get("action") or {}
-        b.plan = [p for p in (out.get("plan") or []) if isinstance(p, dict) and p.get("action") in A.ACTION_NAMES][:5]
+        first = A.normalize(out.get("action") or {})
+        b.plan = [p for p in (A.normalize(x) for x in (out.get("plan") or []) if isinstance(out.get("plan"), list)) if p["action"] in A.ACTION_NAMES][:5]
         return first
 
     def respond_to_voice(self, world, msg, fidelity="high", dream=False):
@@ -501,7 +501,8 @@ class Mind:
         self.log("thought", t, thought, fidelity=fidelity)
         self._goal_changes(out.get("goal_changes"), t)
         b.emotions.apply_appraisal(out.get("appraisal") or {}, thought, t)
-        return [r for r in (out.get("routine") or []) if isinstance(r, dict) and r.get("action") in A.ACTION_NAMES][:8]
+        routine = out.get("routine") if isinstance(out.get("routine"), list) else []
+        return [r for r in (A.normalize(x) for x in routine) if r["action"] in A.ACTION_NAMES][:8]
 
     def _goal_changes(self, changes, t):
         for g in changes or []:
@@ -537,6 +538,7 @@ class Mind:
     def perform(self, world, action, source="llm", fidelity="high"):
         """Execute an action, then learn from what happened (no model call)."""
         b, t = self.b, world.minute
+        action = A.normalize(action)
         before = b.body.needs()
         mats = []
         for key in ("item", "target", "tool", "against", "binder"):
