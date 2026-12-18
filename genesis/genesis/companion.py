@@ -4,7 +4,28 @@ It follows him, drinks by itself when he leads it to fresh water, and eats meat 
 and roots only when it is hungry). It grows weak if he neglects it, and can starve. Its state reaches him only as
 things he could notice: whining, panting, ribs showing, a wagging tail, warmth against his side at night.
 """
-from .world import LAKE, RIVER, OCEAN, MOUNTAIN
+from .world import LAKE, RIVER, OCEAN, MOUNTAIN, MIN_PER_YEAR
+
+ARRIVAL_AGE = 1.5                     # years old when it comes to him: a young grown dog
+LIFESPAN = (10.0, 14.0)               # a dog's ordinary span of years; each dog draws its own
+
+
+def _life(world, o):
+    """Its birth and its allotted years, fixed the first time they are needed (dogs from before this have none yet)."""
+    if "born_t" not in o:
+        o["born_t"] = world.minute - int(ARRIVAL_AGE * MIN_PER_YEAR)
+        o["lifespan"] = round(world.rng.uniform(*LIFESPAN), 2)
+    return o["born_t"], o["lifespan"]
+
+
+def age_years(world, o):
+    return (world.minute - _life(world, o)[0]) / MIN_PER_YEAR
+
+
+def _old(world, o):
+    """0 while in its prime, rising to 1 over the last few years of its life."""
+    born, span = _life(world, o)
+    return max(0.0, min(1.0, (age_years(world, o) - (span - 4)) / 4))
 
 DOG_FOODS = {"meat": 0.45, "fish": 0.35}            # what a dog eats gladly
 DOG_SCRAPS = {"root": 0.12, "fruit": 0.08, "berry": 0.05, "mushroom": 0.05}   # what it eats only when hungry
@@ -16,8 +37,10 @@ def dogs(world):
 
 
 def make_dog(world, x, y, owner):
-    return world.add("dog", x, y, animal=True, companion=True, hp=1.0, mass=18, satiety=0.8, hydration=0.8,
-                     bond=0.3, owner=owner, starving=0.0)
+    o = world.add("dog", x, y, animal=True, companion=True, hp=1.0, mass=18, satiety=0.8, hydration=0.8,
+                  bond=0.3, owner=owner, starving=0.0)
+    _life(world, o)
+    return o
 
 
 def describe(o) -> str:
@@ -45,12 +68,14 @@ def tick(world, being, minutes) -> list[str]:
     out = []
     for o in dogs(world):
         if o["held_by"] is not None: continue
+        _, span = _life(world, o)
+        old = _old(world, o)
         o["satiety"] = max(0.0, o.get("satiety", 0.8) - minutes / (36 * 60))     # empty in about a day and a half
         o["hydration"] = max(0.0, o.get("hydration", 0.8) - minutes / (20 * 60))  # dry in under a day
         near_him = max(abs(o["x"] - being.x), abs(o["y"] - being.y))
         # follow him; a dog that trusts him stays at his heel, a wary one hangs back a little
         if near_him > (1 if o.get("bond", 0) > 0.2 else 3):
-            _step_toward(world, o, being.x, being.y, max(2, int(minutes * 3)))
+            _step_toward(world, o, being.x, being.y, max(2, int(minutes * (3 - 2 * old))))   # old legs are slower
         near_him = max(abs(o["x"] - being.x), abs(o["y"] - being.y))
         # drink
         if o["hydration"] < 0.75 and _near_fresh(world, o["x"], o["y"]):
@@ -79,9 +104,14 @@ def tick(world, being, minutes) -> list[str]:
             o["hp"] = min(1.0, o.get("hp", 1.0) + minutes / (24 * 60))
         if near_him <= 2:
             o["bond"] = min(1.0, o.get("bond", 0) + minutes / (60 * 24 * 20))  # time spent together
+        # old age: when its years are spent it dies quietly, most often in its sleep
+        if age_years(world, o) >= span and o["hp"] > 0:
+            o["hp"] = 0; o["old_age"] = True
         if o["hp"] <= 0:
             o["dead"] = True; o["animal"] = False; o["companion"] = False; o["died_t"] = world.minute
-            world._emit("companion_died", o["x"], o["y"], text="The dog lies still. Its sides no longer rise and fall.", loud=True, obj=o["id"])
+            text = ("The old dog lies still beside you. It has died quietly, worn out by its years; its sides no longer rise and fall."
+                    if o.get("old_age") else "The dog lies still. Its sides no longer rise and fall.")
+            world._emit("companion_died", o["x"], o["y"], text=text, loud=True, obj=o["id"])
     return out
 
 
@@ -92,6 +122,7 @@ def senses(world, being) -> list[str]:
         d = max(abs(o["x"] - being.x), abs(o["y"] - being.y))
         if d > 3: continue
         s, h = o.get("satiety", 1), o.get("hydration", 1)
+        old = _old(world, o)
         if s < 0.15 or h < 0.15:
             out.append("the dog is listless and weak; its ribs show and it barely lifts its head")
         elif h < 0.35:
@@ -100,6 +131,8 @@ def senses(world, being) -> list[str]:
             out.append("the dog whines and nudges your hands, sniffing for food")
         elif being.body.asleep or being.current in ("rest", "sleep", "unwind"):
             out.append("the dog lies curled against you, warm, its breathing slow")
+        elif d <= 1 and old > 0.5:
+            out.append("the old dog limps stiffly at your side, grey around the muzzle, tail still swinging slowly")
         elif d <= 1:
             out.append("the dog trots at your side, tail wagging" if o.get("bond", 0) > 0.4 else "the dog follows a few steps behind you, watching you")
     return out
@@ -113,6 +146,10 @@ def examine(world, o) -> str:
     b = o.get("bond", 0)
     feel.append("it leans its whole weight into you and licks your hand" if b > 0.6 else
                 "it licks your fingers and its tail thumps" if b > 0.3 else "it lets you touch it but stays tense, ready to pull away")
+    old, yrs = _old(world, o), age_years(world, o)
+    if yrs < 3: feel.append("it is young and full of energy")
+    elif old > 0.6: feel.append("its muzzle has gone grey, its eyes are cloudy and its joints are stiff; it is old now")
+    elif old > 0: feel.append("there is grey coming in around its muzzle")
     if o.get("hp", 1) < 0.5: feel.append("it is weak and trembling")
     return f"{describe(o).capitalize()}: " + ", ".join(feel) + "."
 

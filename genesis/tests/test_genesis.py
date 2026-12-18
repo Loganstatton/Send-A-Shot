@@ -729,6 +729,28 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(any(e["kind"] == "companion_died" for e in w.events))
         st.close()
 
+    def test_a_well_kept_dog_lives_an_ordinary_dog_lifespan(self):
+        from genesis import companion
+        from genesis.world import MIN_PER_YEAR
+        st = S.Store(self.d, "dogage"); sim = Simulation(st, TestDoubleLLM(), seed=8); w, b = sim.world, sim.being
+        d = companion.make_dog(w, b.x, b.y, b.id)
+        self.assertAlmostEqual(companion.age_years(w, d), 1.5, places=2)
+        self.assertTrue(10 <= d["lifespan"] <= 14)
+        self.assertIn("young", companion.examine(w, d))
+        def kept(years):  # cared for: fed and watered every day
+            for _ in range(int(years * MIN_PER_YEAR / MIN_PER_DAY)):
+                w.minute += MIN_PER_DAY; d["satiety"] = d["hydration"] = 1.0; companion.tick(w, b, 60)
+        kept(d["lifespan"] - 1.5 - 1)
+        self.assertFalse(d.get("dead"))                       # well kept, it lives into old age
+        self.assertIn("grey", companion.examine(w, d))
+        kept(1.2)
+        self.assertTrue(d.get("dead")); self.assertTrue(d.get("old_age"))
+        self.assertTrue(any("worn out by its years" in e["text"] for e in w.events))
+        # a dog from before ages existed gets a birth and a span the first time it is seen
+        old = w.add("dog", b.x, b.y, animal=True, companion=True, hp=1.0, satiety=1, hydration=1, bond=0.3)
+        companion.tick(w, b, 1); self.assertIn("lifespan", old)
+        st.close()
+
     def test_a_trusted_dog_nearby_eases_loneliness(self):
         from genesis import companion
         st = S.Store(self.d, "dog2"); sim = Simulation(st, TestDoubleLLM(), seed=8); w, b = sim.world, sim.being
