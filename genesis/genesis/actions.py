@@ -180,7 +180,7 @@ def act_move(world, being, a):
     if not d:
         return _r(False, 1, "You are not sure which way that is.")
     steps = max(1, min(20, int(a.get("steps", 1) or 1)))
-    mins, moved, stop = 0, 0, ""
+    mins, moved, stop, waded = 0, 0, "", False
     for _ in range(steps):
         nx, ny = being.x + d[0], being.y + d[1]
         c = step_cost(world, being, nx, ny)
@@ -188,7 +188,7 @@ def act_move(world, being, a):
             stop = "Deep water (or the edge of everything) blocks the way; you cannot go further." if world.inside(nx, ny) else "Open sea without end blocks the way."
             break
         if world.tile(nx, ny) in WATER:
-            being.body.wet = 1.0
+            being.body.wet = 1.0; waded = True
         being.x, being.y = nx, ny; being.facing = d
         mins += c; moved += 1
         for i in being.held:
@@ -197,7 +197,8 @@ def act_move(world, being, a):
     if not moved:
         return _r(False, 1, stop)
     practice(being, "travel", 0.002 * moved)
-    return _r(True, mins, f"You walk {moved} step{'s' if moved > 1 else ''} {a.get('direction')}." + (" " + stop if stop else "") + _cave_note(world, start, being), moved=moved)
+    return _r(True, mins, f"You walk {moved} step{'s' if moved > 1 else ''} {a.get('direction')}." + (" " + stop if stop else "")
+              + (" You wade through water and are soaked to the skin." if waded else "") + _cave_note(world, start, being), moved=moved)
 
 
 def act_look(world, being, a):
@@ -251,12 +252,12 @@ def act_go_to(world, being, a):
             tx, ty = place["x"], place["y"]
     if tx is None:
         return _r(False, 1, f"You do not know how to get to '{tgt}'.")
-    mins, moved, start = 0, 0, (being.x, being.y)
+    mins, moved, start, waded = 0, 0, (being.x, being.y), False
     for nx, ny in _route(world, being, tx, ty, near=o is not None)[:40]:
         c = step_cost(world, being, nx, ny)
         being.facing = (max(-1, min(1, nx - being.x)), max(-1, min(1, ny - being.y)))
         being.x, being.y = nx, ny; mins += c; moved += 1
-        if world.tile(being.x, being.y) in WATER: being.body.wet = 1.0
+        if world.tile(being.x, being.y) in WATER: being.body.wet = 1.0; waded = True
         for i in being.held:
             h = world.objects.get(i)
             if h: h["x"], h["y"] = being.x, being.y
@@ -265,7 +266,8 @@ def act_go_to(world, being, a):
         return _r(False, 1, "You cannot find a way there.")
     practice(being, "travel", 0.002 * moved)
     left = max(abs(tx - being.x), abs(ty - being.y))
-    return _r(True, max(1, mins), ("You arrive." if arrived else f"You travel {moved} steps; it is still {left} steps away.") + _cave_note(world, start, being),
+    return _r(True, max(1, mins), ("You arrive." if arrived else f"You travel {moved} steps; it is still {left} steps away.")
+              + (" The way led through water: you waded and are soaked to the skin." if waded else "") + _cave_note(world, start, being),
               moved=moved, arrived=arrived)
 
 

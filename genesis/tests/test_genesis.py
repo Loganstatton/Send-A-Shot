@@ -674,6 +674,16 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(any(w.objects[i]["kind"] == "log" for i in w.fires))       # still burning nine hours later
         st.close()
 
+    def test_wading_is_felt_and_told(self):
+        from genesis import actions as A
+        from genesis.world import RIVER
+        st = S.Store(self.d, "wade"); sim = Simulation(st, TestDoubleLLM(), seed=7); w, b = sim.world, sim.being
+        x, y = next((x, y) for y in range(1, w.h - 1) for x in range(1, w.w - 2) if w.tile(x, y) == RIVER and w.tile(x - 1, y) not in A.WATER)
+        b.x, b.y = x - 1, y; b.body.wet = 0.0
+        r = A.execute(w, b, {"action": "move", "args": {"direction": "east", "steps": 1}})
+        self.assertIn("soaked", r["text"]); self.assertEqual(b.body.wet, 1.0)
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()
