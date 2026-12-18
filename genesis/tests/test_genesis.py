@@ -717,6 +717,20 @@ class SimulationTests(unittest.TestCase):
         # he can give it a name
         A.execute(w, b, {"action": "name", "args": {"target": f"o{dog['id']}", "name": "Ash"}})
         self.assertTrue(w.describe(dog).startswith("Ash, "))
+        # water he carries in a fired bowl is drunk as gladly as water from the stream
+        b.x, b.y = next((x, y) for y in range(2, w.h - 2) for x in range(2, w.w - 2)
+                        if all(w.tile(x + dx, y + dy) not in A.WATER for dx in range(-3, 4) for dy in range(-3, 4)))
+        dog["x"], dog["y"] = b.x, b.y; dog["hydration"] = 0.2
+        bowl = w.add("fired_clay", b.x, b.y, shape="bowl", vessel=True, holds_water=True, mass=1)
+        bowl["held_by"] = b.id; b.held.append(bowl["id"])
+        A.execute(w, b, {"action": "give", "args": {"item": f"o{bowl['id']}", "to": f"o{dog['id']}"}})
+        said = companion.tick(w, b, 1)
+        self.assertEqual(dog["hydration"], 1.0); self.assertFalse(bowl["holds_water"]); self.assertTrue(any("laps" in t for t in said))
+        # a day or two without food makes it hungry, not a bag of bones: it starves only over weeks
+        dog["satiety"] = 0.3; dog["hp"] = 1.0
+        for _ in range(48): dog["hydration"] = 1.0; companion.tick(w, b, 60)
+        self.assertFalse(any("ribs" in t for t in companion.senses(w, b)))
+        self.assertGreater(dog["hp"], 0.85)
         # neglected, with no food and no water, it dies within days
         b.x, b.y = next((x, y) for y in range(2, w.h - 2) for x in range(2, w.w - 2)
                         if all(w.tile(x + dx, y + dy) not in A.WATER for dx in range(-3, 4) for dy in range(-3, 4)))

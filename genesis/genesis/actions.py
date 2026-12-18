@@ -945,6 +945,8 @@ def act_put(world, being, a):
     if tgt.get("companion"):
         from .companion import DOG_FOODS, DOG_SCRAPS
         m = o.get("material")
+        if o.get("holds_water"):
+            return _r(True, 2, "You set the water down in front of the dog.")
         if m in DOG_FOODS or m in DOG_SCRAPS and tgt.get("satiety", 1) < 0.45:
             return _r(True, 2, "You hold it out to the dog.")
         if tgt.get("satiety", 1) > 0.9 and m in DOG_FOODS:

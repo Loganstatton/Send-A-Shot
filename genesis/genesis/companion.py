@@ -70,8 +70,8 @@ def tick(world, being, minutes) -> list[str]:
         if o["held_by"] is not None: continue
         _, span = _life(world, o)
         old = _old(world, o)
-        o["satiety"] = max(0.0, o.get("satiety", 0.8) - minutes / (36 * 60))     # empty in about a day and a half
-        o["hydration"] = max(0.0, o.get("hydration", 0.8) - minutes / (20 * 60))  # dry in under a day
+        o["satiety"] = max(0.0, o.get("satiety", 0.8) - minutes / (36 * 60))     # hungry again after about a day
+        o["hydration"] = max(0.0, o.get("hydration", 0.8) - minutes / (20 * 60))  # thirsty within the day
         near_him = max(abs(o["x"] - being.x), abs(o["y"] - being.y))
         # follow him; a dog that trusts him stays at his heel, a wary one hangs back a little
         if near_him > (1 if o.get("bond", 0) > 0.2 else 3):
@@ -81,6 +81,14 @@ def tick(world, being, minutes) -> list[str]:
         if o["hydration"] < 0.75 and _near_fresh(world, o["x"], o["y"]):
             was = o["hydration"]; o["hydration"] = 1.0
             if near_him <= 3 and was < 0.5: out.append("The dog laps noisily at the water for a long time, then shakes itself, spraying you.")
+        # or from water he carries to it in a vessel
+        if o["hydration"] < 0.75:
+            bowl = next((f for f in world.near(o["x"], o["y"], 1) if f.get("holds_water")), None)
+            if bowl:
+                bowl["holds_water"] = False; o["hydration"] = 1.0
+                if near_him <= 2:
+                    o["bond"] = min(1.0, o.get("bond", 0) + 0.04)
+                    out.append(f"The dog buries its muzzle in {world.describe(bowl)} and laps until the water is gone, then licks your hand.")
         # eat food lying where it can reach it
         for f in world.near(o["x"], o["y"], 1):
             if f["held_by"] is not None or f.get("plant") or f.get("animal") or f.get("burning"): continue
@@ -95,12 +103,15 @@ def tick(world, being, minutes) -> list[str]:
                 o["bond"] = min(1.0, o.get("bond", 0) + 0.06)
                 out.append(f"The dog snatches up {world.describe(f)} and gulps it down, then looks up at you, tail wagging.")
             break
-        # neglect: hunger and thirst wear it down; sated and watered it recovers
-        if o["satiety"] <= 0 or o["hydration"] <= 0:
-            o["starving"] = o.get("starving", 0) + minutes
-            o["hp"] = o.get("hp", 1.0) - minutes / (60 * (24 if o["hydration"] <= 0 else 72))
+        # neglect wears it down as it would a real dog: a few days without water kill it, food lasts far longer -
+        # weeks of going without before it starves to death; fed and watered it recovers
+        o["starving"] = o.get("starving", 0) + minutes if o["satiety"] <= 0 else 0
+        o["parched"] = o.get("parched", 0) + minutes if o["hydration"] <= 0 else 0
+        if o["parched"]:
+            o["hp"] = o.get("hp", 1.0) - minutes / (3 * 24 * 60)
+        elif o["starving"]:
+            o["hp"] = o.get("hp", 1.0) - minutes / (21 * 24 * 60)
         else:
-            o["starving"] = 0
             o["hp"] = min(1.0, o.get("hp", 1.0) + minutes / (24 * 60))
         if near_him <= 2:
             o["bond"] = min(1.0, o.get("bond", 0) + minutes / (60 * 24 * 20))  # time spent together
@@ -123,8 +134,10 @@ def senses(world, being) -> list[str]:
         if d > 3: continue
         s, h = o.get("satiety", 1), o.get("hydration", 1)
         old = _old(world, o)
-        if s < 0.15 or h < 0.15:
-            out.append("the dog is listless and weak; its ribs show and it barely lifts its head")
+        if o.get("hp", 1) < 0.5 or o.get("parched", 0) > 24 * 60:
+            out.append("the dog is listless and weak; it barely lifts its head" + ("; its ribs show" if o.get("starving", 0) > 5 * 24 * 60 else ""))
+        elif o.get("starving", 0) > 5 * 24 * 60:
+            out.append("the dog has grown thin; its ribs show, and it watches your hands for food")
         elif h < 0.35:
             out.append("the dog pants hard, tongue hanging out, and keeps sniffing about as if looking for water")
         elif s < 0.35:
@@ -141,7 +154,8 @@ def senses(world, being) -> list[str]:
 def examine(world, o) -> str:
     feel = ["warm and furry under your hand"]
     s, h = o.get("satiety", 1), o.get("hydration", 1)
-    feel.append("its belly is round and full" if s > 0.7 else "it feels lean" if s > 0.35 else "you can feel every rib; it is hungry")
+    feel.append("you can feel every rib; it has had too little food for days" if o.get("starving", 0) > 5 * 24 * 60 else
+                "its belly is round and full" if s > 0.7 else "it feels lean" if s > 0.35 else "its belly is empty; it is hungry")
     feel.append("its nose is cold and wet" if h > 0.4 else "its nose is dry and its tongue sticky; it needs water")
     b = o.get("bond", 0)
     feel.append("it leans its whole weight into you and licks your hand" if b > 0.6 else
