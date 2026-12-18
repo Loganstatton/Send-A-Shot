@@ -628,6 +628,20 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(any("You wake" in i for i in b.interrupts))
         st.close()
 
+    def test_quiet_events_do_not_wake_a_sleeper(self):
+        st = S.Store(self.d, "quiet"); sim = Simulation(st, TestDoubleLLM(), seed=4); w, b = sim.world, sim.being
+        step = w.step
+        def step_with_fire_out(m):
+            step(m); w.events.append({"t": w.minute, "kind": "fire_out", "x": b.x, "y": b.y, "text": "The fire beside you goes out."})
+        w.step = step_with_fire_out
+        b.body.asleep = True; b.busy_until = w.minute + 480; b.current = "sleep"
+        sim._world_step(1, "high")
+        self.assertEqual(b.interrupts, [])
+        b.body.asleep = False; b.body.sleep_at = 0
+        sim._world_step(1, "high")
+        self.assertTrue(b.interrupts)                                               # awake, he notices
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()
