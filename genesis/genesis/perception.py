@@ -75,11 +75,22 @@ def perceive(world, being) -> dict:
         else:
             desc = world.describe(o)
         if d <= 2:
-            things.append({"ref": f"o{o['id']}", "what": desc, "where": where(dx, dy),
+            things.append({"ref": f"o{o['id']}", "what": desc, "where": where(dx, dy), "d": d,
                            "within_reach": d <= 1})  # hands reach one step; farther things need a step closer first
         elif o.get("animal") or o["kind"] in ("structure", "monolith", "gold_cube") or o.get("burning") or (o["kind"] == "tree" and o.get("stock")):
             far.append({"ref": f"o{o['id']}", "what": desc, "where": where(dx, dy)})
-    things.sort(key=lambda t: (t["where"] != "right here", t["where"]))
+    # identical things in one place are one sight ("13 heaps of grey ash"), so a pile of ash cannot crowd out everything else
+    groups = {}
+    for t in things:
+        g = groups.setdefault((t["what"], t["where"]), dict(t, n=0))
+        g["n"] += 1
+    things = []
+    for g in groups.values():
+        if g["n"] > 1:
+            g["what"] = f"{g['what']} (and {g['n'] - 1} more like it)"
+        things.append({k: v for k, v in g.items() if k != "n"})
+    things.sort(key=lambda t: (t["d"], t["where"]))
+    for t in things: t.pop("d", None)
     out["near"] = things[:24]
     out["in_view"] = far[:12]
     # sky and weather

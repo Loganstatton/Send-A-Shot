@@ -653,6 +653,16 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(A.normalize("sleep"), {"action": "sleep", "args": {}})
         st.close()
 
+    def test_a_heap_of_ash_does_not_hide_other_things(self):
+        from genesis.perception import perceive
+        st = S.Store(self.d, "ash"); sim = Simulation(st, TestDoubleLLM(), seed=7); w, b = sim.world, sim.being
+        for _ in range(30): w.add("ash", b.x, b.y + 1)
+        stick = w.add("stick", b.x - 1, b.y + 1)
+        near = perceive(w, b)["near"]
+        self.assertTrue(any(t["ref"] == f"o{stick['id']}" for t in near))
+        self.assertTrue(any("29 more like it" in t["what"] for t in near))
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()
