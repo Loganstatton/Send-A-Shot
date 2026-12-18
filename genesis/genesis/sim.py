@@ -173,7 +173,7 @@ class Simulation:
             if ev["kind"] == "rotted_away" and ev.get("holder") == b.id:
                 b.held = [i for i in b.held if i in w.objects]
                 if not b.body.unconscious(w.minute): b.interrupts.append(ev["text"])
-            if ev["kind"] in ("storm_start", "lightning", "fire_start", "fire_spread", "structure_collapse", "eclipse", "plant_grown", "gravity_return", "fire_out", "fire_burnt_out", "companion_died"):
+            if ev["kind"] in ("storm_start", "lightning", "fire_start", "fire_spread", "structure_collapse", "eclipse", "plant_grown", "gravity_return", "fire_out", "fire_burnt_out", "companion_died", "clay_cracked"):
                 if (b.body.asleep or b.body.sleep_at) and not ev.get("loud") and ev["kind"] not in ("fire_spread", "structure_collapse"):
                     continue  # quiet things (a fire dying down, a plant growing) do not wake a sleeper; he finds them when he wakes
                 near = ev.get("x") is None or max(abs(ev["x"] - b.x), abs(ev["y"] - b.y)) <= (25 if ev.get("loud") else r)

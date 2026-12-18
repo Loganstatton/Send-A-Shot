@@ -378,6 +378,14 @@ def act_examine(world, being, a):
         if not ref or any(w in ref for w in GROUND_WORDS) and not re.match(r"\s*o?\d", ref):
             return _examine_ground(world, being)
         return _r(False, 1, "You cannot reach that to examine it. Only things one step away or closer, or what you hold, can be examined; you can also examine \"ground\" to feel where you stand.")
+    if o.get("material") == "clay":
+        dry = o.get("dryness", 0)
+        feel = ["soft and cold and damp; it takes the print of your fingers" if dry < 0.35 else
+                "firm and cool, like stiff leather; it no longer bends, but a fingernail still marks it" if dry < 0.85 else
+                "dry, light and pale; it rings faintly when you tap it, and is fragile"]
+        if o.get("heat", 0) > 0.5: feel.append("hot")
+        if o.get("shape"): feel.append(f"shaped as {o['shape']}")
+        return _r(True, 3, f"{world.describe(o).capitalize()}: " + ", ".join(feel) + ".", examined=o["id"])
     if o.get("companion"):
         from .companion import examine as _dog_examine
         return _r(True, 3, _dog_examine(world, o), examined=o["id"], calmed=o.get("bond", 0) > 0.2)
@@ -758,6 +766,8 @@ def act_shape(world, being, a):
         return _r(False, 1, "You need something soft within reach and a shape in mind.")
     if world.prop(target, "flexibility") < 0.5 or world.prop(target, "hardness") > 1.5:
         return _r(False, 5, "It is too hard to mould with your hands.")
+    if target.get("material") == "clay" and target.get("dryness", 0) >= 0.35:
+        return _r(False, 3, "It has dried too stiff to mould; it would crack. Wet clay is soft enough to shape.")
     practice(being, "pottery", 0.04)
     target["shape"] = shape
     if target.get("material") == "clay" and any(w in shape.lower() for w in ("bowl", "pot", "cup", "vessel", "jar", "container")):

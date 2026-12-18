@@ -771,6 +771,45 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(deer.get("animal")); self.assertEqual(deer["mass"], 60)
         st.close()
 
+    def test_clay_dries_in_the_sun_shows_its_shape_and_cracks_if_fired_wet(self):
+        from genesis.world import GRASS, CAVE
+        st = S.Store(self.d, "clay"); sim = Simulation(st, TestDoubleLLM(), seed=8); w, b = sim.world, sim.being
+        w.weather.update(kind="clear", wind=0.2)
+        x, y = next((x, y) for y in range(2, w.h - 2) for x in range(2, w.w - 2) if w.tile(x, y) == GRASS)
+        b.x, b.y = x, y
+        c = w.add("clay", x, y)
+        self.assertEqual(w.describe(c), "a lump of soft wet clay")
+        A.execute(w, b, {"action": "shape", "args": {"target": f"o{c['id']}", "shape": "thin small bowl"}})
+        self.assertEqual(w.describe(c), "a thin small bowl of soft wet clay")        # he can tell it is his bowl
+        w.minute = (w.minute // MIN_PER_DAY + 1) * MIN_PER_DAY + 8 * 60           # a sunny day
+        for _ in range(9): w._objects(60); w.minute += 60
+        self.assertIn("leather-hard", w.describe(c))
+        self.assertIn("too stiff", A.execute(w, b, {"action": "shape", "args": {"target": f"o{c['id']}", "shape": "cup"}})["text"])
+        w.minute += 15 * 60
+        for _ in range(12): w._objects(60); w.minute += 60
+        self.assertIn("dry, pale", w.describe(c))
+        self.assertIn("rings faintly", A.execute(w, b, {"action": "examine", "args": {"target": f"o{c['id']}"}})["text"])
+        # in the dark of a cave it dries far more slowly
+        cx, cy = next((x, y) for y in range(2, w.h - 2) for x in range(2, w.w - 2) if w.tile(x, y) == GRASS and (x, y) != (b.x, b.y))
+        w.terrain[cy][cx] = CAVE
+        d2 = w.add("clay", cx, cy)
+        for _ in range(9): w._objects(60)
+        self.assertLess(d2["dryness"], 0.35)
+        # a dried bowl fired whole becomes a vessel; a wet one most often splits
+        def fire(o, seed):
+            w.rng.seed(seed); f = w.add("log", o["x"], o["y"]); w.ignite(f, 1.0)
+            for _ in range(200): w._fire(1)
+            w.remove(f["id"]); w.fires.pop(f["id"], None)
+        fire(c, 1)
+        self.assertEqual(c["material"], "fired_clay"); self.assertTrue(c.get("vessel")); self.assertFalse(c.get("cracked"))
+        self.assertTrue(w.describe(c).startswith("a hard reddish fired-clay thin small bowl"))
+        cracked = 0
+        for seed in range(8):
+            wet = w.add("clay", x, y, shape="bowl", vessel=True); fire(wet, seed); cracked += bool(wet.get("cracked"))
+            w.remove(wet["id"])
+        self.assertGreaterEqual(cracked, 4)
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()

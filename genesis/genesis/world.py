@@ -303,6 +303,16 @@ class World:
             return (o.get("label_seen") or f"a structure of {parts} things put together") + (", with a covered space under it" if sh >= 0.5 else "")
         if k == "composite":
             return "a joined object made of " + " and ".join(o.get("part_desc", []))
+        if o.get("material") in ("clay", "fired_clay") and k in ("clay", "fired_clay"):
+            what = o.get("shape") or "lump"
+            what = what if not what.lower().startswith(("a ", "an ")) else what.split(" ", 1)[1]
+            if o["material"] == "fired_clay":
+                d = f"a hard reddish fired-clay {what}" + (", split by a crack" if o.get("cracked") else "")
+            else:
+                dry = o.get("dryness", 0)
+                state = "soft wet" if dry < 0.35 else "firm, leather-hard" if dry < 0.85 else "dry, pale"
+                d = f"a {what} of {state} clay"
+            return d + (" (hot)" if o.get("heat", 0) > 0.5 else "")
         if k == "carving":
             return f"a carved {o.get('material')} object" + (f" shaped as {o['shape']}" if o.get("shape") else "")
         base = APPEARANCE.get(k, k.replace("_", " "))
@@ -462,9 +472,14 @@ class World:
                 if t["material"] in ("meat", "fish", "root") and t["heat"] > 0.6 and not t.get("cooked"):
                     t["cooked"] = True
                 if t["material"] == "clay" and t["heat"] > 0.9:
+                    if not t.get("firing"): t["fired_wet"] = t.get("dryness", 0) < 0.7   # still damp when the heat hit it
                     t["firing"] = t.get("firing", 0) + dt
                     if t["firing"] > 120:
                         t["material"] = "fired_clay"; t["kind"] = "fired_clay" if t["kind"] == "clay" else t["kind"]
+                        if t.pop("fired_wet", False) and self.rng.random() < 0.75:
+                            # water trapped inside turns to steam and splits it, as it does with real pots fired too soon
+                            t["cracked"] = True; t["vessel"] = False
+                            self._emit("clay_cracked", t["x"], t["y"], text="A sharp crack comes from the fire, like a stone splitting.", obj=t["id"])
                 if t["material"] == "copper_ore" and f["size"] > 0.8 and t.get("heat", 0) >= 1.0 and o["material"] == "charcoal":
                     t["smelt"] = t.get("smelt", 0) + dt
                     if t["smelt"] > 180:
@@ -502,6 +517,19 @@ class World:
                     if held is not None:
                         a["held_by"] = held  # it stays in the hand that held it
 
+    def _dry_clay(self, o, dt, rained_on):
+        """Wet clay loses its water to the air: fastest in sun and wind or beside a fire, slowly in shade or a cave,
+        hardly at all at night; rain soaks it again. About a day of sun takes a thin bowl to leather-hard, two to bone-dry."""
+        d = o.get("dryness", 0.0)
+        if rained_on and o["held_by"] is None and self.tile(o["x"], o["y"]) != CAVE:
+            o["dryness"] = max(0.0, d - 0.01 * dt); return
+        shade = self.shelter_at(o["x"], o["y"]) if o["held_by"] is None else 0.5
+        sun = self.daylight() * {"clear": 1.0, "cloudy": 0.55, "fog": 0.3}.get(self.weather["kind"], 0.2)
+        rate = 0.15 + sun * (1 - 0.7 * shade) + 0.4 * self.weather.get("wind", 0)
+        if o.get("heat", 0) > 0.2: rate += 3.0 * o["heat"]           # warmth by or in a fire drives the water out
+        if o.get("shape"): rate *= 1.4                               # thin walls dry faster than a lump
+        o["dryness"] = min(1.0, d + rate * dt / 1100)
+
     def _objects(self, dt):
         days = dt / MIN_PER_DAY
         raining = self.weather["kind"] in ("rain", "storm")
@@ -516,6 +544,8 @@ class World:
                 o["wet"] = min(1.0, o.get("wet", 0) + 0.01 * dt)
             elif o.get("wet", 0) > 0:
                 o["wet"] = max(0.0, o["wet"] - 0.002 * dt * (2 if self.weather["kind"] == "clear" else 1))
+            if o.get("material") == "clay":
+                self._dry_clay(o, dt, raining and (o["x"], o["y"]) not in roofed)
             if o.get("heat", 0) > 0 and not o.get("burning"):
                 o["heat"] = max(0.0, o["heat"] - 0.01 * dt)
             if o["held_by"] is None and self.tile(o["x"], o["y"]) == RIVER and not o.get("plant") and not o.get("animal") and o["kind"] != "structure":
