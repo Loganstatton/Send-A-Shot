@@ -522,6 +522,11 @@ class Mind:
                 elif op == "progress":
                     self.mem.update_goal(match["id"], t, progress=why or text)
 
+    def _learn_once(self, text, conf, t):
+        new = not self.mem.knows(text)
+        self.mem.learn(text, conf, t)
+        if new: self.log("discovery", t, f"learned: {text}")
+
     def _lessons(self, world, action, res, before, after, desc, t):
         for text, conf in _lesson_text(world, action, res, before, after, desc):
             new = not self.mem.knows(text)
@@ -537,8 +542,12 @@ class Mind:
         for key in ("item", "target", "tool", "against", "binder"):
             o = A.resolve(world, b, (action.get("args") or {}).get(key), reach=3)
             if o: mats.append(o.get("material") or o.get("kind"))
+        b.body.exertion = A.exertion(world, b, action.get("action"))
         res = A.execute(world, b, action)
         b.stats["actions"] += 1
+        if res.get("calmed"):
+            for k, d in (("fear", -0.12), ("frustration", -0.12), ("anger", -0.08), ("confusion", -0.05), ("happiness", 0.04)):
+                b.emotions.bump(k, d)
         if not hasattr(b, "visited"): b.visited, b.examined = {}, {}
         b.visited[_area(b.x, b.y)] = 1
         if res.get("examined") in world.objects:
@@ -558,7 +567,7 @@ class Mind:
         novel = None
         if sig not in b.seen and res.get("ok", False) is not None:
             b.seen.add(sig)
-            if name not in ("move", "go_to", "look", "rest", "wait", "sleep", "reflect") and len(b.seen) > 1:
+            if name not in ("move", "go_to", "look", "rest", "wait", "sleep", "reflect", "unwind") and len(b.seen) > 1:
                 novel = res["text"][:80]
         b.emotions.appraise_result(res, before, after, novel, t)
         relief = sum(max(0.0, before[k] - after[k]) for k in before)

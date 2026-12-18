@@ -23,16 +23,50 @@ class Body:
         self.unconscious_until = 0
         self.times_unconscious = 0
         self.carry_limit = 30.0  # kg
+        self.exertion = 1.0      # how hard the current activity works the body (1 = ordinary)
+        self.calm = 0.0          # settled, drowsy state from winding down; makes sleep come sooner
+        self.sleep_at = 0        # minute when sleep will come while lying down (0 = not lying down to sleep)
+        self.sleep_q = 1.0       # how restful sleep is right now (0.25 poor .. 1.15 deep)
+        self.sleep_trouble = []  # what is spoiling sleep right now
+        self.slept_minutes = 0
+        self.slept_quality = 0.0  # sum of quality x minutes this sleep
 
     # ------------------------------------------------------------ physiology
-    def tick(self, minutes: int, world, x: int, y: int, worn_warmth: float = 0.0, active: bool = True):
+    def sleep_quality(self, world, x, y, fear=0.0):
+        """How restful sleep is here and now, and what is spoiling it."""
+        q, trouble = 1.0, []
+        shelter = world.shelter_at(x, y)
+        fire_near = any(max(abs(f["x"] - x), abs(f["y"] - y)) <= 1 for f in world.fires.values())
+        if self.warmth < 0.3: q -= 0.35; trouble.append("the cold")
+        elif self.warmth < 0.4: q -= 0.15; trouble.append("the chill")
+        if self.warmth > 0.85: q -= 0.2; trouble.append("the heat")
+        if self.wet > 0.5: q -= 0.25; trouble.append("being wet")
+        if self.satiety < 0.15: q -= 0.2; trouble.append("hunger")
+        if self.hydration < 0.15: q -= 0.15; trouble.append("thirst")
+        if self.pain > 0.2: q -= 0.3 * self.pain; trouble.append("pain")
+        if self.sickness > 0.2: q -= 0.25 * self.sickness; trouble.append("a sick stomach")
+        if fear > 0.3: q -= 0.3 * (fear - 0.3) + 0.05; trouble.append("fear")
+        if world.weather["kind"] == "storm" and shelter < 0.5: q -= 0.2; trouble.append("the storm")
+        elif world.weather["kind"] in ("rain", "snow") and shelter < 0.5: q -= 0.1; trouble.append("the " + world.weather["kind"])
+        if world.daylight() > 0.5 and shelter < 0.5: q -= 0.1; trouble.append("the daylight")
+        if fire_near and self.warmth >= 0.35: q += 0.1
+        if shelter >= 0.5: q += 0.05
+        return max(0.25, min(1.15, q)), trouble
+
+    def tick(self, minutes: int, world, x: int, y: int, worn_warmth: float = 0.0, active: bool = True, fear: float = 0.0):
         h = minutes / 60
-        self.satiety = max(0.0, self.satiety - 0.012 * h * (1.3 if active else 0.8))
-        self.hydration = max(0.0, self.hydration - 0.02 * h * (1.4 if world.temperature(x, y) > 25 else 1.0))
+        if self.sleep_at and world.minute >= self.sleep_at and not self.asleep:
+            self.asleep, self.sleep_at = True, 0          # lying still, sleep finally comes
+        work = max(0.3, self.exertion) if active else 1.0
+        self.satiety = max(0.0, self.satiety - 0.012 * h * (1.3 * (0.6 + 0.4 * work) if active else 0.8))
+        self.hydration = max(0.0, self.hydration - 0.02 * h * (1.4 if world.temperature(x, y) > 25 else 1.0) * (0.7 + 0.3 * work if active else 1.0))
+        self.calm = max(0.0, self.calm - 0.4 * h)
         if self.asleep:
-            self.energy = min(1.0, self.energy + 0.09 * h)
+            self.sleep_q, self.sleep_trouble = self.sleep_quality(world, x, y, fear)
+            self.energy = min(1.0, self.energy + 0.09 * h * self.sleep_q)
+            self.slept_minutes += minutes; self.slept_quality += self.sleep_q * minutes
         else:
-            self.energy = max(0.0, self.energy - (0.035 if active else 0.015) * h)
+            self.energy = max(0.0, self.energy - (0.035 * work if active else 0.015) * h)
         t = world.temperature(x, y)
         shelter = world.shelter_at(x, y)
         kind = world.weather["kind"]
@@ -59,7 +93,7 @@ class Body:
         if strain:
             self.integrity = max(0.0, self.integrity - strain * h)
         elif self.satiety > 0.2 and self.hydration > 0.2:
-            self.integrity = min(1.0, self.integrity + (0.03 if self.asleep else 0.012) * h)
+            self.integrity = min(1.0, self.integrity + (0.03 * self.sleep_q if self.asleep else 0.012) * h)
 
     def check_collapse(self, now: int) -> bool:
         """Returns True if the body just collapsed (it does not die)."""
@@ -107,6 +141,7 @@ class Body:
         if self.sickness > 0.4: s.append("nausea and cramping in your gut")
         elif self.sickness > 0.15: s.append("a queasy stomach")
         if self.integrity < 0.3: s.append("your whole body feels badly damaged")
+        if self.calm > 0.4 and not s: s.append("you feel calm, slow and drowsy")
         return s
 
     def needs(self) -> dict:

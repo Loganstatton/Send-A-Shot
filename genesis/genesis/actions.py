@@ -34,12 +34,24 @@ throw {item, direction}
 mark {target, text}                      scratch signs into a surface; text = what you mean them to record
 speak {text}                             make sounds aloud with your voice
 name_place {name}                        give the place where you stand a name, so you can return to it
-rest {hours}  sleep {hours}  wait {hours}
+unwind {}                                lie back and let your mind go quiet: watch the sky or the fire, listen, hum to yourself
+rest {hours}  sleep {hours}  wait {hours}  (you can lie down to sleep whenever you like)
 reflect {}                               stop and think about your experiences
 """
 
 ACTION_NAMES = ["move", "go_to", "look", "examine", "take", "drop", "eat", "drink", "strike", "rub", "cut", "bind", "carve", "shape", "dig",
-                "plant", "build", "dismantle", "wear", "put", "throw", "mark", "speak", "name_place", "rest", "sleep", "wait", "reflect"]
+                "plant", "build", "dismantle", "wear", "put", "throw", "mark", "speak", "name_place", "rest", "sleep", "wait", "reflect", "unwind"]
+
+# How hard each kind of activity works the body (1 = ordinary handling and walking on easy ground).
+EXERTION = {"move": 1.3, "go_to": 1.3, "dig": 2.6, "rub": 2.4, "strike": 1.8, "cut": 1.5, "carve": 1.5, "build": 2.0, "dismantle": 2.0,
+            "throw": 1.4, "plant": 1.4, "bind": 1.0, "shape": 0.9, "take": 1.0, "put": 0.8, "drop": 0.6, "wear": 0.6, "mark": 0.9,
+            "examine": 0.6, "look": 0.4, "eat": 0.5, "drink": 0.5, "speak": 0.5, "name_place": 0.4, "reflect": 0.4}
+
+
+def exertion(world, being, name):
+    """Effort of an activity, heavier when carrying a load."""
+    load = min(1.0, carried_mass(world, being) / max(1.0, being.body.carry_limit))
+    return EXERTION.get(name, 1.0) * (1 + (0.8 * load if name in ("move", "go_to") else 0.3 * load))
 
 
 class Result(dict):
@@ -944,11 +956,47 @@ def act_wait(world, being, a):
 
 
 def act_sleep(world, being, a):
+    """He can lie down to sleep whenever he likes; how soon sleep comes depends on how tired, comfortable and calm he is."""
     h = max(1.0, min(14.0, _hours(a, 8)))
-    if being.body.energy > 0.75:
-        return _r(True, 30, "You lie down, but you are not tired; sleep does not come.", resting=True)
-    being.body.asleep = True
-    return _r(True, int(h * 60), "You lie down and sleep.", slept=True)
+    bd = being.body
+    onset = 5 if bd.energy < 0.5 else 15 if bd.energy < 0.75 else 35 if bd.energy < 0.9 else 60
+    q, trouble = bd.sleep_quality(world, being.x, being.y, being.emotions.v.get("fear", 0.0) if hasattr(being, "emotions") else 0.0)
+    onset += 12 * len([t for t in trouble if t != "the daylight"]) + (10 if "the daylight" in trouble else 0)
+    onset = int(max(2, onset - 45 * bd.calm))
+    bd.sleep_at = world.minute + onset
+    bd.slept_minutes, bd.slept_quality = 0, 0.0
+    if onset <= 10:
+        text = "You lie down, and sleep comes quickly."
+    elif onset <= 30:
+        text = "You lie down; after a while, sleep comes."
+    else:
+        text = "You lie down. Sleep is slow to come" + (", you are not very tired" if bd.energy >= 0.75 else "") + "; you lie awake a long while first."
+    if trouble:
+        text += " " + " and ".join(trouble[:2]).capitalize() + " keep" + ("s" if len(trouble[:2]) == 1 else "") + " you from settling."
+    return _r(True, onset + int(h * 60), text, slept=True, resting=True)
+
+
+def act_unwind(world, being, a):
+    """Letting the mind go quiet. It changes nothing in the world; it settles the body toward sleep."""
+    h = max(0.25, min(2.0, _hours(a, 0.5)))
+    x, y = being.x, being.y
+    fire = any(max(abs(f["x"] - x), abs(f["y"] - y)) <= 1 for f in world.fires.values())
+    wk, dl = world.weather["kind"], world.daylight()
+    cave = world.tile(x, y) == CAVE
+    if fire:
+        text = "You sit and watch the flames shift and glow. The crackle fills your ears and your breathing slows."
+    elif wk in ("rain", "storm") and (cave or world.shelter_at(x, y) >= 0.5):
+        text = "You lie still and listen to the rain drumming. Its steady sound fills your head and your thoughts drift."
+    elif dl < 0.1 and world.weather["cloud"] < 0.6 and not cave:
+        text = "You lie back and watch the stars. You count them, lose your place, and start again, until they blur together."
+    elif dl < 0.1:
+        text = "You lie still in the dark and let your breathing slow, listening to the small sounds of the night."
+    elif cave:
+        text = "You sit in the dim quiet of the cave and let your breathing slow."
+    else:
+        text = "You lie back and watch the clouds drift. You hum a few low sounds to yourself, and the tightness in you loosens."
+    being.body.calm = min(1.0, being.body.calm + 0.5 * min(1.0, h / 0.5))
+    return _r(True, int(h * 60), text, resting=True, calmed=True)
 
 
 def act_reflect(world, being, a):

@@ -580,6 +580,54 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(sim._historical_idle()["action"], "sleep")
         st.close()
 
+    def test_hard_work_tires_more_than_easy_work(self):
+        from genesis import actions as A
+        st = S.Store(self.d, "effort"); sim = Simulation(st, TestDoubleLLM(), seed=4); w, b = sim.world, sim.being
+        b.body.exertion = A.exertion(w, b, "dig"); e0 = b.body.energy
+        b.body.tick(120, w, b.x, b.y, active=True); hard = e0 - b.body.energy
+        b.body.energy = e0; b.body.exertion = A.exertion(w, b, "examine")
+        b.body.tick(120, w, b.x, b.y, active=True); easy = e0 - b.body.energy
+        self.assertGreater(hard, 3 * easy)
+        st.close()
+
+    def test_sleep_whenever_comfort_shapes_it_and_unwinding_helps(self):
+        from genesis import actions as A
+        st = S.Store(self.d, "sleep"); sim = Simulation(st, TestDoubleLLM(), seed=4); w, b = sim.world, sim.being
+        while w.daylight() >= 0.1: w.minute += 30
+        w.weather.update(kind="clear", wind=0.0, cloud=0.1)
+        b.body.energy = 0.95; b.body.warmth = 0.5; b.body.wet = 0.0
+        r = A.execute(w, b, {"action": "sleep", "args": {"hours": 8}})
+        self.assertTrue(r["ok"]); self.assertIn("slow to come", r["text"])           # not tired, but it may still lie down
+        slow = b.body.sleep_at - w.minute
+        r = A.execute(w, b, {"action": "unwind", "args": {}})
+        self.assertIn("stars", r["text"])
+        A.execute(w, b, {"action": "sleep", "args": {"hours": 8}})
+        self.assertLess(b.body.sleep_at - w.minute, slow)                           # calm brings sleep sooner
+        # warm and dry sleep restores more than cold and wet sleep
+        bd = b.body; bd.asleep = True
+        bd.energy, bd.warmth, bd.wet = 0.3, 0.5, 0.0
+        bd.tick(60, w, b.x, b.y, active=False); good = bd.energy - 0.3
+        bd.energy, bd.warmth, bd.wet = 0.3, 0.2, 0.9
+        q, trouble = bd.sleep_quality(w, b.x, b.y)
+        self.assertIn("the cold", trouble); self.assertIn("being wet", trouble)
+        bd.tick(60, w, b.x, b.y, active=False); bad = bd.energy - 0.3
+        self.assertGreater(good, 1.5 * bad)
+        st.close()
+
+    def test_waking_says_how_it_slept_and_full_rest_ends_sleep(self):
+        st = S.Store(self.d, "wake"); sim = Simulation(st, TestDoubleLLM(), seed=4); w, b = sim.world, sim.being
+        while w.daylight() >= 0.1: w.minute += 30
+        w.weather.update(kind="clear", wind=0.0, cloud=0.1)
+        b.body.energy = 0.95; b.body.warmth = 0.5; b.body.wet = 0.0; b.body.satiety = b.body.hydration = 0.9
+        r = sim.mind.perform(w, {"action": "sleep", "args": {"hours": 12}}); b.busy_until = w.minute + r["minutes"]; b.current = "sleep"
+        start = w.minute
+        while w.minute < start + 12 * 60 and b.busy_until > w.minute:
+            sim._world_step(10, "high")
+        self.assertLess(w.minute - start, 12 * 60)                                  # woke by itself once rested
+        sim._woke("high")
+        self.assertTrue(any("You wake" in i for i in b.interrupts))
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()

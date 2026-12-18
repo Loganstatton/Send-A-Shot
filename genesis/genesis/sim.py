@@ -118,8 +118,9 @@ class Simulation:
                 if b.interrupts and b.busy_until > w.minute and not b.body.unconscious(w.minute):
                     b.busy_until = w.minute  # something happened: break off resting, waiting or sleeping and take notice
                 if b.busy_until <= w.minute and not b.body.unconscious(w.minute):
+                    b.body.sleep_at = 0      # no longer lying down to sleep
                     if b.body.asleep:
-                        b.body.asleep = False
+                        self._woke(fid)
                     try:
                         self._cognition(fid)
                         self.error = ""
@@ -138,13 +139,19 @@ class Simulation:
 
     def _world_step(self, minutes, fid):
         w, b = self.world, self.being
-        active = b.busy_until > w.minute and b.current not in ("rest", "wait", "sleep")
+        active = b.busy_until > w.minute and b.current not in ("rest", "wait", "sleep", "unwind")
         w.step(minutes)
         self.meta.setdefault("sim_minutes_by_fidelity", {}).setdefault(fid, 0)
         self.meta["sim_minutes_by_fidelity"][fid] += minutes
         worn = w.objects.get(b.worn)
         worn_warmth = {"hide": 0.8, "leaf": 0.2, "dry_grass": 0.3, "fiber": 0.3}.get(worn.get("material"), 0.1) if worn else 0
-        b.body.tick(minutes, w, b.x, b.y, worn_warmth, active)
+        b.body.tick(minutes, w, b.x, b.y, worn_warmth, active, b.emotions.v.get("fear", 0.0))
+        bd = b.body
+        if bd.asleep and not bd.unconscious(w.minute) and b.busy_until > w.minute:
+            if bd.energy >= 0.99 and bd.slept_minutes >= 60:
+                b.busy_until = w.minute                      # fully rested: it wakes by itself
+            elif bd.sleep_q < 0.5 and b.rng.random() < (0.5 - bd.sleep_q) * 0.8 * minutes / 60:
+                b.busy_until = w.minute; bd.woke_early = True  # sleep too poor to hold: it wakes in the night
         h = minutes / 60
         b.emotions.decay(h)
         alone = (w.minute - b.last_voice_t) / 60 if b.last_voice_t is not None else (w.minute - b.born) / 60
@@ -269,6 +276,33 @@ class Simulation:
         if not res["ok"] and source != "llm":
             b.plan = []  # the plan no longer fits reality; think again
         b.busy_until = w.minute + max(1 if fid == "high" else 5, int(res["minutes"]))
+
+    def _woke(self, fid):
+        """Waking from sleep: it feels how well it slept and why, and can learn from it."""
+        b, w, bd = self.being, self.world, self.being.body
+        bd.asleep, bd.sleep_at = False, 0
+        mins, early = bd.slept_minutes, getattr(bd, "woke_early", False)
+        bd.woke_early = False
+        if mins < 45:
+            return
+        q = bd.slept_quality / mins
+        why = " and ".join(bd.sleep_trouble[:2])
+        if q >= 0.9:
+            txt = "You wake rested. You slept deeply."
+        elif q >= 0.6:
+            txt = "You wake. Your sleep was fair" + (f", though {why} disturbed it." if why else ".")
+        else:
+            txt = ("You wake in the night. " if early else "You wake, still heavy-limbed. ") + "Your sleep was broken and poor" + (f": {why} kept waking you." if why else ".")
+        fire = any(max(abs(f["x"] - b.x), abs(f["y"] - b.y)) <= 1 for f in w.fires.values())
+        if fid == "high":
+            b.interrupts.append(txt)
+        else:
+            self.memory.note(w.minute, txt, "sensation")    # compressed time: remembered, without stopping to think about it
+        if q >= 0.95 and (fire or w.shelter_at(b.x, b.y) >= 0.5):
+            self.mind._learn_once("Sleeping warm, dry and sheltered" + (", beside a fire," if fire else "") + " gives deep rest", 0.75, w.minute)
+        elif q < 0.6 and bd.sleep_trouble:
+            self.mind._learn_once(f"{bd.sleep_trouble[0].capitalize()} spoils my sleep", 0.7, w.minute)
+        bd.slept_minutes, bd.slept_quality = 0, 0.0
 
     def _needs_unmet(self):
         n = self.being.body.needs()
