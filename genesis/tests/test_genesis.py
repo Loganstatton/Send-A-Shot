@@ -624,6 +624,7 @@ class SimulationTests(unittest.TestCase):
         while w.minute < start + 12 * 60 and b.busy_until > w.minute:
             sim._world_step(10, "high")
         self.assertLess(w.minute - start, 12 * 60)                                  # woke by itself once rested
+        self.assertTrue(w.daylight() > 0.2 or w.minute - start >= 10 * 60)          # but not in the middle of the night
         sim._woke("high")
         self.assertTrue(any("You wake" in i for i in b.interrupts))
         st.close()

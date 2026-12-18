@@ -148,8 +148,8 @@ class Simulation:
         b.body.tick(minutes, w, b.x, b.y, worn_warmth, active, b.emotions.v.get("fear", 0.0))
         bd = b.body
         if bd.asleep and not bd.unconscious(w.minute) and b.busy_until > w.minute:
-            if bd.energy >= 0.99 and bd.slept_minutes >= 60:
-                b.busy_until = w.minute                      # fully rested: it wakes by itself
+            if bd.energy >= 0.99 and bd.slept_minutes >= 60 and (w.daylight() > 0.2 or bd.slept_minutes >= 10 * 60):
+                b.busy_until = w.minute                      # rested and it is day (or a very long sleep): it wakes by itself
             elif bd.sleep_q < 0.5 and b.rng.random() < (0.5 - bd.sleep_q) * 0.8 * minutes / 60:
                 b.busy_until = w.minute; bd.woke_early = True  # sleep too poor to hold: it wakes in the night
         h = minutes / 60
