@@ -486,6 +486,8 @@ def act_take(world, being, a):
         return _r(False, 3, "The animal bolts away from your hands.")
     if o["kind"] in ("structure", "monolith") or (o.get("mass", 0) > 60):
         return _r(False, 2, "It is far too heavy to lift.")
+    if o.get("mass", 0.5) > being.body.carry_limit:
+        return _r(False, 2, "It is too heavy for you to lift and carry. You could still drag or roll it a short way, for instance into a fire beside it.")
     if carried_mass(world, being) + o.get("mass", 0.5) > being.body.carry_limit:
         return _r(False, 2, "Your arms are too full to carry that as well.")
     if o.get("burning") and o["kind"] not in ("branch", "stick"):
@@ -910,9 +912,20 @@ def act_wear(world, being, a):
 
 def act_put(world, being, a):
     o = resolve(world, being, a.get("item"), held_only=True)
+    into = str(a.get("into") or "")
+    if not o and into == "fire":
+        # something too heavy to carry, lying beside the fire, can be dragged or rolled into it
+        g = resolve(world, being, a.get("item"), reach=1)
+        f = g and next((world.objects[i] for i, f in world.fires.items()
+                        if max(abs(f["x"] - g["x"]), abs(f["y"] - g["y"])) <= 1 and world.objects.get(i, {}).get("held_by") is None), None)
+        if g and f and g is not f and not (g.get("plant") or g.get("animal") or g["kind"] in ("structure", "monolith")) and g.get("mass", 0) <= 80:
+            g["x"], g["y"] = f["x"], f["y"]
+            if world.prop(g, "flammability") > 0.3 and g.get("wet", 0) < 0.3:
+                world.ignite(g, 0.6, text="The flames take hold of what you dragged in.")
+                return _r(True, 6, "You drag it over the ground and roll it into the fire. It catches; the flames climb.")
+            return _r(True, 6, "You drag it into the fire.")
     if not o:
         return _r(False, 1, "You are not holding that.")
-    into = str(a.get("into") or "")
     if into == "fire":
         f = next((world.objects[i] for i, f in world.fires.items() if max(abs(f["x"] - being.x), abs(f["y"] - being.y)) <= 1 and world.objects.get(i, {}).get("held_by") is None), None)
         if not f:
@@ -950,7 +963,7 @@ def act_put(world, being, a):
         m = o.get("material")
         if o.get("holds_water"):
             return _r(True, 2, "You set the water down in front of the dog.")
-        if m in DOG_FOODS or m in DOG_SCRAPS and tgt.get("satiety", 1) < 0.45:
+        if m in DOG_FOODS or m in DOG_SCRAPS and tgt.get("satiety", 1) < 0.65:
             return _r(True, 2, "You hold it out to the dog.")
         if tgt.get("satiety", 1) > 0.9 and m in DOG_FOODS:
             return _r(True, 2, "You hold it out to the dog. It sniffs it but is too full to want it now; you leave it by its paws.")

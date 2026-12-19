@@ -28,7 +28,7 @@ def _old(world, o):
     return max(0.0, min(1.0, (age_years(world, o) - (span - 4)) / 4))
 
 DOG_FOODS = {"meat": 0.45, "fish": 0.35}            # what a dog eats gladly
-DOG_SCRAPS = {"root": 0.12, "fruit": 0.08, "berry": 0.05, "mushroom": 0.05}   # what it eats only when hungry
+DOG_SCRAPS = {"root": 0.2, "fruit": 0.15, "berry": 0.08, "mushroom": 0.08}   # what it eats when hungry: it fills, but not as meat does
 FRESH = (LAKE, RIVER)
 
 
@@ -93,10 +93,10 @@ def tick(world, being, minutes) -> list[str]:
         for f in world.near(o["x"], o["y"], 1):
             if f["held_by"] is not None or f.get("plant") or f.get("animal") or f.get("burning"): continue
             m = f.get("material")
-            gain = DOG_FOODS.get(m) or (DOG_SCRAPS.get(m) if o["satiety"] < 0.45 else None)
+            gain = DOG_FOODS.get(m) or (DOG_SCRAPS.get(m) if o["satiety"] < 0.65 else None)
             if not gain or o["satiety"] > 0.9: continue
             if f.get("cooked"): gain *= 1.3
-            gain *= min(2.0, max(0.5, f.get("mass", 1)))
+            if m in DOG_FOODS: gain *= min(2.0, max(0.5, f.get("mass", 1)))
             o["satiety"] = min(1.0, o["satiety"] + gain)
             world.remove(f["id"])
             if near_him <= 2:

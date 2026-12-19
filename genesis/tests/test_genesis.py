@@ -844,6 +844,24 @@ class SimulationTests(unittest.TestCase):
         self.assertIn("not within reach", r["text"]); self.assertEqual(n, sum(1 for o in w.objects.values() if o["kind"] == "structure"))
         st.close()
 
+    def test_a_few_fruits_settle_a_hungry_dog_and_a_log_can_be_dragged_into_the_fire(self):
+        from genesis import companion
+        from genesis.world import GRASS
+        st = S.Store(self.d, "fruitdog"); sim = Simulation(st, TestDoubleLLM(), seed=8); w, b = sim.world, sim.being
+        x, y = next((x, y) for y in range(3, w.h - 3) for x in range(3, w.w - 3) if w.tile(x, y) == GRASS and w.tile(x + 1, y) == GRASS)
+        b.x, b.y = x, y
+        d = companion.make_dog(w, x, y, b.id); d["satiety"] = 0.2
+        for _ in range(4):
+            w.add("fruit", x, y); companion.tick(w, b, 1)
+        self.assertFalse(any("whines" in t for t in companion.senses(w, b)))     # four fruits and it stops begging
+        # a log is too heavy to carry: he is told so plainly, and can roll it into a fire beside it
+        log = w.add("log", x + 1, y)
+        self.assertIn("too heavy for you to lift", A.execute(w, b, {"action": "take", "args": {"target": f"o{log['id']}"}})["text"])
+        fire = w.add("branch", x + 1, y); w.ignite(fire, 0.5)
+        r = A.execute(w, b, {"action": "put", "args": {"item": f"o{log['id']}", "into": "fire"}})
+        self.assertTrue(r["ok"]); self.assertTrue(log.get("burning"))
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()
