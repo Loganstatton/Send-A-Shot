@@ -316,6 +316,7 @@ class World:
         if k == "carving":
             return f"a carved {o.get('material')} object" + (f" shaped as {o['shape']}" if o.get("shape") else "")
         base = APPEARANCE.get(k, k.replace("_", " "))
+        if o.get("cooked"): base = base.replace("raw ", "")
         extras = []
         if o.get("burning"): extras.append("burning")
         elif o.get("heat", 0) > 0.5: extras.append("hot")

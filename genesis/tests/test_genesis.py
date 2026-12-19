@@ -862,6 +862,54 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(r["ok"]); self.assertTrue(log.get("burning"))
         st.close()
 
+    def test_the_ways_forward_work_spear_hunting_throwing_leaves_roof(self):
+        from genesis.world import GRASS
+        st = S.Store(self.d, "tech"); sim = Simulation(st, TestDoubleLLM(), seed=11); w, b = sim.world, sim.being
+        w.minute = 40 * MIN_PER_DAY + 10 * 60                                     # summer
+        x, y = next((x, y) for y in range(3, w.h - 3) for x in range(3, w.w - 3) if all(w.tile(x + dx, y + dy) == GRASS for dx in (-1, 0, 1, 2, 3) for dy in (-1, 0, 1)))
+        for o in list(w.near(x, y, 4)): w.remove(o["id"])
+        b.x, b.y = x, y
+        def hold(kind, **kw):
+            o = w.add(kind, x, y, **kw); o["held_by"] = b.id; b.held.append(o["id"]); return o
+        # a beginner's stone point bound to a branch is a real spear: it kills a rabbit with one good blow
+        spear = hold("composite", material="flint", mass=3.4, sharpness=0.46, reach=1, part_desc=["a shard", "a branch"])
+        kills = 0
+        for i in range(30):
+            rab = w.add("rabbit", x, y, animal=True, hp=1.0, mass=2)
+            r = A.execute(w, b, {"action": "strike", "args": {"tool": f"o{spear['id']}", "target": f"o{rab['id']}"}})
+            kills += bool(r.get("killed"))
+            if rab["id"] in w.objects: w.remove(rab["id"])
+        self.assertGreaterEqual(kills, 8)
+        # thrown, it can bring an animal down at a distance
+        b.skills["throwing"] = 0.8; hits = 0
+        for i in range(20):
+            rab = w.add("rabbit", x + 2, y, animal=True, hp=1.0, mass=2)
+            if spear["id"] not in b.held: spear["held_by"] = b.id; b.held.append(spear["id"])
+            r = A.execute(w, b, {"action": "throw", "args": {"item": f"o{spear['id']}", "direction": "east"}})
+            hits += "strikes the animal" in r["text"]
+            if rab["id"] in w.objects: w.remove(rab["id"])
+        self.assertGreaterEqual(hits, 5)
+        # cooked meat is no longer called raw
+        m = w.add("meat", x, y, cooked=True); self.assertNotIn("raw", w.describe(m))
+        # leaves can be stripped from a tree and roof a shelter
+        for o in list(b.held): b.held.remove(o); w.objects[o]["held_by"] = None
+        tree = w.add("tree", x + 1, y, plant=True, size=1.0, stock=0)
+        r = A.execute(w, b, {"action": "take", "args": {"target": f"o{tree['id']}"}})
+        self.assertIn('take "leaves"', r["text"])
+        r = A.execute(w, b, {"action": "take", "args": {"target": "leaves"}}); self.assertTrue(r["ok"])
+        leaves = w.objects[r["gained"]]; self.assertEqual(leaves["kind"], "leaves")
+        s = None
+        for i in range(6):
+            br = hold("branch"); r = A.execute(w, b, {"action": "build", "args": {"item": f"o{br['id']}", "onto": f"o{s['id']}" if s else "new"}})
+            s = w.objects[r["structure"]]
+        A.execute(w, b, {"action": "build", "args": {"item": f"o{leaves['id']}", "onto": f"o{s['id']}"}})
+        for i in range(5):
+            A.execute(w, b, {"action": "take", "args": {"target": "leaves"}})
+            lv = w.objects[b.held[-1]]
+            A.execute(w, b, {"action": "build", "args": {"item": f"o{lv['id']}", "onto": f"o{s['id']}"}})
+        self.assertGreaterEqual(s["shelter"], 0.9); self.assertGreaterEqual(w.shelter_at(x, y), 0.9)
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()

@@ -14,7 +14,7 @@ ACTIONS_HELP = """move {direction: north|north-east|east|south-east|south|south-
 go_to {target: a thing ref like "o12", or the name of a place you have named}
 look {direction}                         turn your head and look that way (north, north-east, ...)
 examine {target}                         look closely, touch, smell, weigh it in your hands ("ground" feels the place you stand; "myself" looks over your own body)
-take {target}                            pick something up (you can carry limited weight); "grass" pulls up the grass you stand on
+take {target}                            pick something up (you can carry limited weight); "grass" pulls up the grass you stand on; "leaves" strips leafy twigs from a tree or bush beside you
 drop {item}
 eat {item}                               put something in your mouth and swallow it
 drink {}                                 drink from water next to you
@@ -439,6 +439,22 @@ def _pull_grass(world, being):
     return _r(True, 5, "You tear up a handful of grass. It is green and full of sap, and would not catch a spark. You let it fall.")
 
 
+def season_of_world(world):
+    from .world import season_of
+    return season_of(world.minute)
+
+
+def _strip_leaves(world, being, plant):
+    """Broad leaves and leafy twigs pulled from a tree or bush: a light, springy bundle (roofing, bedding, a covering)."""
+    if season_of_world(world) == "winter":
+        return _r(False, 2, "Its branches are bare; there are no leaves to pull in winter.")
+    if carried_mass(world, being) + 1.0 > being.body.carry_limit:
+        return _r(False, 2, "Your arms are too full to carry that as well.")
+    n = world.add("leaves", being.x, being.y, mass=1.0)
+    n["held_by"] = being.id; being.held.append(n["id"])
+    return _r(True, 4, "You strip off an armful of leafy twigs and broad leaves. They are light and springy.", gained=n["id"])
+
+
 def act_take(world, being, a):
     ref0 = str(a.get("target") or "")
     if ref0 and not re.match(r"\s*o?\d", ref0):  # by name: something lying in reach, not what is already in hand
@@ -451,6 +467,9 @@ def act_take(world, being, a):
         ref = str(a.get("target") or "").lower()
         if "grass" in ref and not re.match(r"\s*o?\d", ref):
             return _pull_grass(world, being)
+        if any(w in ref for w in ("leaf", "leaves", "foliage", "twig")):
+            src = next((p for p in world.near(being.x, being.y, 1) if p.get("plant") and p["kind"] in ("tree", "berry_bush", "dark_bush") and not p.get("burnt")), None)
+            if src: return _strip_leaves(world, being, src)
         if ref and not re.match(r"\s*o?\d", ref):
             return _r(False, 1, f"There is no '{ref}' within reach to pick up. Only things listed within reach (by their ref, like o12) can be taken.")
         return _r(False, 1, "You cannot reach that.")
@@ -469,6 +488,9 @@ def act_take(world, being, a):
             practice(being, "gathering", 0.02)
             return _r(True, 3, f"You pull off {world.describe(n)}.", gained=n["id"])
         what = {"tree": "fruit", "berry_bush": "berries", "dark_bush": "berries", "reeds": "usable stems", "root_plant": "roots"}.get(o["kind"])
+        if what and o["kind"] in ("tree", "berry_bush", "dark_bush") and not o.get("burnt") and season_of_world(world) != "winter":
+            return _r(False, 2, f"There are no {what} on it to take right now, only leaves (take \"leaves\" to strip some)."
+                      + (" The tree itself is rooted far too firmly to move." if o["kind"] == "tree" else ""))
         if what:
             return _r(False, 2, f"There are no {what} on it to take right now." + (" The tree itself is rooted far too firmly to move." if o["kind"] == "tree" else ""))
         return _r(False, 2, "Nothing comes away in your hands.")
@@ -587,13 +609,16 @@ def act_strike(world, being, a):
         return _r(True, 2, "The dog yelps and cowers away from you, ears flat, watching you warily.")
     if target.get("animal") and not target.get("dead"):
         spec_danger = {"boar": 0.5, "deer": 0.1}.get(target["kind"], 0)
-        hit = being.rng.random() < 0.15 + 0.4 * skill(being, "hunting") + (0.15 if tool and tool.get("sharpness", 0) > 0.5 else 0)
+        sharp = (tool or {}).get("sharpness", 0)
+        # a point reaches the animal before it can bolt; a long shaft (something bound to a branch) reaches further still
+        hit = being.rng.random() < (0.15 + 0.4 * skill(being, "hunting") + 0.25 * min(1.0, sharp / 0.6)
+                                    + (0.1 if (tool or {}).get("reach") else 0))
         practice(being, "hunting", 0.03)
         out = ""
         if spec_danger and being.rng.random() < spec_danger:
             being.body.hurt(spec_danger * 0.6); out = " It turns on you and hurts you before fleeing."
         if hit:
-            target["hp"] = target.get("hp", 1) - (0.5 + force * 0.3 + (0.6 if tool and tool.get("sharpness", 0) > 0.5 else 0))
+            target["hp"] = target.get("hp", 1) - (0.5 + force * 0.3 + 1.0 * sharp)
             if target["hp"] <= 0:
                 target["dead"] = True; target["animal"] = False; target["kind_was"] = target["kind"]
                 world.add("meat", target["x"], target["y"], mass=max(1, target["mass"] * 0.3))
@@ -613,6 +638,8 @@ def act_strike(world, being, a):
     if tool and "pyrite" in mats and ("flint" in mats or "stone" in mats):
         return _sparks(world, being, tool, target)
     brittle = world.prop(target, "brittleness")
+    if tool and th >= tgh - 2 and brittle > 0.6:
+        practice(being, "knapping", 0.01)        # each blow teaches the hand a little, even when nothing breaks off
     if tool and th >= tgh - 2 and brittle > 0.6 and being.rng.random() < 0.25 + 0.5 * skill(being, "knapping") * force:
         practice(being, "knapping", 0.05)
         sh = world.add("shard", being.x, being.y, material=target["material"], mass=0.2, sharpness=round(0.4 + 0.6 * skill(being, "knapping"), 2))
@@ -758,7 +785,8 @@ def act_carve(world, being, a):
     quality = round(min(1.0, 0.2 + skill(being, "carving") * 0.8 + being.rng.random() * 0.2), 2)
     target["kind"] = "carving"; target["shape"] = shape; target["quality"] = quality; target["mass"] = max(0.2, target.get("mass", 1) * 0.7)
     word = "rough" if quality < 0.4 else "recognisable" if quality < 0.7 else "fine"
-    return _r(True, 60, f"After long work you have shaped it into a {word} {shape}.", made=target["id"], art=shape)
+    bare = shape.split(" ", 1)[1] if shape.lower().startswith(("a ", "an ", "the ")) and " " in shape else shape
+    return _r(True, 60, f"After long work you have shaped it into a {word} {bare}.", made=target["id"], art=shape)
 
 
 def act_shape(world, being, a):
@@ -981,7 +1009,32 @@ def act_throw(world, being, a):
     if g < 0.2: dist *= 6
     nx, ny = max(0, min(world.w - 1, being.x + d[0] * dist)), max(0, min(world.h - 1, being.y + d[1] * dist))
     being.held.remove(o["id"]); o["held_by"] = None; o["x"], o["y"] = nx, ny
-    txt = f"It flies {dist} steps and lands."
+    if g >= 0.2:
+        # an animal in its path may be struck: a sharp point or a heavy stone, thrown by a practised arm, can bring it down
+        for step in range(1, dist + 1):
+            px, py = being.x + d[0] * step, being.y + d[1] * step
+            prey = next((t for t in world.at(px, py) if t.get("animal") and not t.get("dead") and not t.get("companion") and t["kind"] != "fish"), None)
+            if not prey: continue
+            practice(being, "throwing", 0.03)
+            sharp = o.get("sharpness", 0)
+            if being.rng.random() < 0.12 + 0.35 * skill(being, "throwing") + 0.2 * min(1.0, sharp / 0.6) - 0.03 * (step - 1):
+                o["x"], o["y"] = px, py
+                prey["hp"] = prey.get("hp", 1) - (0.4 + 0.2 * min(3.0, o.get("mass", 1)) + 1.0 * sharp)
+                if prey["hp"] <= 0:
+                    prey["dead"] = True; prey["animal"] = False; prey["kind_was"] = prey["kind"]
+                    world.add("meat", px, py, mass=max(1, prey["mass"] * 0.3))
+                    if prey["mass"] > 20: world.add("hide", px, py, mass=4); world.add("bone", px, py)
+                    world.remove(prey["id"])
+                    return _r(True, 2, f"It flies {step} steps and strikes the animal. It falls and lies still.", killed=True)
+                prey["x"] = min(world.w - 1, max(0, prey["x"] + being.rng.choice((-3, 3))))
+                return _r(True, 2, f"It flies {step} steps and strikes the animal; it cries out and runs, hurt.")
+            prey["x"] = min(world.w - 1, max(0, prey["x"] + being.rng.choice((-2, 2))))
+            txt = f"It flies {dist} steps and lands; the animal it was meant for startles and bolts."
+            break
+        else:
+            txt = f"It flies {dist} steps and lands."
+    else:
+        txt = f"It flies {dist} steps and lands."
     if g < 0.2: txt = f"It sails away and keeps rising slowly instead of falling."
     if world.tile(nx, ny) in WATER: txt += " Splash."
     return _r(True, 1, txt)
