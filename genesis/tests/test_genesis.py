@@ -824,6 +824,26 @@ class SimulationTests(unittest.TestCase):
         self.assertGreaterEqual(cracked, 4)
         st.close()
 
+    def test_building_onto_a_structure_beside_him_joins_it(self):
+        from genesis.world import GRASS
+        st = S.Store(self.d, "build"); sim = Simulation(st, TestDoubleLLM(), seed=8); w, b = sim.world, sim.being
+        x, y = next((x, y) for y in range(3, w.h - 3) for x in range(3, w.w - 3) if all(w.tile(x + d, y) == GRASS for d in (0, 1)))
+        for o in list(w.near(x, y, 4)):
+            if o["kind"] == "structure": w.remove(o["id"])
+        b.x, b.y = x, y
+        def hold(kind):
+            o = w.add(kind, b.x, b.y); o["held_by"] = b.id; b.held.append(o["id"]); return o
+        r = A.execute(w, b, {"action": "build", "args": {"item": f"o{hold('branch')['id']}", "onto": "new"}})
+        sid = r["structure"]
+        b.x = x + 1                                           # he stands beside it, not on it
+        r = A.execute(w, b, {"action": "build", "args": {"item": f"o{hold('branch')['id']}", "onto": f"o{sid}"}})
+        self.assertEqual(r.get("structure"), sid); self.assertEqual(len(w.objects[sid]["parts"]), 2)
+        b.x = x + 3                                           # too far: told so, and no stray new pile is started
+        n = sum(1 for o in w.objects.values() if o["kind"] == "structure")
+        r = A.execute(w, b, {"action": "build", "args": {"item": f"o{hold('branch')['id']}", "onto": f"o{sid}"}})
+        self.assertIn("not within reach", r["text"]); self.assertEqual(n, sum(1 for o in w.objects.values() if o["kind"] == "structure"))
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()

@@ -856,9 +856,12 @@ def act_build(world, being, a):
     if not item:
         return _r(False, 1, "You are not holding that.")
     onto = a.get("onto")
-    s = resolve(world, being, onto, reach=0) if onto and onto != "new" else None
+    named = bool(onto) and str(onto).strip().lower() not in ("new", "here", "this", "it")
+    s = resolve(world, being, onto, reach=1) if named else None     # a structure beside him can be built onto too
     if s is not None and s["kind"] != "structure":
         s = None
+    if s is None and named and any(o["kind"] == "structure" for o in world.near(being.x, being.y, 3)):
+        return _r(False, 1, "That structure is not within reach; stand right beside it first. (Use onto \"new\" to start a new one here.)")
     if s is None:
         s = next((o for o in world.at(being.x, being.y) if o["kind"] == "structure"), None) if onto != "new" else None
     if s is None:
