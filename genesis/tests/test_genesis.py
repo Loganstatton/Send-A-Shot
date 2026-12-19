@@ -946,6 +946,59 @@ class SimulationTests(unittest.TestCase):
         r = A.execute(w, b, {"action": "eat", "args": {"item": ["o99999"]}}); self.assertNotIn("[", r["text"])
         st.close()
 
+    def test_a_real_house_walls_mud_door_hearth_floor_and_repair(self):
+        from genesis.world import GRASS
+        from genesis.actions import _recompute_structure
+        st = S.Store(self.d, "house"); sim = Simulation(st, TestDoubleLLM(), seed=3); w, b = sim.world, sim.being
+        w.minute = 100 * MIN_PER_DAY + 20 * 60; w.weather.update(kind="clear", wind=0.5)          # a winter evening
+        x, y = next((x, y) for y in range(3, w.h - 3) for x in range(3, w.w - 3) if all(w.tile(x + dx, y + dy) == GRASS for dx in (-1, 0, 1) for dy in (-1, 0, 1)))
+        for o in list(w.near(x, y, 2)): w.remove(o["id"])
+        b.x, b.y = x, y
+        def build(kind, role=None, **kw):
+            o = w.add(kind, x, y, **kw); o["held_by"] = b.id; b.held.append(o["id"])
+            return A.execute(w, b, {"action": "build", "args": {"item": f"o{o['id']}", "as": role} if role else {"item": f"o{o['id']}"}})
+        self.assertFalse(build("stick", "wall")["ok"])                      # nothing to hang a wall on yet
+        for o in list(b.held): b.held.remove(o); w.remove(o)
+        for _ in range(6): build("branch")
+        s = w.hut_at(x, y); self.assertEqual(s["shelter"], 0.0)               # bare poles keep no rain off
+        for _ in range(2): build("fiber")
+        for _ in range(8): build("stick", "wall")
+        for _ in range(6): build("leaves", "roof")
+        for _ in range(4): build("clay", "plaster")
+        self.assertIn("door", build("hide", "door")["text"])
+        for _ in range(3): build("stone", "hearth")
+        for _ in range(3): build("dry_grass", "floor")
+        self.assertEqual((s["walls"], s["roof"], s["daub"], s["floor"]), (1.0, 1.0, 1.0, 1.0)); self.assertTrue(s["door"] and s["hearth"])
+        d = w.describe(s)
+        for word in ("hut", "mud-plastered", "door", "hearth", "floor"): self.assertIn(word, d)
+        # the mud dries over a day or so, and dry daub insulates better
+        wet_ins = s["insulation"]; w.step(36 * 60); self.assertGreater(s["daub_dry"], 0.8); self.assertGreater(s["insulation"], wet_ins)
+        self.assertGreater(s["durability"], 400)                            # sealed, lashed walls last years
+        # a fire in the hearth keeps the closed hut warm through a winter night after the flames die
+        w.minute = 100 * MIN_PER_DAY + 20 * 60; b.body.warmth = 0.5; b.body.wet = 0
+        logs = [w.add("log", x, y, mass=8) for _ in range(2)]; w.ignite(logs[0], 0.8)
+        for _ in range(8 * 6): w.step(10); b.body.tick(10, w, x, y, active=False)
+        self.assertFalse(w.fires); self.assertGreater(b.body.warmth, 0.4)
+        # out in the open the same night is freezing
+        b2 = b.body.__class__(); b2.warmth = 0.5
+        ox, oy = next((x2, y2) for y2 in range(3, w.h - 3) for x2 in range(3, w.w - 3) if w.tile(x2, y2) == GRASS and not w.at(x2, y2) and abs(x2 - x) > 5)
+        for _ in range(8 * 6): b2.tick(10, w, ox, oy, active=False)
+        self.assertLess(b2.warmth, 0.2)
+        # time wears it; patching it with fresh material sets it right
+        s["wear"] = 0.8
+        r = build("branch", "repair"); self.assertIn("patch", r["text"]); self.assertLess(s["wear"], 0.6)
+        # a big fire under a roof with no hearth can set the roof alight
+        s2 = w.add("structure", ox, oy, material="wood", parts=[{"kind": "branch", "material": "wood", "mass": 3}] * 6
+                   + [{"kind": "leaves", "material": "leaf", "mass": 0.5}] * 6, stability=0.5, shelter=0)
+        _recompute_structure(w, s2); fire = w.add("log", ox, oy, mass=30); w.ignite(fire, 1.0); w.fires[fire["id"]]["size"] = 1.0
+        burnt = False
+        for _ in range(400):
+            w.step(10)
+            if s2.get("burning") or s2["id"] not in w.objects: burnt = True; break
+            fire["fuel"] = 30
+        self.assertTrue(burnt)
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()

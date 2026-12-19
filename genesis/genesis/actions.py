@@ -26,7 +26,8 @@ carve {tool, target, shape}              shape something with a tool; shape = wh
 shape {target, shape}                    mould something soft with your hands
 dig {}                                   dig into the ground where you stand
 plant {item}                             push something into the ground here
-build {item, onto}                       set a held item into a structure here (onto: a structure ref, or "new")
+build {item, onto, as}                   set a held item into a structure here (onto: a structure ref, or "new");
+                                         as (optional) = frame, wall, roof, door, hearth, floor, plaster, or repair
 dismantle {target}                       take a structure apart
 wear {item}                              put something on your body
 put {item, into}                         put a held item into "fire", "water", or onto/into a thing ref
@@ -930,20 +931,103 @@ def act_plant(world, being, a):
 STRUCT_BASE = {"stability": 0.5, "shelter": 0.0}
 
 
+_LONG = ("branch", "stick", "log", "composite")
+_COVER_MATS = ("leaf", "hide", "dry_grass")
+ROLES = ("frame", "wall", "roof", "door", "hearth", "floor", "plaster", "footing", "binding")
+_ROLE_WORDS = {"frame": "frame", "pole": "frame", "post": "frame", "support": "frame", "wall": "wall", "walls": "wall", "side": "wall",
+               "weave": "wall", "wattle": "wall", "roof": "roof", "cover": "roof", "thatch": "roof", "ceiling": "roof",
+               "door": "door", "doorway": "door", "entrance": "door", "flap": "door", "hearth": "hearth", "fireplace": "hearth",
+               "firepit": "hearth", "fire pit": "hearth", "ring": "hearth", "floor": "floor", "bed": "floor", "bedding": "floor",
+               "plaster": "plaster", "daub": "plaster", "mud": "plaster", "seal": "plaster", "footing": "footing", "base": "footing",
+               "foundation": "footing", "binding": "binding", "lashing": "binding", "tie": "binding", "repair": "repair", "patch": "repair",
+               "mend": "repair", "fix": "repair"}
+
+
+def _is_long(p): return p.get("kind") in _LONG
+def _is_cover(p): return p.get("kind") in ("leaves", "hide", "dry_grass") or p.get("material") in _COVER_MATS
+def _is_heavy(p): return p.get("material") in ("stone", "fired_clay") or p.get("kind") in ("stone", "fired_clay")
+def _is_clay(p): return p.get("material") == "clay"
+
+
+def _role_of(p):
+    """Older huts have no roles on their parts: read them the way they were built."""
+    r = p.get("role")
+    if r: return r
+    if _is_long(p): return "frame"
+    if _is_cover(p): return "roof"
+    if p.get("material") == "fiber": return "binding"
+    return "footing"
+
+
+def _pick_role(s, item, asked):
+    """Where a piece goes: what he asked for if it can go there, otherwise the obvious place for it."""
+    roles = [_role_of(p) for p in s.get("parts", [])]
+    count = roles.count
+    long_, cover, fiber = _is_long(item), _is_cover(item), item.get("material") == "fiber"
+    clay, heavy = _is_clay(item), _is_heavy(item)
+    if asked:
+        if asked == "frame" and not long_: return None, "Only poles, branches or sticks can stand as a frame."
+        if asked == "wall" and not (long_ or cover): return None, "A wall is woven from sticks and branches, or hung with leaves, grass or hide."
+        if asked == "wall" and count("frame") < 3: return None, "There is nothing to fix a wall to yet: set at least three poles as a frame first."
+        if asked == "roof" and not (cover or long_): return None, "A roof needs leaves, grass or hide, laid over poles."
+        if asked == "roof" and count("frame") < 3: return None, "There is no frame to hold a roof yet: set at least three poles first."
+        if asked == "door" and not (cover or long_): return None, "A door is a hide, a bundle of leaves or grass, or a lashed panel of sticks."
+        if asked == "door" and count("wall") < 3: return None, "There is no wall to hang a door in yet; a door closes a gap in walls."
+        if asked == "hearth" and not heavy: return None, "A hearth is a ring of stones or fired clay that will not burn."
+        if asked == "floor" and not (cover or heavy): return None, "A floor is laid with leaves, dry grass, hide or flat stones."
+        if asked == "plaster" and not clay: return None, "Only wet clay or mud can be smeared on as plaster."
+        if asked == "plaster" and count("wall") < 2: return None, "There is no woven wall to smear it on yet."
+        if asked == "plaster" and item.get("dryness", 0) >= 0.6: return None, "This clay has dried too stiff to smear; plaster needs soft wet clay."
+        if asked == "binding" and not fiber: return None, "Only something flexible can lash the frame."
+        return asked, None
+    if fiber: return "binding", None
+    if clay: return ("plaster" if count("wall") >= 2 and item.get("dryness", 0) < 0.6 else "footing"), None
+    if heavy: return "footing", None
+    if long_: return ("frame" if count("frame") < 6 else "wall"), None
+    if cover: return ("roof" if count("frame") >= 3 and count("roof") < 6 else "floor" if count("roof") >= 6 else "roof"), None
+    return "footing", None
+
+
 def _recompute_structure(world, s):
     parts = s.get("parts", [])
-    long_ = sum(1 for p in parts if p.get("kind") in ("branch", "stick", "log", "composite"))
-    cover = sum(1 for p in parts if p.get("kind") in ("leaves", "hide", "dry_grass") or p.get("material") in ("leaf", "hide", "dry_grass"))
-    heavy = sum(1 for p in parts if p.get("material") in ("stone", "clay", "fired_clay"))
-    binds = sum(1 for p in parts if p.get("material") == "fiber")
+    roles = [(_role_of(p), p) for p in parts]
+    n = lambda r: sum(1 for x, _ in roles if x == r)
+    frame = n("frame"); roof_n = n("roof")
+    wall_n = sum(1.0 if _is_long(p) else 0.7 for r, p in roles if r == "wall")
+    heavy = sum(1 for r, p in roles if r == "footing" and (_is_heavy(p) or _is_clay(p)))
+    binds = n("binding")
+    plaster = n("plaster")
+    hearth = sum(1 for r, p in roles if r == "hearth")
+    floor_n = n("floor")
+    door = n("door") > 0
     mass = sum(p.get("mass", 1) for p in parts)
-    s["height"] = round(min(8.0, 0.3 * heavy + 0.25 * long_ + 0.05 * cover), 2)
-    support = 0.3 * long_ + 0.5 * heavy + 0.6 * binds + s.get("skill", 0) * 2
-    load = 0.02 * mass * s["height"] + 0.15 * cover
+    s["frame"] = frame
+    s["walls"] = round(min(1.0, wall_n / 8), 2) if frame >= 3 else 0.0
+    s["roof"] = round(min(1.0, roof_n / 6), 2) if frame >= 3 else 0.0
+    s["daub"] = round(min(1.0, plaster / 4) * s["walls"], 2)
+    if plaster and "daub_dry" not in s: s["daub_dry"] = 0.0
+    s["door"] = door and s["walls"] >= 0.3
+    s["hearth"] = hearth >= 3
+    s["floor"] = round(min(1.0, floor_n / 3), 2)
+    s["height"] = round(min(8.0, 0.3 * heavy + 0.25 * (frame + 0.3 * wall_n) + 0.05 * roof_n), 2)
+    support = 0.3 * frame + 0.1 * wall_n + 0.5 * heavy + 0.6 * binds + 0.3 * s["daub"] + s.get("skill", 0) * 2
+    load = 0.02 * mass * s["height"] + 0.15 * roof_n + 0.03 * plaster
     s["stability"] = round(max(0.0, min(1.0, 0.3 + (support - load) / 6)), 2)
-    s["shelter"] = round(min(1.0, (min(long_, 6) / 6) * 0.5 + min(cover, 6) / 6 * 0.5) if long_ >= 3 else 0.0, 2)
-    s["durability"] = 120 + 40 * heavy + 30 * binds + 60 * s.get("skill", 0)
+    s["shelter"] = round(min(1.0, s["roof"] * (0.5 + 0.5 * min(frame, 6) / 6)) if frame >= 3 else 0.0, 2)   # bare poles keep no rain off
+    dry_daub = s["daub"] * (0.4 + 0.6 * s.get("daub_dry", 1.0))
+    s["insulation"] = round(min(1.0, 0.25 * s["shelter"] * s["roof"] + s["walls"] * (0.35 + 0.25 * dry_daub)
+                                + (0.15 if s["door"] and s["walls"] >= 0.5 else 0)), 2)
+    # mud-sealed walls on a stone footing, lashed and roofed, stand for years; bare poles and leaves for a season or so
+    s["durability"] = round(120 + 40 * min(heavy, 6) + 30 * min(binds, 6) + 60 * s.get("skill", 0) + 250 * s["daub"]
+                            + 60 * s["roof"] * (1 if roof_n and any(p.get("material") in ("hide", "dry_grass") for r, p in roles if r == "roof") else 0.3))
     s["mass"] = mass
+
+
+_ROLE_SAY = {"frame": "You stand it up as part of the frame.", "wall": "You weave it in as part of a wall.",
+             "roof": "You lay it over the top as roofing.", "door": "You fit it into the gap in the wall as a door you can push aside.",
+             "hearth": "You set it down inside as part of a ring of stones for a fire.", "floor": "You spread it on the ground inside as floor.",
+             "plaster": "You smear the wet clay over the woven wall, pressing it into the gaps. It will need to dry.",
+             "footing": "You set it at the base, where it weighs the structure down.", "binding": "You lash the poles together with it."}
 
 
 def act_build(world, being, a):
@@ -951,6 +1035,10 @@ def act_build(world, being, a):
     if not item:
         return _r(False, 1, "You are not holding that.")
     onto = a.get("onto")
+    asked_raw = str(a.get("as") or a.get("role") or a.get("part") or "").strip().lower()
+    asked = _ROLE_WORDS.get(asked_raw) or next((v for k, v in _ROLE_WORDS.items() if k in asked_raw.split()), None) if asked_raw else None
+    if asked_raw and not asked:
+        return _r(False, 1, "As what? A piece can go in as frame, wall, roof, door, hearth, floor, plaster, or be used to repair.")
     named = bool(onto) and str(onto).strip().lower() not in ("new", "here", "this", "it")
     s = resolve(world, being, onto, reach=1) if named else None     # a structure beside him can be built onto too
     if s is not None and s["kind"] != "structure":
@@ -959,26 +1047,64 @@ def act_build(world, being, a):
         return _r(False, 1, "That structure is not within reach; stand right beside it first. (Use onto \"new\" to start a new one here.)")
     if s is None:
         s = next((o for o in world.at(being.x, being.y) if o["kind"] == "structure"), None) if onto != "new" else None
+        if s is None and onto != "new" and asked not in (None, "frame", "footing"):
+            s = next((o for o in world.near(being.x, being.y, 1) if o["kind"] == "structure"), None)
+    if asked == "repair":
+        if s is None:
+            return _r(False, 1, "There is no structure here to repair.")
+        if not (_is_long(item) or _is_cover(item) or _is_clay(item) or item.get("material") == "fiber"):
+            return _r(False, 1, "That is no use for patching; fresh poles, leaves, grass, hide, fibre or wet clay are.")
+        before = s.get("wear", 0)
+        if before < 0.05:
+            return _r(True, 5, "You look it over; it is sound and needs nothing yet.")
+        being.held.remove(item["id"]); world.remove(item["id"])
+        practice(being, "building", 0.03)
+        s["wear"] = round(max(0.0, before - (0.3 if _is_clay(item) or _is_long(item) else 0.2) * (0.7 + 0.6 * skill(being, "building"))), 3)
+        s.pop("warned_wear", None)
+        state = "It is sound again." if s["wear"] < 0.2 else "It is firmer, though still weathered." if s["wear"] < 0.6 else "It helps, but it is still badly worn."
+        return _r(True, 30, f"You replace rotten pieces, tighten what has slipped and patch the gaps. {state}", structure=s["id"])
     if s is None:
+        if asked not in (None, "frame", "footing"):
+            return _r(False, 1, "There is no structure here to add that to yet. Start one with poles (as frame).")
         s = world.add("structure", being.x, being.y, material="wood", parts=[], builder=being.id, started=world.minute, **STRUCT_BASE)
+    role, why = _pick_role(s, item, asked)
+    if not role:
+        return _r(False, 2, why)
     being.held.remove(item["id"]); world.remove(item["id"])
-    part = dict(item); part["held_by"] = None
+    part = dict(item); part["held_by"] = None; part["role"] = role
     s["parts"].append(part)
+    if role == "plaster":        # fresh mud is wet; the whole daub has to dry again around it
+        n = sum(1 for p in s["parts"] if _role_of(p) == "plaster")
+        s["daub_dry"] = round(s.get("daub_dry", 0.0) * (n - 1) / n, 2)
     s["skill"] = round(skill(being, "building"), 2)
     practice(being, "building", 0.03)
-    old_shelter = s.get("shelter", 0)
+    old = {k: s.get(k, 0) for k in ("shelter", "walls", "roof", "daub", "hearth", "door", "floor", "insulation")}
     _recompute_structure(world, s)
-    txt = f"You set it into the structure ({len(s['parts'])} pieces now)."
+    txt = f"{_ROLE_SAY[role]} ({len(s['parts'])} pieces now.)"
     if s["stability"] < 0.25 and being.rng.random() < 0.5:
         world.collapse(s, "The structure wobbles and collapses in a heap.")
         return _r(True, 10, txt + " It wobbles, then everything collapses in a heap.", collapsed=True)
-    if s["shelter"] >= 0.5 > old_shelter:
-        txt += " Now there is a covered space underneath, out of the wind."
-    elif s["stability"] < 0.4:
+    if s["shelter"] >= 0.5 > old["shelter"]:
+        txt += " Now there is a covered space underneath, out of the rain."
+    if s["roof"] >= 1 > old.get("roof", 0):
+        txt += " The roof is closed over; rain will not get through it."
+    if s["walls"] >= 0.5 > old["walls"]:
+        txt += " The walls now close in most of the space; the wind barely reaches inside."
+    elif s["walls"] >= 1 > old["walls"]:
+        txt += " The walls are closed all the way round, apart from the doorway."
+    if s["daub"] >= 0.5 > old["daub"]:
+        txt += " Much of the wall is now sealed with mud."
+    if s["hearth"] and not old["hearth"]:
+        txt += " The stones make a ring where a fire can burn safely, away from the walls and roof."
+    if s["door"] and not old["door"]:
+        txt += " With the door across it, the doorway is closed."
+    if s["floor"] >= 1 > old["floor"]:
+        txt += " The floor inside is covered, dry and soft to lie on."
+    if s["stability"] < 0.4:
         txt += " It feels shaky."
     if s["height"] >= 3:
         txt += f" It stands about {s['height']:.0f} times your height."
-    return _r(True, 10, txt, structure=s["id"])
+    return _r(True, 20 if role == "plaster" else 10, txt, structure=s["id"])
 
 
 def act_dismantle(world, being, a):

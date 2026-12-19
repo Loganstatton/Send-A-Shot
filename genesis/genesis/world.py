@@ -298,9 +298,7 @@ class World:
             if k == "root_plant": return "a leafy plant with a thick stem" + (" (its leaves have withered)" if o.get("stock") else "")
             if k == "sprout": return "a small green sprout"
         if k == "structure":
-            parts = len(o.get("parts", []))
-            sh = o.get("shelter", 0)
-            return (o.get("label_seen") or f"a structure of {parts} things put together") + (", with a covered space under it" if sh >= 0.5 else "")
+            return self._describe_structure(o)
         if k == "composite":
             return "a joined object made of " + " and ".join(o.get("part_desc", []))
         if o.get("material") in ("clay", "fired_clay") and k in ("clay", "fired_clay"):
@@ -333,6 +331,62 @@ class World:
         elif o.get("abraded") and k in ("stick", "branch", "bone"): extras.append("one end partly ground down")
         if o.get("marks"): extras.append("marked with " + str(len(o["marks"])) + " scratched sign" + ("s" if len(o["marks"]) > 1 else ""))
         return base + (" (" + ", ".join(extras) + ")" if extras else "")
+
+    def _describe_structure(self, o):
+        parts = len(o.get("parts", []))
+        sh, walls, roof = o.get("shelter", 0), o.get("walls", 0), o.get("roof", 0)
+        if o.get("label_seen"):
+            head = o["label_seen"]
+        elif walls >= 0.5 and roof >= 0.5:
+            head = f"a hut of {parts} pieces"
+        elif o.get("frame", 0) >= 3:
+            head = f"a frame of {o['frame']} poles ({parts} pieces in all)"
+        else:
+            return f"a structure of {parts} things put together"
+        bits = []
+        if walls >= 1: bits.append("walls closed all the way round")
+        elif walls >= 0.5: bits.append("walls around most of it")
+        elif walls > 0: bits.append("a partly woven wall")
+        if o.get("daub", 0) >= 0.2:
+            bits.append(("mud-plastered" if o.get("daub", 0) >= 0.7 else "partly mud-plastered")
+                        + (" (the mud still damp)" if o.get("daub_dry", 1) < 0.8 else ""))
+        if roof >= 1: bits.append("a full roof")
+        elif sh >= 0.5: bits.append("a covered space under it")
+        elif roof > 0: bits.append("a thin, gappy roof")
+        if o.get("door"): bits.append("a door across the doorway")
+        elif walls >= 0.5: bits.append("an open doorway")
+        if o.get("hearth"): bits.append("a stone hearth inside")
+        if o.get("floor", 0) >= 0.7: bits.append("a covered floor")
+        w = o.get("wear", 0)
+        if w > 0.75: bits.append("sagging and badly in need of repair")
+        elif w > 0.45: bits.append("weathered, with loose and rotting pieces")
+        if o.get("inside_heat", 0) > 0.35 and o.get("insulation", 0) > 0.3: bits.append("warm inside")
+        return head + (": " + ", ".join(bits) if bits else "")
+
+    def hut_at(self, x, y):
+        return next((o for o in self.at(x, y) if o["kind"] == "structure"), None)
+
+    def _structure_climate(self, o, dt):
+        """A walled hut holds the warmth of a fire long after it dies down; mud walls dry, and wet daub washes in rain."""
+        ins = o.get("insulation", 0)
+        fire = next((f for f in self.fires.values() if f["x"] == o["x"] and f["y"] == o["y"]), None)
+        h = o.get("inside_heat", 0.0)
+        if fire and ins > 0:
+            h += (min(1.0, 0.4 + fire["size"]) - h) * min(1.0, 0.02 * dt * (0.5 + ins))
+        else:
+            half = 60 * (1 + 7 * ins)
+            h *= 0.5 ** (dt / half)
+        o["inside_heat"] = round(h, 3)
+        if o.get("daub", 0) > 0 and o.get("daub_dry", 1) < 1:
+            raining = self.weather["kind"] in ("rain", "storm")
+            if raining and o.get("roof", 0) < 0.5:
+                o["daub_dry"] = max(0.0, o["daub_dry"] - 0.004 * dt)
+            else:
+                rate = 0.4 + 0.6 * self.daylight() + 0.4 * self.weather.get("wind", 0) + (1.0 if fire else 0)
+                o["daub_dry"] = min(1.0, o["daub_dry"] + rate * dt / 1500)
+            dry_daub = o["daub"] * (0.4 + 0.6 * o["daub_dry"])
+            o["insulation"] = round(min(1.0, 0.25 * o.get("shelter", 0) * o.get("roof", 0) + o.get("walls", 0) * (0.35 + 0.25 * dry_daub)
+                                        + (0.15 if o.get("door") and o.get("walls", 0) >= 0.5 else 0)), 2)
 
     # ------------------------------------------------------------ environment
     def daylight(self) -> float:
@@ -465,8 +519,13 @@ class World:
             f = self.fires[oid]
             if o["held_by"] is not None:
                 f["x"], f["y"] = o["x"], o["y"]
-            burn = dt / 10 * (0.6 if raining else 1.0)
+            hut = self.hut_at(o["x"], o["y"]) if o["held_by"] is None and o["kind"] != "structure" else None
+            burn = dt / 10 * (0.6 if raining else 1.0) * (0.65 if hut and hut.get("hearth") else 1.0)   # a hearth's stones hold the heat in
             o["fuel"] -= burn
+            if hut and not hut.get("hearth") and hut.get("roof", 0) > 0 and f["size"] > 0.5 and hut.get("wet", 0) < 0.3 \
+                    and self.rng.random() < 1 - (1 - 0.0004 * f["size"]) ** dt:
+                if self.ignite(hut, 0.6, text="Sparks from the fire catch in the roof above it. The roof is burning."):
+                    self._emit("fire_spread", o["x"], o["y"], text="Sparks catch in the roof; the structure is burning.", loud=True)
             f["size"] = min(1.0, 0.2 + o["fuel"] / 10)
             if raining and o["held_by"] is None and self.shelter_at(o["x"], o["y"]) < 0.5 and self.rng.random() < 0.02 * dt:
                 o["fuel"] = 0; o["rained_out"] = True
@@ -577,6 +636,11 @@ class World:
         # structures weather and can fail
         for o in [s for s in self.objects.values() if s["kind"] == "structure"]:
             o["wear"] = o.get("wear", 0) + days * (1 / max(30, o.get("durability", 300))) * (3 if self.weather["kind"] == "storm" else 1)
+            self._structure_climate(o, dt)
+            if o["wear"] > 0.7 and not o.get("warned_wear"):
+                o["warned_wear"] = True
+                self._emit("structure_worn", o["x"], o["y"], text="The structure creaks; pieces of it have rotted and slipped. It needs repair or it will fall.",
+                           obj=o["id"], owner=o.get("builder"))
             if self.weather["kind"] == "storm" and self.rng.random() < 0.0004 * dt * (1 - o.get("stability", 0.5)):
                 self.collapse(o, "The wind tears at the structure and it comes down.")
             elif o.get("wear", 0) > 1.0:

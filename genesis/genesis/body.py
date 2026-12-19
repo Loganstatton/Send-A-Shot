@@ -51,6 +51,9 @@ class Body:
         if world.daylight() > 0.5 and shelter < 0.5: q -= 0.1; trouble.append("the daylight")
         if fire_near and self.warmth >= 0.35: q += 0.1
         if shelter >= 0.5: q += 0.05
+        hut = world.hut_at(x, y)
+        if hut and hut.get("floor", 0) >= 0.7: q += 0.05       # soft dry bedding, off the cold ground
+        if hut and hut.get("door") and hut.get("walls", 0) >= 0.8: q += 0.05   # closed in, safe from the dark
         from .companion import dogs
         if any(max(abs(d["x"] - x), abs(d["y"] - y)) <= 1 and d.get("bond", 0) > 0.2 for d in dogs(world)): q += 0.05
         return max(0.25, min(1.15, q)), trouble
@@ -79,7 +82,10 @@ class Body:
             self.wet = max(0.0, self.wet - 0.25 * h * (4 if fire_near else 2 if t > 15 else 1))  # a fire dries you fast
         if world.tile(x, y) in WATER:
             self.wet = 1.0
-        felt = t + 12 * worn_warmth + 6 * shelter - 10 * self.wet - 6 * world.weather["wind"] * (1 - shelter)
+        hut = world.hut_at(x, y)
+        ins = hut.get("insulation", 0) if hut else 0.0
+        inside = 14 * hut.get("inside_heat", 0) * (0.3 + 0.7 * ins) if hut else 0.0   # a closed hut keeps a fire's warmth
+        felt = t + 12 * worn_warmth + 6 * shelter + 10 * ins + inside - 10 * self.wet - 6 * world.weather["wind"] * (1 - max(shelter, ins))
         target = min(1.0, max(0.0, 0.5 + (felt - 18) / 30))
         self.warmth += (target - self.warmth) * min(1.0, 0.5 * h)
         # sickness passes slowly; pain fades
