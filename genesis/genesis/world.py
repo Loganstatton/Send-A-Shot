@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 
 MIN_PER_HOUR = 60
 MIN_PER_DAY = 24 * 60
@@ -329,6 +330,7 @@ class World:
         if o.get("sharpness", 0) > 0.5 and k != "shard": extras.append("with a sharp edge")
         elif o.get("sharpness", 0) >= 0.35 and k in ("stick", "branch", "bone"): extras.append("worked to a point")
         elif o.get("abraded") and k in ("stick", "branch", "bone"): extras.append("one end partly ground down")
+        if o.get("carved"): extras.append("carved with " + re.sub(r"^(a|an|the) ", "", str(o["carved"]), flags=re.I))
         if o.get("marks"): extras.append("marked with " + str(len(o["marks"])) + " scratched sign" + ("s" if len(o["marks"]) > 1 else ""))
         return base + (" (" + ", ".join(extras) + ")" if extras else "")
 

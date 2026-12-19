@@ -935,6 +935,19 @@ class SimulationTests(unittest.TestCase):
         reeds = w.add("reeds", x, y, plant=True, stock=2)
         r = A.execute(w, b, {"action": "cut", "args": {"tool": f"o{shard['id']}", "target": f"o{reeds['id']}"}})
         self.assertIn("fibers", r["text"])
+        # notching a pointed stick keeps it a shaft; a notch seats the stone so the binding holds far more often
+        pole = hold("branch", sharpness=0.4)
+        r = A.execute(w, b, {"action": "carve", "args": {"tool": f"o{shard['id']}", "target": f"o{pole['id']}", "shape": "a notch at the end to seat a stone"}})
+        self.assertEqual(pole["kind"], "branch"); self.assertIn("notch", w.describe(pole)); self.assertEqual(pole["sharpness"], 0.4)
+        old = w.add("carving", x, y, material="wood", mass=2.1, shape="a notch at the end to seat a stone blade")   # one made before this fix
+        fib = hold("fiber")
+        r = A.execute(w, b, {"action": "bind", "args": {"items": [f"o{shard['id']}", f"o{old['id']}"], "binder": f"o{fib['id']}"}})
+        tries = 1
+        while not r["ok"] and tries < 10:
+            fib = hold("fiber"); tries += 1
+            r = A.execute(w, b, {"action": "bind", "args": {"items": [f"o{shard['id']}", f"o{old['id']}"], "binder": f"o{fib['id']}"}})
+        self.assertTrue(r["ok"]); self.assertEqual(w.objects[r["made"]]["reach"], 1)
+        shard = hold("shard", material="stone", sharpness=0.32)
         # carving a living animal or a standing tree is refused cleanly, not a crash
         rab = w.add("rabbit", x, y, animal=True, hp=1, mass=2); tree = w.add("tree", x, y, plant=True, size=1, stock=0)
         for t in (rab, tree):

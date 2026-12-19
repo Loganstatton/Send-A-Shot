@@ -803,6 +803,12 @@ def act_cut(world, being, a):
     return _r(True, 5, "You cut into it.")
 
 
+def _shaft(p):
+    """A pole long enough to give reach: a stick or branch, even after it has been notched or pointed."""
+    return p["kind"] in ("stick", "branch") or p.get("kind_was") in ("stick", "branch") or \
+        (p["kind"] == "carving" and p.get("material") == "wood" and p.get("mass", 0) >= 0.7)
+
+
 def act_bind(world, being, a):
     refs = a.get("items") or []
     if len(refs) != 2:
@@ -814,13 +820,14 @@ def act_bind(world, being, a):
     if world.prop(binder, "flexibility") < 0.6:
         return _r(False, 5, "What you are trying to tie with is too stiff to wrap around anything.")
     practice(being, "binding", 0.04)
-    if being.rng.random() > 0.35 + 0.6 * skill(being, "binding"):
-        return _r(False, 15, "You wrap and knot, but the binding slips loose.")
+    seated = any(re.search(r"notch|groove|slot|seat|split|socket|cleft|hole", str(p.get("carved") or p.get("shape") or ""), re.I) for p in (x1, x2))
+    if being.rng.random() > 0.35 + 0.6 * skill(being, "binding") + (0.3 if seated else 0):
+        return _r(False, 15, "You wrap and knot, but the binding slips loose." + ("" if seated else " Nothing holds the pieces from sliding against each other."))
     parts = [x1, x2]
     comp = world.add("composite", being.x, being.y, material=max(parts, key=lambda p: world.prop(p, "strength"))["material"],
                      mass=x1.get("mass", 1) + x2.get("mass", 1) + 0.2,
                      sharpness=max(x1.get("sharpness", 0), x2.get("sharpness", 0)),
-                     reach=sum(1 for p in parts if p["kind"] in ("stick", "branch")),
+                     reach=sum(1 for p in parts if _shaft(p)),
                      part_desc=[world.describe(x1), world.describe(x2)], parts=[dict(x1), dict(x2), dict(binder)])
     for p in (x1, x2, binder):
         if p["id"] in being.held: being.held.remove(p["id"])
@@ -849,9 +856,19 @@ def act_carve(world, being, a):
         return _r(False, 5, "It is soft flesh; to get something you can shape, cut it apart first.")
     practice(being, "carving", 0.04)
     quality = round(min(1.0, 0.2 + skill(being, "carving") * 0.8 + being.rng.random() * 0.2), 2)
-    target["kind"] = "carving"; target["shape"] = shape; target["quality"] = quality; target["mass"] = max(0.2, target.get("mass", 1) * 0.7)
     word = "rough" if quality < 0.4 else "recognisable" if quality < 0.7 else "fine"
     bare = shape.split(" ", 1)[1] if shape.lower().startswith(("a ", "an ", "the ")) and " " in shape else shape
+    if target["kind"] in ("stick", "branch", "bone", "log", "composite") and re.search(
+            r"notch|groove|slot|seat|socket|cleft|hole|point|tip|handle|grip|hook|barb|split|end", shape, re.I) \
+            and not re.search(r"bowl|cup|figure|statue|spoon|doll|animal|face", shape, re.I):
+        # working a feature into a pole leaves it a pole: a notched or pointed shaft is still a shaft
+        target["carved"] = shape; target["quality"] = quality
+        if re.search(r"point|tip|barb", shape, re.I) and tool.get("sharpness", 0) >= 0.3:
+            target["sharpness"] = max(target.get("sharpness", 0), round(0.4 + 0.2 * quality, 2))
+        return _r(True, 40, f"You work at it with the edge and make a {word} {bare} in it. It is still {world.describe(target)}.",
+                  made=target["id"], art=shape)
+    target["kind_was"] = target["kind"]
+    target["kind"] = "carving"; target["shape"] = shape; target["quality"] = quality; target["mass"] = max(0.2, target.get("mass", 1) * 0.7)
     return _r(True, 60, f"After long work you have shaped it into a {word} {bare}.", made=target["id"], art=shape)
 
 
