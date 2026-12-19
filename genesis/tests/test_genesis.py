@@ -910,6 +910,42 @@ class SimulationTests(unittest.TestCase):
         self.assertGreaterEqual(s["shelter"], 0.9); self.assertGreaterEqual(w.shelter_at(x, y), 0.9)
         st.close()
 
+    def test_no_flint_ways_grind_a_point_split_stone_and_odd_inputs(self):
+        from genesis.world import GRASS, ROCK
+        st = S.Store(self.d, "noflint"); sim = Simulation(st, TestDoubleLLM(), seed=12); w, b = sim.world, sim.being
+        x, y = next((x, y) for y in range(3, w.h - 3) for x in range(3, w.w - 3) if w.tile(x, y) == GRASS and w.tile(x + 1, y) == ROCK)
+        for o in list(w.near(x, y, 2)): w.remove(o["id"])
+        b.x, b.y = x, y
+        def hold(kind, **kw):
+            o = w.add(kind, x, y, **kw); o["held_by"] = b.id; b.held.append(o["id"]); return o
+        # a stick ground on a stone, or on the bare rock beside him, wears to a usable point
+        stick = hold("stick"); stone = w.add("stone", x, y)
+        texts = [A.execute(w, b, {"action": "rub", "args": {"item": f"o{stick['id']}", "against": f"o{stone['id']}"}})["text"] for _ in range(3)]
+        self.assertEqual(stick.get("sharpness"), 0.4, texts); self.assertIn("point", w.describe(stick))
+        stick2 = hold("stick")
+        for _ in range(3): A.execute(w, b, {"action": "rub", "args": {"item": f"o{stick2['id']}", "against": "the rock"}})
+        self.assertEqual(stick2.get("sharpness"), 0.4)
+        # smashing ordinary stones together sometimes splits off a crude edge that can cut reeds
+        hammer = hold("stone"); shard = None
+        for _ in range(60):
+            r = A.execute(w, b, {"action": "strike", "args": {"tool": f"o{hammer['id']}", "target": f"o{stone['id']}"}})
+            if r.get("made"): shard = w.objects[r["made"]]; break
+        self.assertIsNotNone(shard); self.assertGreaterEqual(shard["sharpness"], 0.3); self.assertIn("rough edge", w.describe(shard))
+        shard["held_by"] = b.id; b.held.append(shard["id"]); w.objects[shard["id"]]["held_by"] = b.id
+        reeds = w.add("reeds", x, y, plant=True, stock=2)
+        r = A.execute(w, b, {"action": "cut", "args": {"tool": f"o{shard['id']}", "target": f"o{reeds['id']}"}})
+        self.assertIn("fibers", r["text"])
+        # carving a living animal or a standing tree is refused cleanly, not a crash
+        rab = w.add("rabbit", x, y, animal=True, hp=1, mass=2); tree = w.add("tree", x, y, plant=True, size=1, stock=0)
+        for t in (rab, tree):
+            r = A.execute(w, b, {"action": "carve", "args": {"tool": f"o{shard['id']}", "target": f"o{t['id']}", "shape": "a point"}})
+            self.assertFalse(r["ok"]); self.assertNotIn("fumble", r["text"])
+            w.describe(t)
+        # wrapped or missing arguments give plain messages
+        r = A.execute(w, b, {"action": "go_to", "args": {"target": None}}); self.assertIn("somewhere to go", r["text"])
+        r = A.execute(w, b, {"action": "eat", "args": {"item": ["o99999"]}}); self.assertNotIn("[", r["text"])
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()

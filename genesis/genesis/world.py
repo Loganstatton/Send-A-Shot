@@ -316,6 +316,10 @@ class World:
         if k == "carving":
             return f"a carved {o.get('material')} object" + (f" shaped as {o['shape']}" if o.get("shape") else "")
         base = APPEARANCE.get(k, k.replace("_", " "))
+        if k == "shard" and o.get("material") == "stone":
+            base = "a broken piece of grey stone with a rough edge" if o.get("sharpness", 0) >= 0.3 else "a broken piece of grey stone, its edge worn dull"
+        elif k == "shard" and o.get("sharpness", 1) < 0.3:
+            base = "a thin stone shard, its edge gone dull"
         if o.get("cooked"): base = base.replace("raw ", "")
         extras = []
         if o.get("burning"): extras.append("burning")
@@ -325,6 +329,8 @@ class World:
         elif self.prop(o, "flammability") > 0.4 and o.get("wet", 0) < 0.1 and k not in ("dry_grass",): extras.append("dry")
         if o.get("rot", 0) > 0.6: extras.append("rotting")
         if o.get("sharpness", 0) > 0.5 and k != "shard": extras.append("with a sharp edge")
+        elif o.get("sharpness", 0) >= 0.35 and k in ("stick", "branch", "bone"): extras.append("worked to a point")
+        elif o.get("abraded") and k in ("stick", "branch", "bone"): extras.append("one end partly ground down")
         if o.get("marks"): extras.append("marked with " + str(len(o["marks"])) + " scratched sign" + ("s" if len(o["marks"]) > 1 else ""))
         return base + (" (" + ", ".join(extras) + ")" if extras else "")
 

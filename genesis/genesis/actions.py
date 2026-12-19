@@ -8,7 +8,7 @@ import re
 
 from .perception import DIR_VEC, where
 import random as _random
-from .world import CAVE, TERRAIN_NAMES, LAKE, MATERIALS, MOVE_COST, OCEAN, RIVER, SOIL, WATER, GRASS, FOREST, BEACH, MIN_PER_DAY
+from .world import CAVE, ROCK, MOUNTAIN, TERRAIN_NAMES, LAKE, MATERIALS, MOVE_COST, OCEAN, RIVER, SOIL, WATER, GRASS, FOREST, BEACH, MIN_PER_DAY
 
 ACTIONS_HELP = """move {direction: north|north-east|east|south-east|south|south-west|west|north-west, steps: 1-20}
 go_to {target: a thing ref like "o12", or the name of a place you have named}
@@ -19,7 +19,7 @@ drop {item}
 eat {item}                               put something in your mouth and swallow it
 drink {}                                 drink from water next to you
 strike {tool, target}                    hit target with a held tool ("hand" to use your fist; target may be "ground")
-rub {item, against}                      rub a held item hard against another, again and again
+rub {item, against}                      rub a held item hard against another (or against 'rock' on bare rock), again and again
 cut {tool, target}                       draw an edge across something
 bind {items: [ref, ref], binder}         tie two things together with something flexible
 carve {tool, target, shape}              shape something with a tool; shape = what you intend to make
@@ -142,7 +142,15 @@ def normalize(action):
         args = {PRIMARY_ARG.get(name, "target"): args} if str(args).strip() else {}
     if not isinstance(args, dict):
         args = {}
-    return {"action": name, "args": args}
+    clean = {}
+    for k, v in args.items():   # a model sometimes wraps a ref in a list or sends null; keep messages readable
+        if k != "items":
+            while isinstance(v, (list, tuple)) and len(v) == 1:
+                v = v[0]
+            if v is None or isinstance(v, (dict, list, tuple)):
+                continue
+        clean[k] = v
+    return {"action": name, "args": clean}
 
 
 def execute(world, being, action: dict) -> Result:
@@ -256,6 +264,8 @@ def act_go_to(world, being, a):
         if place:
             tx, ty = place["x"], place["y"]
     if tx is None:
+        if not tgt:
+            return _r(False, 1, "You need somewhere to go: a thing you can see (like o12) or a place you have named.")
         return _r(False, 1, f"You do not know how to get to '{tgt}'.")
     mins, moved, start, waded = 0, 0, (being.x, being.y), False
     for nx, ny in _route(world, being, tx, ty, near=o is not None)[:40]:
@@ -645,8 +655,16 @@ def act_strike(world, being, a):
         sh = world.add("shard", being.x, being.y, material=target["material"], mass=0.2, sharpness=round(0.4 + 0.6 * skill(being, "knapping"), 2))
         target["mass"] = max(0.1, target.get("mass", 1) - 0.2)
         return _r(True, 3, "A thin piece flakes off with a crack. Its edge is keen enough to cut skin.", made=sh["id"])
-    if tool and tool.get("material") == target.get("material") == "stone" and being.rng.random() < 0.1:
-        return _r(True, 2, "Stone cracks against stone; a chip flies off but it is blunt and crumbly.")
+    if tool and tool.get("material") in ("stone", "flint") and target.get("material") == "stone" and target["kind"] == "stone":
+        practice(being, "knapping", 0.01)
+        roll = being.rng.random()
+        if roll < 0.12 + 0.2 * skill(being, "knapping"):
+            sh = world.add("shard", being.x, being.y, material="stone", mass=0.3, sharpness=round(0.32 + 0.1 * skill(being, "knapping"), 2))
+            target["mass"] = max(0.3, target.get("mass", 2) - 0.3)
+            return _r(True, 3, "The stone splits with a crack. One broken piece has a rough but real edge: enough to saw through stems "
+                      "or whittle wood, though nothing like a glassy stone.", made=sh["id"])
+        if roll < 0.35:
+            return _r(True, 2, "Stone cracks against stone; a chip flies off but it is blunt and crumbly. Harder, squarer blows near an edge might split it.")
     if target["kind"] in ("tree",) and tool and tool.get("sharpness", 0) > 0.4:
         practice(being, "woodwork", 0.03)
         if being.rng.random() < 0.15 + 0.4 * skill(being, "woodwork"):
@@ -691,11 +709,50 @@ def _sparks(world, being, tool, target):
     return _r(True, 2, "Bright sparks jump from the stone and vanish. Nothing here is dry and fine enough for a spark to catch in.")
 
 
+_ROCK_WORDS = ("rock", "ground", "boulder", "cliff", "cave wall", "wall", "mountain", "bare rock", "stone")
+
+
+def _rock_underfoot(world, being):
+    return any(world.tile(being.x + dx, being.y + dy) in (ROCK, MOUNTAIN, CAVE) for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+
+
+def _abrade(world, being, o, rough, on_rock=False):
+    """Grinding wood or bone against hard rough stone slowly wears it to a point, or renews a dull stone edge."""
+    practice(being, "woodwork" if o.get("material") == "wood" else "knapping", 0.02)
+    being.body.energy = max(0.0, being.body.energy - 0.03)
+    if o.get("material") in ("flint", "stone", "obsidian") and o["kind"] == "shard":
+        if o.get("sharpness", 0) >= 0.6:
+            return _r(True, 15, "You hone the edge on the rock; it is already as keen as grinding can make it.")
+        o["sharpness"] = round(min(0.6, o.get("sharpness", 0) + 0.15), 2)
+        return _r(True, 15, "You grind the dull edge against the rock. Grit squeals; the edge comes back keener.")
+    if o.get("material") not in ("wood", "bone") or o["kind"] in ("log",):
+        return None
+    if o.get("sharpness", 0) >= 0.4:
+        return _r(True, 20, "You grind it more, but the point is as sharp as rubbing on stone can make it. A keen stone edge could whittle it finer.")
+    o["abraded"] = round(o.get("abraded", 0) + 0.34 * (1 + skill(being, "woodwork")), 2)
+    surface = "the rough rock" if on_rock else "the stone"
+    if o["abraded"] >= 1:
+        o["sharpness"] = 0.4; o.pop("abraded", None)
+        return _r(True, 20, f"You grind the end against {surface} again and again. At last it has worn down to a hard, rough point.")
+    return _r(True, 20, f"You grind the end against {surface}. Pale dust comes off; it is slowly wearing toward a point.")
+
+
 def act_rub(world, being, a):
     o = resolve(world, being, a.get("item"), held_only=True)
-    b = resolve(world, being, a.get("against"))
+    against = a.get("against")
+    b = resolve(world, being, against)
+    if o and not b and isinstance(against, str) and any(w in against.lower() for w in _ROCK_WORDS) and _rock_underfoot(world, being):
+        r = _abrade(world, being, o, True, on_rock=True)
+        if r: return r
+        return _r(True, 20, "You rub it on the bare rock. It scuffs, but nothing useful changes.")
     if not o or not b:
+        if o and isinstance(against, str) and any(w in against.lower() for w in _ROCK_WORDS):
+            return _r(False, 1, "There is no bare rock here to rub against. Find a stone, or go where the ground is rock.")
         return _r(False, 1, "You need to hold one thing and reach another to rub them together.")
+    if world.prop(b, "hardness") >= 5 and b.get("material") in ("stone", "flint", "obsidian", "pyrite", "copper_ore") \
+            and world.prop(o, "hardness") < world.prop(b, "hardness") + (1 if o["kind"] == "shard" else 0):
+        r = _abrade(world, being, o, True)
+        if r: return r
     practice(being, "firemaking", 0.02)
     dry = min(1 - o.get("wet", 0), 1 - b.get("wet", 0))
     wood = o.get("material") == "wood" and b.get("material") == "wood"
@@ -781,6 +838,14 @@ def act_carve(world, being, a):
         return _r(False, 10, "Your tool will not bite into it.")
     if target.get("material") == "unknown":
         return _r(False, 10, "Not even a scratch appears on it.")
+    if target.get("animal") and not target.get("dead"):
+        return _r(False, 2, "It will not hold still for that.")
+    if target.get("plant") or target["kind"] in ("structure", "fire") or target["id"] in world.fires:
+        return _r(False, 3, "That is too big and rooted to carve as it stands; carve a loose piece of it instead.")
+    if target["id"] == tool["id"]:
+        return _r(False, 1, "You cannot carve a thing with itself; you need a second, sharper tool.")
+    if target.get("animal"):
+        return _r(False, 5, "It is soft flesh; to get something you can shape, cut it apart first.")
     practice(being, "carving", 0.04)
     quality = round(min(1.0, 0.2 + skill(being, "carving") * 0.8 + being.rng.random() * 0.2), 2)
     target["kind"] = "carving"; target["shape"] = shape; target["quality"] = quality; target["mass"] = max(0.2, target.get("mass", 1) * 0.7)
