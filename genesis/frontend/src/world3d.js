@@ -233,6 +233,18 @@ export class World3D {
       hgt += w[6] * -0.15;
       hgrid[j * N + i] = hgt;
     }
+    // hollow out each cave: the floor of its tunnel is level with the mouth, not the hillside it runs into
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (tt(x, y) !== "c") continue;
+      const a = this._caveAngle(x, y), ca = Math.cos(a), sa = Math.sin(a);
+      const ci = Math.round((x + .5) * R), cj = Math.round((y + .5) * R), floor = hgrid[cj * N + ci];
+      const rr = Math.ceil(1.6 * R);
+      for (let j = Math.max(0, cj - rr); j <= Math.min(N - 1, cj + rr); j++) for (let i = Math.max(0, ci - rr); i <= Math.min(N - 1, ci + rr); i++) {
+        const wx = (i / R - (x + .5)) * T, wz = (j / R - (y + .5)) * T;
+        const lx = wx * ca - wz * sa, lz = wx * sa + wz * ca;
+        if (Math.abs(lx) < 2.2 && lz > -3.5 && lz < 1.3) hgrid[j * N + i] = Math.min(hgrid[j * N + i], floor + 0.02);
+      }
+    }
     this.hgrid = hgrid; this.tweights = weights;
     const geo = new THREE.PlaneGeometry(W * T, H * T, N - 1, N - 1); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -332,20 +344,73 @@ export class World3D {
   }
   _buildCaves() {
     if (this.caves) this.scene.remove(this.caves);
-    this.caves = new THREE.Group();
-    const rock = new THREE.MeshStandardMaterial({ color: 0x6d675f, roughness: 1, flatShading: true });
-    const dark = new THREE.MeshBasicMaterial({ color: 0x050403 });
+    this.caves = new THREE.Group(); this.caveAt = new Map();
+    const craggy = (seed, detail = 1) => {           // a rough, irregular boulder rather than a perfect polyhedron
+      const g = new THREE.DodecahedronGeometry(1, detail), p = g.attributes.position, v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const n = 0.78 + 0.44 * hash(seed * 131 + Math.round(v.x * 7) * 17 + Math.round(v.y * 7) * 7 + Math.round(v.z * 7)); p.setXYZ(i, v.x * n, v.y * n, v.z * n); }
+      g.computeVertexNormals(); return g;
+    };
+    const inside = new THREE.MeshStandardMaterial({ color: 0x241e19, roughness: 1, side: THREE.BackSide, flatShading: true });
+    const back = new THREE.MeshBasicMaterial({ color: 0x050403 });
+    const floorM = new THREE.MeshStandardMaterial({ color: 0x3a3029, roughness: 1 });
     for (let y = 0; y < this.H; y++) for (let x = 0; x < this.W; x++) {
       if (this.map.terrain[y][x] !== "c") continue;
-      const [wx, wz] = this.toWorld(x, y), h = this.heightAt(wx, wz);
-      // face the entrance downhill
-      const dx = this.heightAt(wx + 2, wz) - this.heightAt(wx - 2, wz), dz = this.heightAt(wx, wz + 2) - this.heightAt(wx, wz - 2);
-      const g = new THREE.Group(); g.position.set(wx, h - 0.4, wz); g.rotation.y = Math.atan2(-dx, -dz);
-      const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(3.4, 1), rock); mound.scale.set(1.3, 0.85, 1.1); mound.position.z = -1.2; mound.castShadow = mound.receiveShadow = true;
-      const mouth = new THREE.Mesh(new THREE.CircleGeometry(1.5, 24, 0, Math.PI), dark); mouth.position.set(0, 0.2, 1.75); mouth.scale.set(1, 1.15, 1);
-      g.add(mound, mouth); this.caves.add(g);
+      const [wx, wz] = this.toWorld(x, y), h = this.heightAt(wx, wz), sd = x * 97 + y * 31;
+      // the mouth faces downhill, away from the slope the cave is dug into
+      const g = new THREE.Group(); g.position.set(wx, h - 0.15, wz); g.rotation.y = this._caveAngle(x, y);
+      const mats = [];
+      const mat = c => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true, transparent: true, opacity: 1 }); mats.push(m); return m; };
+      const shell = [];
+      const add = (geo, color, px, py, pz, sx, sy, sz, ry = 0, solid = true) => {
+        const m = new THREE.Mesh(geo, mat(color)); m.position.set(px, py, pz); m.scale.set(sx, sy, sz); m.rotation.y = ry;
+        m.castShadow = m.receiveShadow = true; m.userData.fade = 1; g.add(m); if (solid) shell.push(m); return m;
+      };
+      const ROCK = 0x6f685f, DARK = 0x575149, MOSS = 0x4f5e34;
+      // the hollow: a dark rounded tunnel running back into the rock, a floor, and black depth at the end
+      const tube = new THREE.CylinderGeometry(1.95, 1.95, 4.4, 22, 1, true, Math.PI / 2, Math.PI); tube.rotateX(Math.PI / 2);
+      const t = new THREE.Mesh(tube, inside); t.position.set(0, 0, -1.0); t.receiveShadow = true; g.add(t);
+      const fl = new THREE.Mesh(new THREE.CircleGeometry(1.9, 20), floorM); fl.rotation.x = -Math.PI / 2; fl.scale.set(1, 1.25, 1); fl.position.set(0, 0.06, -0.9); fl.receiveShadow = true; g.add(fl);
+      const end = new THREE.Mesh(new THREE.CircleGeometry(1.95, 20, 0, Math.PI), back); end.position.set(0, 0, -3.15); g.add(end);
+      // the rock mass it is cut into: a big hump behind, shoulders either side, a heavy overhang across the top
+      add(craggy(sd, 1), ROCK, 0, 1.6, -5.4, 4.2, 3.1, 2.4, hash(sd) * 6);
+      add(craggy(sd + 1), DARK, -3.2, 1.1, -1.2, 1.25, 2.2, 2.9, hash(sd + 1) * 6);
+      add(craggy(sd + 2), ROCK, 3.2, 1.1, -1.2, 1.25, 2.3, 2.9, hash(sd + 2) * 6);
+      add(craggy(sd + 3), ROCK, 0, 3.0, -1.2, 3.3, 0.95, 2.8, hash(sd + 3) * 0.6);
+      add(craggy(sd + 4), DARK, -1.7, 2.6, 0.9, 1.0, 0.7, 0.8, hash(sd + 4) * 6);
+      add(craggy(sd + 5), DARK, 1.8, 2.55, 0.85, 0.95, 0.65, 0.8, hash(sd + 5) * 6);
+      // tumbled stones at the entrance and moss on the top
+      for (let i = 0; i < 5; i++) { const a = hash(sd + 20 + i), side = i % 2 ? 1 : -1;
+        add(craggy(sd + 30 + i, 0), DARK, side * (1.6 + a * 1.1), 0.12, 1.4 + hash(sd + 40 + i) * 1.3, 0.35 + a * 0.35, 0.25 + a * 0.2, 0.35 + a * 0.3, a * 6, false); }
+      for (let i = 0; i < 4; i++) { const a = hash(sd + 50 + i);
+        add(craggy(sd + 60 + i, 0), MOSS, (a - 0.5) * 4.5, 3.75 + hash(sd + 70 + i) * 0.5, -1.6 - hash(sd + 80 + i) * 2.4, 0.9 + a * 0.6, 0.22, 0.8 + a * 0.5, a * 6); }
+      this.caves.add(g);
+      this.caveAt.set(`${x},${y}`, { g, shell });
     }
     this.scene.add(this.caves);
+  }
+  _caveAngle(x, y) {   // which way a cave's mouth faces: downhill, read from the land's shape before it is hollowed
+    const e = (fx, fy) => World3D.baseH(this._elev(fx, fy));
+    const dx = e(x + 1, y + .5) - e(x, y + .5), dz = e(x + .5, y + 1) - e(x + .5, y);
+    return Math.atan2(-dx, -dz);
+  }
+  _updateCaves(dt) {               // when he is inside, only the rock between the camera and him turns see-through
+    if (!this.caveAt || !this.map?.being) return;
+    const c = this.caveAt.get(`${this.map.being[0]},${this.map.being[1]}`);
+    const fadeAll = (cave, want) => { for (const m of cave.shell) this._fadeMesh(m, want, dt); };
+    if (this._lastCave && this._lastCave !== c) fadeAll(this._lastCave, 1);
+    this._lastCave = c;
+    if (!c) return;
+    if (this.mode === "first") { fadeAll(c, 1); return; }
+    const bp = this.being.root.position, from = new THREE.Vector3(bp.x, bp.y + 1.0, bp.z), to = this.camera.position.clone().sub(from);
+    const len = to.length(); this._cray = this._cray || new THREE.Raycaster(); this._cray.set(from, to.normalize()); this._cray.far = len;
+    const hits = new Set(this._cray.intersectObjects(c.shell, false).map(h => h.object));
+    // also clear what hangs over him, so a view from above looks down into the cave
+    for (const m of c.shell) this._fadeMesh(m, hits.has(m) || m.position.y > 2.4 ? 0.12 : 1, dt);
+  }
+  _fadeMesh(m, want, dt) {
+    const f = m.userData.fade ?? 1; if (Math.abs(f - want) < 0.005) return;
+    const n = f + (want - f) * Math.min(1, dt * 5); m.userData.fade = n;
+    m.material.opacity = n; m.material.depthWrite = n > 0.95; m.castShadow = n > 0.5;
   }
   _buildRocks() { // scattered boulders on rock and mountain ground (scenery, not objects)
     if (this.rocks) { this.scene.remove(this.rocks); this.rocks.geometry.dispose(); }
@@ -674,6 +739,7 @@ export class World3D {
     const S = this.state, M = this.map;
     if (M && S) this._updateSky(S, M, dt);
     this.being.update(dt, this);
+    this._updateCaves(dt);
     const bp = this.being.root.position;
     // camera behaviour per mode
     if (this.tween) {
@@ -710,7 +776,8 @@ export class World3D {
     if (["follow", "orbit", "third", "cinematic"].includes(this.mode) && !this.tween && this.rocks && (this._occ = (this._occ || 0) + 1) % 3 === 0) {
       const from = new THREE.Vector3(bp.x, bp.y + 1.2, bp.z), dir = this.camera.position.clone().sub(from), len = dir.length();
       this._ray = this._ray || new THREE.Raycaster(); this._ray.set(from, dir.normalize()); this._ray.far = len;
-      const hit = this._ray.intersectObjects([this.rocks, this.terrain, ...(this.caves ? this.caves.children : [])], true)[0];
+      const inCave = this.caveAt?.get(`${this.map?.being?.[0]},${this.map?.being?.[1]}`)?.g;
+      const hit = this._ray.intersectObjects([this.rocks, this.terrain, ...(this.caves ? this.caves.children.filter(c => c !== inCave) : [])], true)[0];
       if (hit && hit.distance > 2) { const k = (hit.distance - 0.8) / len; this.camera.position.lerp(from.clone().addScaledVector(dir, hit.distance - 0.8), 0.5); if (this.mode === "follow" || this.mode === "orbit") this.controls.update(); }
     }
     // never below the ground
