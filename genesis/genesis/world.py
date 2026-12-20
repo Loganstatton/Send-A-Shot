@@ -652,7 +652,7 @@ class World:
         best = None
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             nx, ny = o["x"] + dx, o["y"] + dy
-            if self.tile(nx, ny) in (RIVER, OCEAN, LAKE):
+            if self.inside(nx, ny) and self.tile(nx, ny) in (RIVER, OCEAN, LAKE):
                 v = self.elev[ny][nx]
                 if best is None or v < best[0]: best = (v, nx, ny)
         if best:
@@ -675,7 +675,7 @@ class World:
             spec = ANIMAL_KINDS[o["kind"]]
             if r.random() < 0.02 * dt:
                 nx, ny = o["x"] + r.randint(-1, 1), o["y"] + r.randint(-1, 1)
-                if self.tile(nx, ny) in spec["terrain"]:
+                if self.inside(nx, ny) and self.tile(nx, ny) in spec["terrain"]:   # off the edge reads as sea; never swim out of the world
                     o["x"], o["y"] = nx, ny
 
     def _daily(self):
@@ -690,7 +690,9 @@ class World:
                         self._emit("plant_grown", o["x"], o["y"], text="A young plant has grown where there was only a sprout.", obj=o["id"])
                 elif o["kind"] == "tree" and not o.get("burnt"):
                     o["size"] = min(1.2, o.get("size", 1) + (0.002 if season in ("spring", "summer") else 0))
-                    if r.random() < 0.02: self.add("branch", o["x"] + r.randint(-1, 1), o["y"] + r.randint(-1, 1)) if self.inside(o["x"], o["y"]) else None
+                    if r.random() < 0.02:
+                        bx, by = o["x"] + r.randint(-1, 1), o["y"] + r.randint(-1, 1)
+                        if self.inside(bx, by): self.add("branch", bx, by)
                     if season == "autumn" and o.get("stock") and r.random() < 0.15:
                         o["stock"] -= 1; self.add("fruit", o["x"], o["y"])
             if o.get("animal") and o.get("dead"):
@@ -740,7 +742,18 @@ class World:
         w.weather, w.sky = d["weather"], d["sky"]
         w.fires = {int(k): v for k, v in d.get("fires", {}).items()}
         w.events = []; w.history_events = d.get("history_events", [])
+        w._return_strays()
         return w
+
+    def _return_strays(self):
+        """Anything that ended up beyond the edge of the world (an old bug let fish swim off it) is brought back."""
+        for o in list(self.objects.values()):
+            if o.get("held_by") is not None or self.inside(o["x"], o["y"]):
+                continue
+            spec = ANIMAL_KINDS.get(o["kind"]) if o.get("animal") else None
+            spot = self.random_tile(spec["terrain"]) if spec else None
+            if spot: o["x"], o["y"] = spot
+            else: o["x"], o["y"] = min(self.w - 1, max(0, o["x"])), min(self.h - 1, max(0, o["y"]))
 
 
 def _rng_state(r):

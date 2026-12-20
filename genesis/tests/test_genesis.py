@@ -1016,6 +1016,32 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(burnt)
         st.close()
 
+    def test_fish_stay_in_the_world_and_can_be_speared(self):
+        from genesis.world import World, RIVER, LAKE, OCEAN
+        st = S.Store(self.d, "fish"); sim = Simulation(st, TestDoubleLLM(), seed=6); w, b = sim.world, sim.being
+        # a long stretch of time never carries fish (or anything) off the edge of the map
+        w.step(20 * MIN_PER_DAY)
+        self.assertFalse([o for o in w.objects.values() if o["held_by"] is None and not w.inside(o["x"], o["y"])])
+        # strays from before the fix come back when the world loads
+        f = next(o for o in w.objects.values() if o["kind"] == "fish"); f["x"], f["y"] = -19, 11
+        w2 = World.from_dict(w.to_dict()); self.assertTrue(w2.inside(w2.objects[f["id"]]["x"], w2.objects[f["id"]]["y"]))
+        # by daylight, at the water's edge beside a fish, a spear takes it and the fish lands at his feet
+        w.minute = 40 * MIN_PER_DAY + 12 * 60
+        x, y = next((x, y) for y in range(2, w.h - 2) for x in range(2, w.w - 2) if w.tile(x, y) not in (RIVER, LAKE, OCEAN) and w.tile(x + 1, y) in (RIVER, LAKE))
+        b.x, b.y = x, y
+        spear = w.add("composite", x, y, material="flint", mass=3.4, sharpness=0.6, reach=1); spear["held_by"] = b.id; b.held.append(spear["id"])
+        r = A.execute(w, b, {"action": "strike", "args": {"tool": f"o{spear['id']}", "target": "the water"}})
+        self.assertNotIn("cannot reach", r["text"])
+        got = None
+        for _ in range(60):
+            fish = next((o for o in w.objects.values() if o["kind"] == "fish" and o.get("animal")), None)
+            fish["x"], fish["y"], fish["hp"] = x + 1, y, 1
+            r = A.execute(w, b, {"action": "strike", "args": {"tool": f"o{spear['id']}", "target": "fish"}})
+            self.assertIn(w.tile(fish["x"], fish["y"]), (RIVER, LAKE, OCEAN)) if fish["id"] in w.objects else None
+            if r.get("killed"): got = next(o for o in w.at(x, y) if o["kind"] == "fish"); break
+        self.assertIsNotNone(got); self.assertFalse(got.get("animal"))
+        st.close()
+
     def test_live_feed_survives_a_restart(self):
         st = S.Store(self.d, "feed"); sim = Simulation(st, TestDoubleLLM(), seed=4)
         sim.advance(30, "high"); sim.save(); n = len(sim.feed); top = sim.feed[-1]["seq"]; st.close()

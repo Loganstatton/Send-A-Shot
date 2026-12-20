@@ -598,12 +598,32 @@ def _tool(world, being, ref):
     return resolve(world, being, ref, held_only=True)
 
 
+def _flee(world, animal):
+    """A startled animal bolts a few steps, but only over ground it can move on: a fish stays in the water."""
+    from .world import ANIMAL_KINDS
+    spec = ANIMAL_KINDS.get(animal["kind"], {})
+    spot = world.random_tile(spec.get("terrain") or {world.tile(animal["x"], animal["y"])}, near=(animal["x"], animal["y"]), radius=3)
+    if spot: animal["x"], animal["y"] = spot
+
+
 def act_strike(world, being, a):
     tool = _tool(world, being, a.get("tool"))
     if a.get("tool") not in (None, "", "hand", "hands", "fist") and not tool:
         return _r(False, 1, "You are not holding that.")
     tref = a.get("target")
     target = None if tref == "ground" else resolve(world, being, tref)
+    if not target and isinstance(tref, str) and re.search(r"water|fish|stream|river|lake|sea|silver|pool|shallows", tref, re.I):
+        fish = [o for o in world.near(being.x, being.y, 1) if o["kind"] == "fish" and o.get("animal") and not o.get("dead")]
+        wet = any(world.tile(being.x + dx, being.y + dy) in WATER for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+        if fish:
+            target = fish[0]
+        elif wet:
+            practice(being, "hunting", 0.01)
+            dark = world.daylight() < 0.25
+            return _r(True, 3, "You stab into the water. Nothing is there: " + ("in this dark you cannot see whether any fish are near at all."
+                      if dark else "no fish are close enough to reach from here. Fish are where you see silver shapes moving; stand right beside them."))
+        else:
+            return _r(False, 1, "There is no water within reach to strike at. Stand right at its edge first.")
     if tref != "ground" and not target:
         return _r(False, 1, "You cannot reach that.")
     th = world.prop(tool, "hardness") if tool else 2.0
@@ -622,8 +642,10 @@ def act_strike(world, being, a):
         spec_danger = {"boar": 0.5, "deer": 0.1}.get(target["kind"], 0)
         sharp = (tool or {}).get("sharpness", 0)
         # a point reaches the animal before it can bolt; a long shaft (something bound to a branch) reaches further still
-        hit = being.rng.random() < (0.15 + 0.4 * skill(being, "hunting") + 0.25 * min(1.0, sharp / 0.6)
-                                    + (0.1 if (tool or {}).get("reach") else 0))
+        p_hit = 0.15 + 0.4 * skill(being, "hunting") + 0.25 * min(1.0, sharp / 0.6) + (0.1 if (tool or {}).get("reach") else 0)
+        if target["kind"] == "fish":    # quick, and the water bends where they seem to be; hard to see at all in poor light
+            p_hit *= 0.6 * (0.3 + 0.7 * min(1.0, world.daylight() / 0.5))
+        hit = being.rng.random() < p_hit
         practice(being, "hunting", 0.03)
         out = ""
         if spec_danger and being.rng.random() < spec_danger:
@@ -632,13 +654,17 @@ def act_strike(world, being, a):
             target["hp"] = target.get("hp", 1) - (0.5 + force * 0.3 + 1.0 * sharp)
             if target["hp"] <= 0:
                 target["dead"] = True; target["animal"] = False; target["kind_was"] = target["kind"]
+                if target["kind"] == "fish":
+                    world.add("fish", being.x, being.y, mass=1)
+                    world.remove(target["id"])
+                    return _r(True, 10, "The point goes through it. You lift a dead fish out of the water, still twitching, and drop it at your feet." + out, killed=True)
                 world.add("meat", target["x"], target["y"], mass=max(1, target["mass"] * 0.3))
                 if target["mass"] > 20: world.add("hide", target["x"], target["y"], mass=4); world.add("bone", target["x"], target["y"])
                 world.remove(target["id"])
                 return _r(True, 10, "Your blow lands and the animal falls still. It is no longer moving." + out, killed=True, pain=spec_danger * 0.6 if out else 0)
-            target["x"] = min(world.w - 1, max(0, target["x"] + being.rng.choice((-3, 3))))
+            _flee(world, target)
             return _r(True, 5, "You hit it; it cries out and runs." + out)
-        target["x"] = min(world.w - 1, max(0, target["x"] + being.rng.choice((-3, 3))))
+        _flee(world, target)
         return _r(False, 5, "It dodges and runs." + out)
     tgh = world.prop(target, "hardness")
     # striking a fire stone down onto tinder hits the ground under it: that throws sparks into the tinder
@@ -1234,7 +1260,7 @@ def act_throw(world, being, a):
                     if prey["mass"] > 20: world.add("hide", px, py, mass=4); world.add("bone", px, py)
                     world.remove(prey["id"])
                     return _r(True, 2, f"It flies {step} steps and strikes the animal. It falls and lies still.", killed=True)
-                prey["x"] = min(world.w - 1, max(0, prey["x"] + being.rng.choice((-3, 3))))
+                _flee(world, prey)
                 return _r(True, 2, f"It flies {step} steps and strikes the animal; it cries out and runs, hurt.")
             prey["x"] = min(world.w - 1, max(0, prey["x"] + being.rng.choice((-2, 2))))
             txt = f"It flies {dist} steps and lands; the animal it was meant for startles and bolts."
