@@ -29,7 +29,34 @@ fs.writeFileSync(path.join(here, "src/icons.gen.js"),
 fs.mkdirSync(path.join(WEB, "fonts"), { recursive: true });
 fs.copyFileSync(path.join(here, "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2"), path.join(WEB, "fonts/inter.woff2"));
 
-// 3. Bundle the app (three.js is tree-shaken into it), then stamp index.html with content hashes for caching.
+// 3. Assets: licensed models/textures live in genesis/web/assets with a hand-written catalog.json (source, author, licence).
+//    The build copies the three.js decoders next to them, stamps every file with a content hash and its size
+//    (manifest.json, read by src/assets.js), and writes LICENSES.md so the credits are always complete.
+const ASSETS = path.join(WEB, "assets");
+fs.mkdirSync(ASSETS, { recursive: true });
+for (const [from, to, files] of [["draco/gltf", "draco", ["draco_decoder.js", "draco_decoder.wasm", "draco_wasm_wrapper.js"]], ["basis", "basis", ["basis_transcoder.js", "basis_transcoder.wasm"]]]) {
+  fs.mkdirSync(path.join(ASSETS, "decoders", to), { recursive: true });
+  for (const f of files) fs.copyFileSync(path.join(here, "node_modules/three/examples/jsm/libs", from, f), path.join(ASSETS, "decoders", to, f));
+}
+const catPath = path.join(ASSETS, "catalog.json");
+const catalog = fs.existsSync(catPath) ? JSON.parse(fs.readFileSync(catPath, "utf8")) : { assets: {} };
+const manifest = { generated: "by build.mjs from catalog.json", assets: {} };
+const lic = ["# Third-party assets used by the GENESIS world view", "",
+  "Every model, texture and sky image below is stored on this server. Nothing is loaded from other sites at run time.",
+  "The three.js Draco and Basis decoders in decoders/ are MIT-licensed (three.js authors; Google for Draco, Binomial for Basis).", "",
+  "| Asset | File | Source | Author | Licence |", "|---|---|---|---|---|"];
+for (const [id, e] of Object.entries(catalog.assets || {})) {
+  for (const k of ["file", "source", "author", "license"]) if (!e[k]) throw new Error(`catalog.json: ${id} is missing "${k}"`);
+  const fp = path.join(ASSETS, e.file);
+  if (!fs.existsSync(fp)) throw new Error(`catalog.json: ${id} file ${e.file} does not exist`);
+  const buf = fs.readFileSync(fp);
+  manifest.assets[id] = { ...e, hash: crypto.createHash("md5").update(buf).digest("hex").slice(0, 10), bytes: buf.length };
+  lic.push(`| ${id} | ${e.file} | ${e.url ? `[${e.source}](${e.url})` : e.source} | ${e.author} | ${e.license} |`);
+}
+fs.writeFileSync(path.join(ASSETS, "manifest.json"), JSON.stringify(manifest, null, 1));
+fs.writeFileSync(path.join(ASSETS, "LICENSES.md"), lic.join("\n") + "\n");
+
+// 4. Bundle the app (three.js is tree-shaken into it), then stamp index.html with content hashes for caching.
 const opts = { entryPoints: [path.join(here, "src/main.js")], bundle: true, minify: true, format: "esm", target: ["es2020", "safari15"],
   outfile: path.join(WEB, "app.js"), legalComments: "eof", logLevel: "info", sourcemap: false };
 function stamp() {

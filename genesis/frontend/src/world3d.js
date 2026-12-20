@@ -6,6 +6,8 @@ import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Humanoid } from "./humanoid.js";
+import { PROFILES, profileId, DynamicResolution, FrameStats, gpuName } from "./graphics.js";
+import { Assets } from "./assets.js";
 
 export const T = 4;          // world units per simulation tile
 const R = 3;                 // terrain vertices per tile edge
@@ -50,12 +52,15 @@ export class World3D {
     this.controls.maxPolarAngle = Math.PI * 0.47; this.controls.minDistance = 4; this.controls.maxDistance = 420;
     this.controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     this.clock = new THREE.Clock(); this.time = 0;
-    this.quality = "high"; this.exposure = 1; this.indicator = true;
+    this.quality = "high"; this.profile = PROFILES.high; this.exposure = 1; this.indicator = true;
+    this.dyn = new DynamicResolution(); this.frames = new FrameStats(); this.gpu = gpuName(this.renderer);
+    this.renderer.info.autoReset = false;  // several passes per frame are counted together; reset once per frame
+    this.assets = new Assets(this.renderer);
     this.mode = "follow"; this.keys = new Set(); this.tween = null;
     this.map = null; this.state = null; this.tv = null;
     this.layers = {}; this.animals = new Map(); this.fires = new Map(); this.structures = new Map();
     this.sigs = {};
-    this._initSky(); this._initLights(); this._initWeather();
+    this._initSky(); this._initLights(); this._initWeather(); this._initEnvironment();
     this.being = new Humanoid(); this.scene.add(this.being.root);
     this._initIndicator();
     this._initInput();
@@ -65,6 +70,11 @@ export class World3D {
   }
 
   // ------------------------------------------------------------ setup
+  // Image-based lighting from real photographed skies (Poly Haven, CC0). Until they load, the hemisphere light alone lights the world.
+  _initEnvironment() {
+    this.env = {};
+    for (const k of ["forest", "dawn", "night"]) this.assets.environment("hdri." + k).then(t => { this.env[k] = t; }).catch(() => {});
+  }
   _initSky() {
     this.sky = new Sky(); this.sky.scale.setScalar(3000); this.scene.add(this.sky);
     const u = this.sky.material.uniforms;
@@ -165,13 +175,21 @@ export class World3D {
   }
   resize() {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
-    const pr = { low: 1, medium: Math.min(1.5, devicePixelRatio), high: Math.min(2, devicePixelRatio), ultra: devicePixelRatio }[this.quality];
-    this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false);
+    this.renderer.setPixelRatio(this.pixelRatio()); this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
+  // Measured numbers only: what this browser actually rendered in the last frame and the last few seconds.
+  diagnostics() {
+    const i = this.renderer.info, f = this.frames.summary(), sz = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    return { profile: this.profile.label, gpu: this.gpu, webgl: this.renderer.capabilities.isWebGL2 ? 2 : 1,
+      fps: f?.fps, frameMs: f?.avg, worst1: f?.worst1, calls: i.render.calls, triangles: i.render.triangles, lines: i.render.lines, points: i.render.points,
+      geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs?.length ?? 0,
+      pixelRatio: this.renderer.getPixelRatio(), scale: this.dyn.scale, buffer: [sz.x, sz.y], shadow: this.profile.shadow, assets: this.assets.report() };
+  }
+  pixelRatio() { const hi = Math.min(this.profile.pixelRatio[1], devicePixelRatio || 1); return Math.max(0.5, hi * this.dyn.scale); }
   setQuality(q) {
-    this.quality = q; this.resize();
-    const sh = { low: 0, medium: 1024, high: 2048, ultra: 4096 }[q];
+    this.quality = profileId(q); this.profile = PROFILES[this.quality]; this.dyn.reset(); this.resize();
+    const sh = this.profile.shadow;
     this.renderer.shadowMap.enabled = !!sh; this.sun.castShadow = !!sh;
     if (sh) { this.sun.shadow.mapSize.set(sh, sh); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
     this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
@@ -428,7 +446,7 @@ export class World3D {
   }
   _buildGrass() {
     if (this.grass) { this.scene.remove(this.grass); this.grass.geometry.dispose(); this.grass = null; }
-    const per = { low: 0, medium: 8, high: 18, ultra: 32 }[this.quality]; if (!per || !this.map) return;
+    const per = this.profile.grass; if (!per || !this.map) return;
     // a tuft of three thin blades; normals point up so tufts light like the ground they grow from
     const parts = [];
     for (let k = 0; k < 3; k++) { const b = new THREE.PlaneGeometry(0.07, 0.5, 1, 2).translate(0, 0.25, 0); b.rotateZ((k - 1) * 0.35); b.rotateY(k * 2.1); parts.push(b); }
@@ -563,7 +581,7 @@ export class World3D {
         o.position.set(x, y - 0.1, z); o.rotation.set(0, hash(p.id * 5) * 6.28, 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
         tc.set(tintFor[k]?.[season] || "#ffffff").multiplyScalar(0.85 + hash(p.id * 13) * 0.3); if (p.b) tc.set("#3a2a20"); m.setColorAt(i, tc);
       });
-      m.castShadow = this.quality !== "low"; m.receiveShadow = true; this.layers[k] = m; this.scene.add(m);
+      m.castShadow = this.profile.shadow > 0; m.receiveShadow = true; this.layers[k] = m; this.scene.add(m);
     }
     // fruit hanging in canopies, berries on bushes: only where the simulation says there is stock
     const dot = (list, geo, color, per, r, hgt) => {
@@ -742,6 +760,9 @@ export class World3D {
   _frame() {
     if (this.hidden) return;
     const raw = this.clock.getDelta(), dt = Math.min(0.1, raw); this.time += dt; this.fps = this.fps ? this.fps * 0.95 + (1 / Math.max(raw, 1e-3)) * 0.05 : 60;
+    if (raw < 0.5) this.frames.push(raw * 1000);
+    if (this.dyn.update(raw, this.profile)) this.resize();
+    this.renderer.info.reset();
     const S = this.state, M = this.map;
     if (M && S) this._updateSky(S, M, dt);
     this.being.update(dt, this);
@@ -848,11 +869,15 @@ export class World3D {
     this.moonLight.position.copy(target).addScaledVector(md, 200); this.moonLight.target.position.copy(target); this.moonLight.intensity = night * 0.55;
     this.moon.position.copy(this.camera.position).addScaledVector(md, 1400); this.moon.material.opacity = night * (1 - cloud * .8);
     this.stars.position.copy(this.camera.position); this.stars.material.opacity = night * (1 - cloud) * 0.95;
-    this.hemi.intensity = 0.35 + day * 0.75; this.hemi.color.setHSL(0.6, 0.35, 0.55 + day * 0.2); this.hemi.groundColor.setHSL(0.09, 0.3, 0.18 + day * 0.12);
+    const envMap = night > 0.7 ? this.env.night : golden > 0.35 ? (this.env.dawn || this.env.forest) : this.env.forest;
+    if (envMap !== this.scene.environment) this.scene.environment = envMap || null;
+    const ibl = !!this.scene.environment;
+    this.scene.environmentIntensity = (0.08 + day * 0.5) * (1 - cloud * 0.35);
+    this.hemi.intensity = (0.35 + day * 0.75) * (ibl ? 0.55 : 1); this.hemi.color.setHSL(0.6, 0.35, 0.55 + day * 0.2); this.hemi.groundColor.setHSL(0.09, 0.3, 0.18 + day * 0.12);
     // horizon / fog colour follows the sky
     const horizon = new THREE.Color().setHSL(0.58, 0.25 - golden * 0.1, 0.08 + day * 0.55).lerp(new THREE.Color("#e0a070"), golden * 0.35).lerp(new THREE.Color("#8a9098"), cloud * 0.5 * day);
     this.scene.fog.color.copy(horizon);
-    const far = kind === "fog" ? 140 : kind === "storm" ? 260 : kind === "rain" ? 360 : kind === "snow" ? 300 : 900;
+    const far = (kind === "fog" ? 140 : kind === "storm" ? 260 : kind === "rain" ? 360 : kind === "snow" ? 300 : 900) * this.profile.view;
     this.scene.fog.near = lerp(this.scene.fog.near, kind === "fog" ? 10 : 120, dt); this.scene.fog.far = lerp(this.scene.fog.far, far, dt);
     this.renderer.toneMappingExposure = (0.55 + day * 0.35 + night * 0.25) * this.exposure;
     // clouds and precipitation

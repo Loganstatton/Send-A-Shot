@@ -3,6 +3,7 @@
 import { World3D } from "./world3d.js";
 import { ICONS } from "./icons.gen.js";
 import { Sound } from "./sound.js";
+import { PROFILES, PROFILE_ORDER, detectProfile } from "./graphics.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -13,9 +14,10 @@ const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const isPhone = () => matchMedia("(max-width: 760px)").matches;
 
 // ------------------------------------------------------------------ preferences (this device only)
-const PREF = Object.assign({ quality: "high", indicator: true, subtitles: true, sound: false, volume: 0.6, exposure: 1, cam: "follow" },
+const PREF = Object.assign({ quality: "auto", gfxv: 2, dynres: true, diag: false, indicator: true, subtitles: true, sound: false, volume: 0.6, exposure: 1, cam: "follow" },
   JSON.parse(localStorage.getItem("genesis.prefs") || "{}"));
-if (!localStorage.getItem("genesis.prefs") && (isPhone() || (navigator.hardwareConcurrency || 8) <= 4)) PREF.quality = "medium";
+// the old Low/Medium/High/Ultra choice was picked before profiles existed: let detection choose once, the person can still override
+if ((PREF.gfxv || 1) < 2) { PREF.quality = "auto"; PREF.gfxv = 2; }
 const savePrefs = () => localStorage.setItem("genesis.prefs", JSON.stringify(PREF));
 
 // ------------------------------------------------------------------ helpers
@@ -51,7 +53,9 @@ function dirWords(dx, dy) {
 // ------------------------------------------------------------------ the 3D world
 let S = null, MAP = null;
 const world = new World3D($("#world"), { onPick: p => onPick(p) });
-world.setQuality(PREF.quality); world.setIndicator(PREF.indicator); world.setExposure(PREF.exposure);
+const DETECTED = detectProfile(world.renderer);
+const applyGraphics = () => { world.dyn.enabled = PREF.dynres; world.setQuality(PREF.quality === "auto" ? DETECTED.id : PREF.quality); };
+applyGraphics(); world.setIndicator(PREF.indicator); world.setExposure(PREF.exposure);
 const sound = new Sound(world);
 world.onThunder = () => sound.thunder();
 if (PREF.sound) addEventListener("pointerdown", () => sound.enable(PREF.volume), { once: true });
@@ -621,8 +625,10 @@ async function renderSettings() {
   const tabs = [["display", "Display"], ["sound", "Sound"], ["saves", "Saves"], ["stats", "Statistics"]];
   let body = "";
   if (setTab === "display") body = `
-    <h3>Graphics quality</h3><div class="seg">${["low", "medium", "high", "ultra"].map(q => `<button data-sact="quality" data-q="${q}" class="${PREF.quality === q ? "on" : ""}">${cap(q)}</button>`).join("")}</div>
-    <div class="hint" style="margin-top:6px">Low: no shadows or grass, lowest resolution. Medium: soft shadows, light grass. High: sharper shadows, denser grass. Ultra: full resolution, heaviest. Lower it if the world feels slow.</div>
+    <h3>Graphics</h3><div class="seg wrap">${["auto", ...PROFILE_ORDER].map(q => `<button data-sact="quality" data-q="${q}" class="${PREF.quality === q ? "on" : ""}">${q === "auto" ? "Auto" : PROFILES[q].label}</button>`).join("")}</div>
+    <div class="hint" style="margin-top:6px">${PREF.quality === "auto" ? `Auto chose <b>${PROFILES[DETECTED.id].label}</b> for this device (${esc(DETECTED.why)}). ` : ""}${esc(PROFILES[world.quality].hint)}</div>
+    <label class="row"><input type="checkbox" id="optDyn" ${PREF.dynres ? "checked" : ""}> Lower the 3D resolution automatically when frames run slow</label>
+    <label class="row"><input type="checkbox" id="optDiag" ${PREF.diag ? "checked" : ""}> Show performance diagnostics (measured on this device; key \`)</label>
     <h3>Brightness</h3><input id="exposure" type="range" min="0.6" max="1.8" step="0.05" value="${PREF.exposure}" style="width:100%">
     <h3>On screen</h3>
     <label class="row"><input type="checkbox" id="optRing" ${PREF.indicator ? "checked" : ""}> Gold ring under him so he is easy to spot</label>
@@ -651,13 +657,15 @@ async function renderSettings() {
       <dt>Clock</dt><dd>target ${S.speed}× · measured ${S.perf.effective_speed}×</dd><dt>Memory</dt><dd>${esc(Object.entries(S.memory_counts).map(([k, v]) => k + " " + v).join(", "))} · retrieval by ${esc(S.retrieval)}</dd>
       <dt>Decisions</dt><dd>${esc(Object.entries(S.being.stats).map(([k, v]) => k.replace(/_/g, " ") + " " + v).join(", "))}</dd>
       <dt>Status</dt><dd>${esc(S.status)}${S.error ? ` <span class="c-bad">${esc(S.error)}</span>` : ""}</dd>
-      <dt>Renderer</dt><dd>${esc(world.renderer.capabilities.isWebGL2 ? "WebGL 2" : "WebGL 1")} · ${PREF.quality} quality · ${Math.round(world.fps || 0)} fps</dd></dl>
+      <dt>Renderer</dt><dd>${esc(world.renderer.capabilities.isWebGL2 ? "WebGL 2" : "WebGL 1")} · ${esc(world.profile.label)} · ${Math.round(world.fps || 0)} fps · ${esc(world.gpu)}</dd></dl>
       <div class="hint" style="margin-top:10px">If the model fails, he does nothing and the clock stops. No scripted behaviour is substituted.</div>`;
   }
   $("#modalBody").innerHTML = `<div class="seg settab">${tabs.map(([k, n]) => `<button data-sact="tab" data-k="${k}" class="${setTab === k ? "on" : ""}">${n}</button>`).join("")}</div>${body}`;
 }
 SACT.tab = b => { setTab = b.dataset.k; renderSettings(); };
-SACT.quality = b => { PREF.quality = b.dataset.q; savePrefs(); world.setQuality(PREF.quality); renderSettings(); };
+SACT.quality = b => { PREF.quality = b.dataset.q; savePrefs(); applyGraphics(); renderSettings(); };
+SCHANGE.optDyn = el => { PREF.dynres = el.checked; savePrefs(); applyGraphics(); };
+SCHANGE.optDiag = el => { PREF.diag = el.checked; savePrefs(); showDiag(); };
 SINPUT.exposure = el => { PREF.exposure = +el.value; world.setExposure(PREF.exposure); savePrefs(); };
 SCHANGE.optRing = el => { PREF.indicator = el.checked; world.setIndicator(el.checked); savePrefs(); };
 SCHANGE.optSubs = el => { PREF.subtitles = el.checked; savePrefs(); };
@@ -685,10 +693,31 @@ addEventListener("keydown", e => {
   if (e.key === "Escape") { if (!$("#modal").hidden) closeSettings(); else if (document.body.classList.contains("cine")) setCam("follow"); else if (panel) closePanel(); else { hideTip(); pickFor = null; document.body.style.cursor = ""; } }
   else if (e.key === " ") { e.preventDefault(); setSpeed(S && S.speed > 0 ? 0 : lastSpeed || 1); }
   else if (e.key === "f") toggleFull();
+  else if (e.key === "`") { PREF.diag = !PREF.diag; savePrefs(); showDiag(); }
   else if (e.key === "c") setCam(world.mode === "cinematic" ? "follow" : "cinematic");
   else if (e.key === "m") setCam(world.mode === "map" ? "follow" : "map");
   else if (/^[1-7]$/.test(e.key)) { const k = PANELS[+e.key - 1][0]; panel === k ? closePanel() : openPanel(k); }
 });
+
+// ------------------------------------------------------------------ performance diagnostics (measured, never estimated)
+let diagTimer = null;
+function showDiag() {
+  $("#diag").hidden = !PREF.diag; clearInterval(diagTimer); diagTimer = null;
+  if (!PREF.diag) return;
+  const fmt = n => n == null ? "—" : n >= 1e6 ? (n / 1e6).toFixed(2) + " M" : n >= 1e3 ? (n / 1e3).toFixed(1) + " k" : String(Math.round(n));
+  const draw = () => {
+    const d = world.diagnostics(), a = d.assets, mem = performance.memory;
+    $("#diag").innerHTML = `<b>${esc(d.profile)}</b> · WebGL ${d.webgl}<br>${esc(d.gpu)}
+      <br>${d.fps ? d.fps.toFixed(0) : "—"} fps · ${d.frameMs ? d.frameMs.toFixed(1) : "—"} ms avg · ${d.worst1 ? d.worst1.toFixed(1) : "—"} ms slowest 1%
+      <br>${fmt(d.calls)} draw calls · ${fmt(d.triangles)} triangles${d.lines ? " · " + fmt(d.lines) + " lines" : ""}
+      <br>${d.geometries} geometries · ${d.textures} textures · ${d.programs} shaders
+      <br>${d.buffer[0]}×${d.buffer[1]} px · pixel ratio ${d.pixelRatio.toFixed(2)}${d.scale < 0.999 ? ` (dynamic ${Math.round(d.scale * 100)}%)` : ""} · shadows ${d.shadow || "off"}
+      ${mem ? `<br>JS heap ${(mem.usedJSHeapSize / 1048576).toFixed(0)} MB` : ""}
+      <br>assets ${a.loaded.length}/${a.listed} loaded (${(a.bytes / 1048576).toFixed(1)} MB)${a.pending.length ? ` · ${a.pending.length} loading` : ""}${a.failed.length ? `<br><span class="c-bad">failed: ${a.failed.map(([k]) => esc(k)).join(", ")}</span>` : ""}`;
+  };
+  draw(); diagTimer = setInterval(draw, 500);
+}
+showDiag();
 
 // ------------------------------------------------------------------ start
 pollState(); pollMap(); pollFeed();

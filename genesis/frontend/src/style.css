@@ -226,3 +226,6 @@ th { color: var(--text2); font-weight: 500; }
 .card.journal { white-space: pre-wrap; line-height: 1.55; font-style: italic; }
 .card.journal.old { opacity: .7; }
 .card.portrait { font-size: 15px; line-height: 1.5; }
+.seg.wrap { flex-wrap: wrap; }
+#diag { position: fixed; left: 50%; transform: translateX(-50%); top: 52px; z-index: 30; pointer-events: none; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #e7e2d6; background: rgba(12, 14, 16, .78); border: 1px solid rgba(255, 255, 255, .1); border-radius: 8px; padding: 7px 10px; max-width: min(520px, 94vw); }

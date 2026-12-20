@@ -1,0 +1,35 @@
+{
+ "generated": "by build.mjs from catalog.json",
+ "assets": {
+  "hdri.forest": {
+   "file": "hdri/forest.exr",
+   "type": "environment",
+   "source": "Poly Haven \"Forest Slope\" (512 px EXR from the @pmndrs/assets 1.7.0 npm package)",
+   "url": "https://polyhaven.com/a/forest_slope",
+   "author": "Poly Haven",
+   "license": "CC0 1.0",
+   "hash": "e41fb31a56",
+   "bytes": 312862
+  },
+  "hdri.dawn": {
+   "file": "hdri/dawn.exr",
+   "type": "environment",
+   "source": "Poly Haven \"Kiara 1 Dawn\" (512 px EXR from the @pmndrs/assets 1.7.0 npm package)",
+   "url": "https://polyhaven.com/a/kiara_1_dawn",
+   "author": "Poly Haven",
+   "license": "CC0 1.0",
+   "hash": "5cb34a4236",
+   "bytes": 182198
+  },
+  "hdri.night": {
+   "file": "hdri/night.exr",
+   "type": "environment",
+   "source": "Poly Haven \"Dikhololo Night\" (512 px EXR from the @pmndrs/assets 1.7.0 npm package)",
+   "url": "https://polyhaven.com/a/dikhololo_night",
+   "author": "Poly Haven",
+   "license": "CC0 1.0",
+   "hash": "894686ddee",
+   "bytes": 154431
+  }
+ }
+}

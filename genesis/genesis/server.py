@@ -10,6 +10,8 @@ import hmac
 import json
 import mimetypes
 mimetypes.add_type("font/woff2", ".woff2"); mimetypes.add_type("text/javascript", ".js")
+for _t, _e in (("application/wasm", ".wasm"), ("model/gltf-binary", ".glb"), ("model/gltf+json", ".gltf"), ("image/ktx2", ".ktx2"), ("image/vnd.radiance", ".hdr"), ("text/markdown", ".md")):
+    mimetypes.add_type(_t, _e)
 import os
 import socket
 import threading
