@@ -775,6 +775,10 @@ class SimulationTests(unittest.TestCase):
         sim._world_step(60, "accelerated")
         self.assertLess(b.emotions.v["loneliness"], alone)
         self.assertTrue(any("dog" in t for t in __import__("genesis.perception", fromlist=["senses"]).senses(w, b)))
+        # when he lies down to sleep, the dog comes and lies on his spot, right against him
+        d["x"] = b.x + 1; b.body.asleep = True
+        companion.tick(w, b, 10)
+        self.assertEqual((d["x"], d["y"]), (b.x, b.y))
         st.close()
 
     def test_creator_can_place_wild_animals(self):

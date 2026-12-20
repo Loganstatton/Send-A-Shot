@@ -77,6 +77,10 @@ def tick(world, being, minutes) -> list[str]:
         if near_him > (1 if o.get("bond", 0) > 0.2 else 3):
             _step_toward(world, o, being.x, being.y, max(2, int(minutes * (3 - 2 * old))))   # old legs are slower
         near_him = max(abs(o["x"] - being.x), abs(o["y"] - being.y))
+        # when he lies down, a dog that trusts him comes and lies right against him, not a stone's throw off
+        if near_him <= 1 and o.get("bond", 0) > 0.2 and (being.body.asleep or being.body.sleep_at or being.current in ("rest", "sleep", "unwind")) \
+                and o.get("hydration", 1) >= 0.3 and o.get("satiety", 1) >= 0.3:
+            o["x"], o["y"] = being.x, being.y; near_him = 0
         # drink
         if o["hydration"] < 0.75 and _near_fresh(world, o["x"], o["y"]):
             was = o["hydration"]; o["hydration"] = 1.0
