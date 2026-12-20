@@ -516,7 +516,7 @@ class Simulation:
             objs = [{"id": o["id"], "k": o["kind"], "x": o["x"], "y": o["y"], "b": bool(o.get("burning")), "s": o.get("stock", 0), "sh": o.get("shelter", 0),
                      **({"n": len(o.get("parts") or []), "st": o.get("stability", 0)} if o["kind"] == "structure" else {}),
                      **({"sz": round(o.get("size", 1), 2)} if o.get("plant") else {}),
-                     **({"nm": o.get("name"), "dd": bool(o.get("dead"))} if o["kind"] == "dog" else {})}
+                     **({"nm": o.get("name"), "dd": bool(o.get("dead")), "zz": bool(o.get("asleep"))} if o["kind"] == "dog" else {})}
                     for o in w.objects.values() if o["held_by"] is None and (o.get("plant") or o.get("animal") or o.get("burning")
                                                                              or o["kind"] in MAP_KINDS or o["kind"] == "dog")]
             places = [{"name": p["name"], "x": p["x"], "y": p["y"]} for p in self.being.places.values() if not p.get("habit")]

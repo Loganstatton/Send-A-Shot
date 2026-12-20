@@ -81,6 +81,9 @@ def tick(world, being, minutes) -> list[str]:
         if near_him <= 1 and o.get("bond", 0) > 0.2 and (being.body.asleep or being.body.sleep_at or being.current in ("rest", "sleep", "unwind")) \
                 and o.get("hydration", 1) >= 0.3 and o.get("satiety", 1) >= 0.3:
             o["x"], o["y"] = being.x, being.y; near_him = 0
+            o["asleep"] = bool(being.body.asleep or being.body.sleep_at)
+        else:
+            o["asleep"] = False
         # drink
         if o["hydration"] < 0.75 and _near_fresh(world, o["x"], o["y"]):
             was = o["hydration"]; o["hydration"] = 1.0

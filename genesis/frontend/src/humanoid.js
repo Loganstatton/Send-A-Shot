@@ -82,16 +82,27 @@ export class Humanoid {
     // cold: arms wrapped around, shivering
     if (this.cold > 0.05 && m < 0.5 && !["dig", "drink", "strike", "rub", "build", "take"].includes(a)) { P.aL = [-.9, -.9, 1.1]; P.aR = [-.9, .9, -1.1]; }
     const shiver = this.cold * Math.sin(t * 38) * 0.02;
-    // lying down blends over everything (asleep or unconscious)
-    const L = this.lie;
-    this.body.position.y = P.hy * (1 - L) + 0.16 * L + breathe * (1 - L) * .3;
-    this.body.rotation.set(-1.52 * L, 0, shiver);
-    this.torso.rotation.x = P.torso * (1 - L) + breathe * L;
-    this.neck.rotation.x = P.neck * (1 - L) - .2 * L;
-    this.neck.rotation.z = shiver * 3;
-    const lerp = (a, b) => a * (1 - L) + b * L;
-    this.armL.rotation.set(lerp(P.aL[0], -.1), lerp(P.aL[1], 0), lerp(P.aL[2], this.act === "out" ? .9 : .15));
-    this.armR.rotation.set(lerp(P.aR[0], -.1), lerp(P.aR[1], 0), lerp(P.aR[2], this.act === "out" ? -.6 : -.15));
-    this.legL.rotation.x = lerp(P.lL, -.1); this.legR.rotation.x = lerp(P.lR, this.act === "out" ? .3 : -.25);
+    // lying down blends over everything: asleep he curls on his side; blacked out he lies sprawled on his back
+    const L = this.lie, lerp = (a, b) => a * (1 - L) + b * L;
+    if (this.act === "out") {
+      this.body.position.y = P.hy * (1 - L) + 0.16 * L + breathe * (1 - L) * .3;
+      this.body.rotation.set(-1.52 * L, 0, shiver);
+      this.torso.rotation.x = P.torso * (1 - L) + breathe * L;
+      this.neck.rotation.x = P.neck * (1 - L) - .2 * L; this.neck.rotation.z = shiver * 3;
+      this.armL.rotation.set(lerp(P.aL[0], -.1), lerp(P.aL[1], 0), lerp(P.aL[2], .9));
+      this.armR.rotation.set(lerp(P.aR[0], -.1), lerp(P.aR[1], 0), lerp(P.aR[2], -.6));
+      this.legL.rotation.x = lerp(P.lL, -.1); this.legR.rotation.x = lerp(P.lR, .3);
+      return;
+    }
+    // sleep: slow deep breaths, about one every five seconds, and now and then a small shift of the legs
+    const sb = Math.sin(t * 1.25), deep = (sb + 1) / 2, stir = Math.max(0, Math.sin(t * 0.13) - 0.97) * 12;
+    this.body.position.y = P.hy * (1 - L) + 0.2 * L + breathe * (1 - L) * .3 + deep * 0.012 * L;
+    this.body.rotation.set(0, 0, shiver * (1 - L) - 1.5 * L);
+    this.torso.rotation.x = P.torso * (1 - L) + (0.32 + deep * 0.045) * L;
+    this.torso.scale.set(1, 1, 1 + deep * 0.05 * L);
+    this.neck.rotation.x = P.neck * (1 - L) + 0.38 * L; this.neck.rotation.z = shiver * 3 * (1 - L);
+    this.armL.rotation.set(lerp(P.aL[0], -2.5), lerp(P.aL[1], 0), lerp(P.aL[2], 0.25));   // the lower arm folded up under his head
+    this.armR.rotation.set(lerp(P.aR[0], -1.15), lerp(P.aR[1], 0), lerp(P.aR[2], -0.15)); // the upper arm resting across in front
+    this.legL.rotation.x = lerp(P.lL, -1.05 + stir * 0.15); this.legR.rotation.x = lerp(P.lR, -0.8 - stir * 0.1);   // knees drawn up
   }
 }
