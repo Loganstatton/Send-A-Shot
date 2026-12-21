@@ -156,6 +156,7 @@ const NEED = { food: "food", water: "water", warmth: "warmth: fire, shelter, sta
 function stateChip(b) {
   if (b.unconscious) return `<span class="chip bad">${ic("eye-off")} Blacked out${b.wakes_in ? " · wakes in " + fmtDur(b.wakes_in) : ""}</span>`;
   if (b.asleep) return `<span class="chip">${ic("moon")} Asleep</span>`;
+  if (b.lying) return `<span class="chip">${ic("moon")} Lying awake</span>`;
   return `<span class="chip good">${ic("eye")} Awake</span>`;
 }
 const VERB = { go_to: "walking", move: "walking", dig: "digging", eat: "eating", drink: "drinking", take: "picking something up", drop: "putting something down",
@@ -167,7 +168,7 @@ function renderStatus() {
   const b = S.being, V = vitals(b.body);
   const worst = V.filter(x => x.w[1] !== "good").sort((a, c) => (a.w[1] === "bad" ? 0 : 1) - (c.w[1] === "bad" ? 0 : 1) || a.v - c.v);
   const need = worst.length ? `Most needs <b class="c-${worst[0].w[1]}">${worst.slice(0, 2).map(x => NEED[x.key]).join("; ")}</b>` : `<span class="c-good">He's doing fine right now.</span>`;
-  const doing = b.unconscious || b.asleep ? "" : `<div class="st-doing">${b.activity ? `<b>${cap(VERB[b.activity] || b.activity.replace(/_/g, " "))}</b>` : ""}${b.intention ? ` · ${esc(b.intention)}` : ""}</div>`;
+  const doing = b.unconscious || b.asleep ? "" : `<div class="st-doing">${b.activity ? `<b>${b.lying ? "Lying down, waiting for sleep to come" : cap(VERB[b.activity] || b.activity.replace(/_/g, " "))}</b>` : ""}${b.intention ? ` · ${esc(b.intention)}` : ""}</div>`;
   $("#status").classList.toggle("min", statusMin);
   $("#status").innerHTML = `
     <div class="st-top"><span class="st-name">${esc(b.name || "The inhabitant")}</span>${stateChip(b)}
@@ -350,7 +351,7 @@ R.observe = () => {
        <div class="row"><button class="btn primary sm" data-act="tell" data-t="${esc(adviceFor(FOUND.x, FOUND.y, FOUND.what))}">${ic("message-circle")} Tell him this</button><button class="btn sm ghost" data-act="clearFind">Clear</button></div></div>`;
   const items = FEED.slice().reverse().filter(i => !feedMind || ["thought", "reflection", "journal", "self_image", "being_speaks", "voice_reply", "creator_message", "chapter"].includes(i.kind)).slice(0, 80);
   return `<h3>Right now</h3>
-    <div class="card">${b.unconscious ? "He is blacked out." : b.asleep ? "He is asleep." : `${esc(cap(VERB[b.activity] || (b.activity || "idle").replace(/_/g, " ")))}.`} ${b.intention ? `<span class="muted">He plans to: ${esc(b.intention)}</span>` : ""}
+    <div class="card">${b.unconscious ? "He is blacked out." : b.asleep ? "He is asleep." : b.lying ? "He is lying down, still awake, waiting for sleep to come." : `${esc(cap(VERB[b.activity] || (b.activity || "idle").replace(/_/g, " ")))}.`} ${b.intention ? `<span class="muted">He plans to: ${esc(b.intention)}</span>` : ""}
       ${b.last_thought ? `<div style="margin-top:8px;font-style:italic">“${esc(b.last_thought)}”</div>` : ""}</div>
     <h3>Find the nearest</h3>
     <div class="row">${Object.entries(FINDERS).map(([k, f]) => `<button class="btn sm ${FOUND?.kind === k ? "primary" : ""}" data-act="find" data-k="${k}">${ic(f.icon)} ${cap(f.label.replace(" or tinder", ""))}</button>`).join("")}</div>

@@ -486,7 +486,7 @@ class Simulation:
                 "being": {
                     "name": sm.get("name"), "age": fmt_age(w.minute - b.born), "x": b.x, "y": b.y,
                     "activity": b.current, "intention": b.intention, "last_thought": b.last_thought,
-                    "asleep": b.body.asleep, "unconscious": b.body.unconscious(w.minute),
+                    "asleep": b.body.asleep, "lying": bool(b.body.asleep or b.body.sleep_at), "unconscious": b.body.unconscious(w.minute),
                     "wakes_in": max(0, b.body.unconscious_until - w.minute) if b.body.unconscious(w.minute) else 0,
                     "body": {k: round(v, 2) for k, v in b.body.__dict__.items() if isinstance(v, float)},
                     "sensations": b.body.sensations(), "emotions": b.emotions.v, "temperament": b.emotions.temperament,

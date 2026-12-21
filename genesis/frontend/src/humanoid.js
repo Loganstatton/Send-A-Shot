@@ -106,7 +106,7 @@ export class Humanoid {
   setState(s) {
     const b = s?.being; if (!b) return;
     this.act = b.unconscious ? "out" : b.asleep ? "sleep" : (b.activity || "wait");
-    this.lying = b.unconscious || b.asleep;
+    this.lying = b.unconscious || b.asleep || b.lying;   // lying down to sleep counts, even before sleep comes
     this.cold = b.body ? Math.max(0, (0.3 - b.body.warmth) / 0.3) : 0;
     this.wearsHide = (b.held || []).some(h => /hide/i.test(h) && /wear/i.test(h));
     this.hideStand.visible = this.wearsHide && !this.model;
