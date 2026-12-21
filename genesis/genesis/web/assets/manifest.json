@@ -30,6 +30,237 @@
    "license": "CC0 1.0",
    "hash": "894686ddee",
    "bytes": 154431
+  },
+  "ground.meadow.color_rough": {
+   "file": "ground/meadow_color_rough.webp",
+   "type": "texture",
+   "color": true,
+   "source": "Poly Haven \"Forest Ground 01\" (1K; colour with roughness in alpha)",
+   "url": "https://polyhaven.com/a/forrest_ground_01",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0",
+   "hash": "f32ff61af4",
+   "bytes": 840396
+  },
+  "ground.meadow.normal": {
+   "file": "ground/meadow_normal.webp",
+   "type": "texture",
+   "color": false,
+   "source": "Poly Haven \"Forest Ground 01\" (1K normal map, OpenGL)",
+   "url": "https://polyhaven.com/a/forrest_ground_01",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0",
+   "hash": "061fdf69ec",
+   "bytes": 594258
+  },
+  "ground.forest.color_rough": {
+   "file": "ground/forest_color_rough.webp",
+   "type": "texture",
+   "color": true,
+   "source": "Poly Haven \"Forest Leaves 02\" (1K; colour with roughness in alpha)",
+   "url": "https://polyhaven.com/a/forest_leaves_02",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0",
+   "hash": "bef2065929",
+   "bytes": 1007262
+  },
+  "ground.forest.normal": {
+   "file": "ground/forest_normal.webp",
+   "type": "texture",
+   "color": false,
+   "source": "Poly Haven \"Forest Leaves 02\" (1K normal map, OpenGL)",
+   "url": "https://polyhaven.com/a/forest_leaves_02",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0",
+   "hash": "e842164b9c",
+   "bytes": 633228
+  },
+  "ground.sand.color_rough": {
+   "file": "ground/sand_color_rough.webp",
+   "type": "texture",
+   "color": true,
+   "source": "Poly Haven \"Coast Sand 01\" (1K; colour with roughness in alpha)",
+   "url": "https://polyhaven.com/a/coast_sand_01",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0",
+   "hash": "aed9a66ced",
+   "bytes": 724982
+  },
+  "ground.sand.normal": {
+   "file": "ground/sand_normal.webp",
+   "type": "texture",
+   "color": false,
+   "source": "Poly Haven \"Coast Sand 01\" (1K normal map, OpenGL)",
+   "url": "https://polyhaven.com/a/coast_sand_01",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0",
+   "hash": "05559fc75f",
+   "bytes": 443932
+  },
+  "ground.rock.color_rough": {
+   "file": "ground/rock_color_rough.webp",
+   "type": "texture",
+   "color": true,
+   "source": "Poly Haven \"Rock Boulder Dry\" (1K; colour with roughness in alpha)",
+   "url": "https://polyhaven.com/a/rock_boulder_dry",
+   "author": "Dimitrios Savva, Rico Cilliers",
+   "license": "CC0 1.0",
+   "hash": "196179e0f4",
+   "bytes": 889602
+  },
+  "ground.rock.normal": {
+   "file": "ground/rock_normal.webp",
+   "type": "texture",
+   "color": false,
+   "source": "Poly Haven \"Rock Boulder Dry\" (1K normal map, OpenGL)",
+   "url": "https://polyhaven.com/a/rock_boulder_dry",
+   "author": "Dimitrios Savva, Rico Cilliers",
+   "license": "CC0 1.0",
+   "hash": "17e3883041",
+   "bytes": 200778
+  },
+  "ground.soil.color_rough": {
+   "file": "ground/soil_color_rough.webp",
+   "type": "texture",
+   "color": true,
+   "source": "Poly Haven \"Brown Mud 02\" (1K; colour with roughness in alpha)",
+   "url": "https://polyhaven.com/a/brown_mud_02",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0",
+   "hash": "8ab1505f3b",
+   "bytes": 869804
+  },
+  "ground.soil.normal": {
+   "file": "ground/soil_normal.webp",
+   "type": "texture",
+   "color": false,
+   "source": "Poly Haven \"Brown Mud 02\" (1K normal map, OpenGL)",
+   "url": "https://polyhaven.com/a/brown_mud_02",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0",
+   "hash": "a96dc44712",
+   "bytes": 562768
+  },
+  "bark.pine.color": {
+   "file": "trees/bark_pine_color.webp",
+   "type": "texture",
+   "color": true,
+   "source": "TextureCan \"Pine bark\" (1K, via the ez-tree 1.1.0 npm package)",
+   "url": "https://www.texturecan.com/details/588/",
+   "author": "TextureCan",
+   "license": "CC0 1.0",
+   "hash": "d7d29ca2bd",
+   "bytes": 242328
+  },
+  "bark.pine.normal": {
+   "file": "trees/bark_pine_normal.webp",
+   "type": "texture",
+   "color": false,
+   "source": "TextureCan \"Pine bark\" (1K, via the ez-tree 1.1.0 npm package)",
+   "url": "https://www.texturecan.com/details/588/",
+   "author": "TextureCan",
+   "license": "CC0 1.0",
+   "hash": "ac76499a8c",
+   "bytes": 172392
+  },
+  "bark.pine.roughness": {
+   "file": "trees/bark_pine_roughness.webp",
+   "type": "texture",
+   "color": false,
+   "source": "TextureCan \"Pine bark\" (1K, via the ez-tree 1.1.0 npm package)",
+   "url": "https://www.texturecan.com/details/588/",
+   "author": "TextureCan",
+   "license": "CC0 1.0",
+   "hash": "5f8a0872fa",
+   "bytes": 100132
+  },
+  "bark.pine.ao": {
+   "file": "trees/bark_pine_ao.webp",
+   "type": "texture",
+   "color": false,
+   "source": "TextureCan \"Pine bark\" (1K, via the ez-tree 1.1.0 npm package)",
+   "url": "https://www.texturecan.com/details/588/",
+   "author": "TextureCan",
+   "license": "CC0 1.0",
+   "hash": "5b1a194eb8",
+   "bytes": 93262
+  },
+  "bark.oak.color": {
+   "file": "trees/bark_oak_color.webp",
+   "type": "texture",
+   "color": true,
+   "source": "Poly Haven \"Bark Brown 02\" (1K, via the ez-tree 1.1.0 npm package)",
+   "url": "https://polyhaven.com/a/bark_brown_02",
+   "author": "Poly Haven",
+   "license": "CC0 1.0",
+   "hash": "f1a82c6d0a",
+   "bytes": 299556
+  },
+  "bark.oak.normal": {
+   "file": "trees/bark_oak_normal.webp",
+   "type": "texture",
+   "color": false,
+   "source": "Poly Haven \"Bark Brown 02\" (1K, via the ez-tree 1.1.0 npm package)",
+   "url": "https://polyhaven.com/a/bark_brown_02",
+   "author": "Poly Haven",
+   "license": "CC0 1.0",
+   "hash": "45f653d8ef",
+   "bytes": 176450
+  },
+  "bark.oak.roughness": {
+   "file": "trees/bark_oak_roughness.webp",
+   "type": "texture",
+   "color": false,
+   "source": "Poly Haven \"Bark Brown 02\" (1K, via the ez-tree 1.1.0 npm package)",
+   "url": "https://polyhaven.com/a/bark_brown_02",
+   "author": "Poly Haven",
+   "license": "CC0 1.0",
+   "hash": "3810777a6e",
+   "bytes": 40508
+  },
+  "bark.oak.ao": {
+   "file": "trees/bark_oak_ao.webp",
+   "type": "texture",
+   "color": false,
+   "source": "Poly Haven \"Bark Brown 02\" (1K, via the ez-tree 1.1.0 npm package)",
+   "url": "https://polyhaven.com/a/bark_brown_02",
+   "author": "Poly Haven",
+   "license": "CC0 1.0",
+   "hash": "633bfe8f9c",
+   "bytes": 168292
+  },
+  "leaves.pine": {
+   "file": "trees/leaves_pine.webp",
+   "type": "texture",
+   "color": true,
+   "source": "ez-tree 1.1.0 leaf texture \"pine\"",
+   "url": "https://github.com/dgreenheck/ez-tree",
+   "author": "Daniel Greenheck",
+   "license": "MIT",
+   "hash": "4edff579de",
+   "bytes": 290680
+  },
+  "leaves.oak": {
+   "file": "trees/leaves_oak.webp",
+   "type": "texture",
+   "color": true,
+   "source": "ez-tree 1.1.0 leaf texture \"oak\"",
+   "url": "https://github.com/dgreenheck/ez-tree",
+   "author": "Daniel Greenheck",
+   "license": "MIT",
+   "hash": "ea31e3d9a4",
+   "bytes": 181188
+  },
+  "leaves.ash": {
+   "file": "trees/leaves_ash.webp",
+   "type": "texture",
+   "color": true,
+   "source": "ez-tree 1.1.0 leaf texture \"ash\"",
+   "url": "https://github.com/dgreenheck/ez-tree",
+   "author": "Daniel Greenheck",
+   "license": "MIT",
+   "hash": "d80e4b7a82",
+   "bytes": 107692
   }
  }
 }

@@ -2,9 +2,31 @@
 
 Every model, texture and sky image below is stored on this server. Nothing is loaded from other sites at run time.
 The three.js Draco and Basis decoders in decoders/ are MIT-licensed (three.js authors; Google for Draco, Binomial for Basis).
+Tree and bush shapes are generated in the browser by ez-tree 1.1.0 (MIT licence, Copyright (c) 2024 Daniel Greenheck, https://github.com/dgreenheck/ez-tree).
 
 | Asset | File | Source | Author | Licence |
 |---|---|---|---|---|
 | hdri.forest | hdri/forest.exr | [Poly Haven "Forest Slope" (512 px EXR from the @pmndrs/assets 1.7.0 npm package)](https://polyhaven.com/a/forest_slope) | Poly Haven | CC0 1.0 |
 | hdri.dawn | hdri/dawn.exr | [Poly Haven "Kiara 1 Dawn" (512 px EXR from the @pmndrs/assets 1.7.0 npm package)](https://polyhaven.com/a/kiara_1_dawn) | Poly Haven | CC0 1.0 |
 | hdri.night | hdri/night.exr | [Poly Haven "Dikhololo Night" (512 px EXR from the @pmndrs/assets 1.7.0 npm package)](https://polyhaven.com/a/dikhololo_night) | Poly Haven | CC0 1.0 |
+| ground.meadow.color_rough | ground/meadow_color_rough.webp | [Poly Haven "Forest Ground 01" (1K; colour with roughness in alpha)](https://polyhaven.com/a/forrest_ground_01) | Rob Tuytel | CC0 1.0 |
+| ground.meadow.normal | ground/meadow_normal.webp | [Poly Haven "Forest Ground 01" (1K normal map, OpenGL)](https://polyhaven.com/a/forrest_ground_01) | Rob Tuytel | CC0 1.0 |
+| ground.forest.color_rough | ground/forest_color_rough.webp | [Poly Haven "Forest Leaves 02" (1K; colour with roughness in alpha)](https://polyhaven.com/a/forest_leaves_02) | Rob Tuytel | CC0 1.0 |
+| ground.forest.normal | ground/forest_normal.webp | [Poly Haven "Forest Leaves 02" (1K normal map, OpenGL)](https://polyhaven.com/a/forest_leaves_02) | Rob Tuytel | CC0 1.0 |
+| ground.sand.color_rough | ground/sand_color_rough.webp | [Poly Haven "Coast Sand 01" (1K; colour with roughness in alpha)](https://polyhaven.com/a/coast_sand_01) | Rob Tuytel | CC0 1.0 |
+| ground.sand.normal | ground/sand_normal.webp | [Poly Haven "Coast Sand 01" (1K normal map, OpenGL)](https://polyhaven.com/a/coast_sand_01) | Rob Tuytel | CC0 1.0 |
+| ground.rock.color_rough | ground/rock_color_rough.webp | [Poly Haven "Rock Boulder Dry" (1K; colour with roughness in alpha)](https://polyhaven.com/a/rock_boulder_dry) | Dimitrios Savva, Rico Cilliers | CC0 1.0 |
+| ground.rock.normal | ground/rock_normal.webp | [Poly Haven "Rock Boulder Dry" (1K normal map, OpenGL)](https://polyhaven.com/a/rock_boulder_dry) | Dimitrios Savva, Rico Cilliers | CC0 1.0 |
+| ground.soil.color_rough | ground/soil_color_rough.webp | [Poly Haven "Brown Mud 02" (1K; colour with roughness in alpha)](https://polyhaven.com/a/brown_mud_02) | Rob Tuytel | CC0 1.0 |
+| ground.soil.normal | ground/soil_normal.webp | [Poly Haven "Brown Mud 02" (1K normal map, OpenGL)](https://polyhaven.com/a/brown_mud_02) | Rob Tuytel | CC0 1.0 |
+| bark.pine.color | trees/bark_pine_color.webp | [TextureCan "Pine bark" (1K, via the ez-tree 1.1.0 npm package)](https://www.texturecan.com/details/588/) | TextureCan | CC0 1.0 |
+| bark.pine.normal | trees/bark_pine_normal.webp | [TextureCan "Pine bark" (1K, via the ez-tree 1.1.0 npm package)](https://www.texturecan.com/details/588/) | TextureCan | CC0 1.0 |
+| bark.pine.roughness | trees/bark_pine_roughness.webp | [TextureCan "Pine bark" (1K, via the ez-tree 1.1.0 npm package)](https://www.texturecan.com/details/588/) | TextureCan | CC0 1.0 |
+| bark.pine.ao | trees/bark_pine_ao.webp | [TextureCan "Pine bark" (1K, via the ez-tree 1.1.0 npm package)](https://www.texturecan.com/details/588/) | TextureCan | CC0 1.0 |
+| bark.oak.color | trees/bark_oak_color.webp | [Poly Haven "Bark Brown 02" (1K, via the ez-tree 1.1.0 npm package)](https://polyhaven.com/a/bark_brown_02) | Poly Haven | CC0 1.0 |
+| bark.oak.normal | trees/bark_oak_normal.webp | [Poly Haven "Bark Brown 02" (1K, via the ez-tree 1.1.0 npm package)](https://polyhaven.com/a/bark_brown_02) | Poly Haven | CC0 1.0 |
+| bark.oak.roughness | trees/bark_oak_roughness.webp | [Poly Haven "Bark Brown 02" (1K, via the ez-tree 1.1.0 npm package)](https://polyhaven.com/a/bark_brown_02) | Poly Haven | CC0 1.0 |
+| bark.oak.ao | trees/bark_oak_ao.webp | [Poly Haven "Bark Brown 02" (1K, via the ez-tree 1.1.0 npm package)](https://polyhaven.com/a/bark_brown_02) | Poly Haven | CC0 1.0 |
+| leaves.pine | trees/leaves_pine.webp | [ez-tree 1.1.0 leaf texture "pine"](https://github.com/dgreenheck/ez-tree) | Daniel Greenheck | MIT |
+| leaves.oak | trees/leaves_oak.webp | [ez-tree 1.1.0 leaf texture "oak"](https://github.com/dgreenheck/ez-tree) | Daniel Greenheck | MIT |
+| leaves.ash | trees/leaves_ash.webp | [ez-tree 1.1.0 leaf texture "ash"](https://github.com/dgreenheck/ez-tree) | Daniel Greenheck | MIT |

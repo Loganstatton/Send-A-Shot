@@ -43,7 +43,8 @@ const catalog = fs.existsSync(catPath) ? JSON.parse(fs.readFileSync(catPath, "ut
 const manifest = { generated: "by build.mjs from catalog.json", assets: {} };
 const lic = ["# Third-party assets used by the GENESIS world view", "",
   "Every model, texture and sky image below is stored on this server. Nothing is loaded from other sites at run time.",
-  "The three.js Draco and Basis decoders in decoders/ are MIT-licensed (three.js authors; Google for Draco, Binomial for Basis).", "",
+  "The three.js Draco and Basis decoders in decoders/ are MIT-licensed (three.js authors; Google for Draco, Binomial for Basis).",
+  "Tree and bush shapes are generated in the browser by ez-tree 1.1.0 (MIT licence, Copyright (c) 2024 Daniel Greenheck, https://github.com/dgreenheck/ez-tree).", "",
   "| Asset | File | Source | Author | Licence |", "|---|---|---|---|---|"];
 for (const [id, e] of Object.entries(catalog.assets || {})) {
   for (const k of ["file", "source", "author", "license"]) if (!e[k]) throw new Error(`catalog.json: ${id} is missing "${k}"`);
@@ -57,7 +58,13 @@ fs.writeFileSync(path.join(ASSETS, "manifest.json"), JSON.stringify(manifest, nu
 fs.writeFileSync(path.join(ASSETS, "LICENSES.md"), lic.join("\n") + "\n");
 
 // 4. Bundle the app (three.js is tree-shaken into it), then stamp index.html with content hashes for caching.
-const opts = { entryPoints: [path.join(here, "src/main.js")], bundle: true, minify: true, format: "esm", target: ["es2020", "safari15"],
+// ez-tree (MIT) is bundled from source so only its geometry generator is used; its texture loader is stubbed out.
+const EZ = path.join(here, "node_modules/@dgreenheck/ez-tree/src/lib");
+const ezTree = { name: "ez-tree", setup(b) {
+  b.onResolve({ filter: /^ez-tree-src$/ }, () => ({ path: path.join(EZ, "index.js") }));
+  b.onResolve({ filter: /^\.\/textures(\.js)?$/ }, a => a.importer.startsWith(EZ) ? { path: path.join(here, "src/vendor/eztree-textures-stub.js") } : undefined);
+} };
+const opts = { plugins: [ezTree], entryPoints: [path.join(here, "src/main.js")], bundle: true, minify: !process.env.NOMIN, format: "esm", target: ["es2020", "safari15"],
   outfile: path.join(WEB, "app.js"), legalComments: "eof", logLevel: "info", sourcemap: false };
 function stamp() {
   const h = f => crypto.createHash("md5").update(fs.readFileSync(path.join(WEB, f))).digest("hex").slice(0, 10);
@@ -67,7 +74,7 @@ function stamp() {
   fs.writeFileSync(path.join(WEB, "index.html"), html);
 }
 if (watch) {
-  const ctx = await esbuild.context({ ...opts, plugins: [{ name: "stamp", setup(b) { b.onEnd(() => stamp()); } }] });
+  const ctx = await esbuild.context({ ...opts, plugins: [ezTree, { name: "stamp", setup(b) { b.onEnd(() => stamp()); } }] });
   await ctx.watch();
 } else {
   await esbuild.build(opts); stamp();

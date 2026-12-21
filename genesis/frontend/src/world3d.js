@@ -8,6 +8,8 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { Humanoid } from "./humanoid.js";
 import { PROFILES, profileId, DynamicResolution, FrameStats, gpuName } from "./graphics.js";
 import { Assets } from "./assets.js";
+import { makeTerrainMaterial } from "./terrainmat.js";
+import { Forest } from "./trees.js";
 
 export const T = 4;          // world units per simulation tile
 const R = 3;                 // terrain vertices per tile edge
@@ -28,12 +30,12 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const col = hex => new THREE.Color(hex);
 
 const PALETTE = {
-  summer: { g: col("#5d7a37"), f: col("#3a5527"), b: col("#cdbd8c"), k: col("#7a756c"), M: col("#8f8a82"), c: col("#6a645c"), s: col("#5c4631"), "~": col("#4f5a4c"), o: col("#4d4a36"), r: col("#57513a") },
+  summer: { g: col("#5d7a37"), f: col("#3a5527"), b: col("#cdbd8c"), k: col("#6e6a62"), M: col("#75706a"), c: col("#5d5850"), s: col("#5c4631"), "~": col("#4f5a4c"), o: col("#4d4a36"), r: col("#57513a") },
   autumn: { g: col("#857a3b"), f: col("#5a4f26") },
   winter: { g: col("#7d7a62"), f: col("#4a4a34") },
   spring: { g: col("#6a8f3c"), f: col("#3f6229") },
 };
-const SNOW = col("#e9eef3"), FROST = col("#b9c6cf"), DEEP = col("#2e3c44"), ROCKY = col("#6f6a62");
+const SNOW = col("#e9eef3"), FROST = col("#b9c6cf"), DEEP = col("#2e3c44"), ROCKY = col("#625d55");
 
 // ---------------------------------------------------------------- the renderer
 export class World3D {
@@ -56,11 +58,13 @@ export class World3D {
     this.dyn = new DynamicResolution(); this.frames = new FrameStats(); this.gpu = gpuName(this.renderer);
     this.renderer.info.autoReset = false;  // several passes per frame are counted together; reset once per frame
     this.assets = new Assets(this.renderer);
+    this.forest = null;  // created with the scene below
     this.mode = "follow"; this.keys = new Set(); this.tween = null;
     this.map = null; this.state = null; this.tv = null;
     this.layers = {}; this.animals = new Map(); this.fires = new Map(); this.structures = new Map();
     this.sigs = {};
     this._initSky(); this._initLights(); this._initWeather(); this._initEnvironment();
+    this.forest = new Forest(this.scene, this.assets, this.renderer);
     this.being = new Humanoid(); this.scene.add(this.being.root);
     this._initIndicator();
     this._initInput();
@@ -189,6 +193,7 @@ export class World3D {
   pixelRatio() { const hi = Math.min(this.profile.pixelRatio[1], devicePixelRatio || 1); return Math.max(0.5, hi * this.dyn.scale); }
   setQuality(q) {
     this.quality = profileId(q); this.profile = PROFILES[this.quality]; this.dyn.reset(); this.resize();
+    this.terrainMat?.setProfile(this.profile);
     const sh = this.profile.shadow;
     this.renderer.shadowMap.enabled = !!sh; this.sun.castShadow = !!sh;
     if (sh) { this.sun.shadow.mapSize.set(sh, sh); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
@@ -269,8 +274,12 @@ export class World3D {
     for (let k = 0; k < pos.count; k++) pos.setY(k, hgrid[k]);
     geo.computeVertexNormals();
     geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3));
+    // ground-surface weights for the photographed textures: meadow, forest floor, sand (beach and under water), rock; soil
+    const sp = new Float32Array(pos.count * 4), sp2 = new Float32Array(pos.count);
+    for (let k = 0; k < pos.count; k++) { const w = weights[k]; sp.set([w[0], w[1], w[2] + w[7] + w[8] + w[9], w[3] + w[4] + w[5]], k * 4); sp2[k] = w[6]; }
+    geo.setAttribute("splat", new THREE.BufferAttribute(sp, 4)); geo.setAttribute("splat2", new THREE.BufferAttribute(sp2, 1));
     if (this.terrain) { this.scene.remove(this.terrain); this.terrain.geometry.dispose(); }
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+    const mat = this.terrainMat || (this.terrainMat = makeTerrainMaterial(this.assets, this.profile));
     this.terrain = new THREE.Mesh(geo, mat); this.terrain.receiveShadow = true; this.scene.add(this.terrain);
     this._colorTerrain(true);
     this._buildWater(); this._buildCaves(); this._buildRocks(); this._buildGrass();
@@ -559,12 +568,16 @@ export class World3D {
     for (const k of ["trees", "bare", "conifers", "bushes", "roots", "reeds", "sprouts", "fruit", "berries"]) if (this.layers[k]) { this.scene.remove(this.layers[k]); this.layers[k].dispose?.(); }
     const G = this._plantGeos(), o = new THREE.Object3D(), mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, flatShading: true });
     const groups = { trees: [], bare: [], conifers: [], bushes: [], roots: [], reeds: [], sprouts: [] }, fruit = [], berries = [];
+    const forestPlants = plants.filter(p => p.k === "tree" || p.k === "berry_bush" || p.k === "dark_bush");
+    this.forest.build(forestPlants, season, p => { const [x, y, z] = this._place(p, p.k === "tree" ? .28 : .35); return [x, y - 0.1, z]; }, this.profile);
     for (const p of plants) {
       if (p.k === "tree") {
+        if (!p.b && season !== "winter" && p.s > 0 && Forest.speciesOf(p) !== "pine") fruit.push(p);
+        continue;
         const conifer = hash(p.id * 11) < 0.38;
         (conifer ? groups.conifers : (season === "winter" || p.b ? groups.bare : groups.trees)).push(p);
         if (!conifer && p.s > 0 && season !== "winter") fruit.push(p);
-      } else if (p.k === "berry_bush" || p.k === "dark_bush") { groups.bushes.push(p); if (p.s > 0) berries.push(p); }
+      } else if (p.k === "berry_bush" || p.k === "dark_bush") { if (p.s > 0) berries.push(p); }
       else if (p.k === "root_plant") groups.roots.push(p);
       else if (p.k === "reeds") groups.reeds.push(p);
       else groups.sprouts.push(p);
@@ -587,8 +600,9 @@ export class World3D {
     const dot = (list, geo, color, per, r, hgt) => {
       if (!list.length) return null;
       const n = list.reduce((a, p) => a + Math.min(per, p.s), 0), m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: .6 }), n); let i = 0;
-      for (const p of list) { const [x, y, z] = this._place(p, .28); const s = 0.55 + (p.sz ?? 1) * 0.6;
-        for (let j = 0; j < Math.min(per, p.s); j++) { const a = hash(p.id * 31 + j) * 6.28, rr = r * s * (0.6 + hash(p.id + j * 7) * .4); o.position.set(x + Math.cos(a) * rr, y + hgt * s + (hash(j + p.id) - .5) * 1.4 * s, z + Math.sin(a) * rr); o.scale.setScalar(1); o.rotation.set(0, 0, 0); o.updateMatrix(); m.setMatrixAt(i++, o.matrix); } }
+      for (const p of list) { const [x, y, z] = this._place(p, p.k === "tree" ? .28 : .35); const cp = this.forest.canopyOf(p);
+        const s = (p.k === "tree" ? 0.8 + (p.sz ?? 1) * 0.22 : 0.85 + (p.sz ?? 1) * 0.2) * (0.9 + hash(p.id) * 0.2);
+        for (let j = 0; j < Math.min(per, p.s); j++) { const a = hash(p.id * 31 + j) * 6.28, rr = cp.r * s * (0.55 + hash(p.id + j * 7) * .45); o.position.set(x + Math.cos(a) * rr, y - 0.1 + cp.y * s + (hash(j + p.id) - .5) * cp.h * 0.5 * s, z + Math.sin(a) * rr); o.scale.setScalar(1); o.rotation.set(0, 0, 0); o.updateMatrix(); m.setMatrixAt(i++, o.matrix); } }
       this.scene.add(m); return m;
     };
     this.layers.fruit = dot(fruit, new THREE.SphereGeometry(.2, 6, 5), "#c8402c", 10, 1.8, 4.2);
@@ -848,6 +862,7 @@ export class World3D {
       p.needsUpdate = true;
     }
     if (this.grassTime) this.grassTime.value = this.time;
+    this.forest.update(dt, this.camera.position, this.state?.weather?.wind);
     if (this.waterU) this.waterU.time.value = this.time;
     this.renderer.render(this.scene, this.camera);
   }
