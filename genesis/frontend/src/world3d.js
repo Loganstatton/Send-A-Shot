@@ -8,6 +8,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { Humanoid } from "./humanoid.js";
 import { DogBody } from "./dog.js";
 import { WildBody } from "./fauna.js";
+import { EnvKit } from "./env.js";
 import { PROFILES, profileId, DynamicResolution, FrameStats, gpuName } from "./graphics.js";
 import { Assets } from "./assets.js";
 import { makeTerrainMaterial } from "./terrainmat.js";
@@ -67,6 +68,9 @@ export class World3D {
     this.sigs = {};
     this._initSky(); this._initLights(); this._initWeather(); this._initEnvironment();
     this.forest = new Forest(this.scene, this.assets, this.renderer);
+    // photographed rocks, cliffs, ground cover and materials: once they arrive, the simple shapes are rebuilt with them
+    this.kit = new EnvKit(this.assets);
+    this.kit.ready.then(() => { if (!this.kit.ok || !this.map || !this.hgrid) return; this._ig = null; this._buildCaves(); this._buildRocks(); this._buildGrass(); this.sigs = {}; this._syncObjects(true); });
     this.being = new Humanoid(this.assets); this.scene.add(this.being.root);
     this._initIndicator();
     this._initInput();
@@ -381,7 +385,12 @@ export class World3D {
       for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const n = 0.78 + 0.44 * hash(seed * 131 + Math.round(v.x * 7) * 17 + Math.round(v.y * 7) * 7 + Math.round(v.z * 7)); p.setXYZ(i, v.x * n, v.y * n, v.z * n); }
       g.computeVertexNormals(); return g;
     };
+    const K = this.kit?.ok && this.kit.has("rockA") && this.kit.has("rockG") ? this.kit : null;
     const inside = new THREE.MeshStandardMaterial({ color: 0x241e19, roughness: 1, side: THREE.BackSide, flatShading: true });
+    if (K) {   // the tunnel walls in the same photographed rock, in shadow
+      const src = K.get("rockA").mat, rep = t => { if (!t) return null; const c = t.clone(); c.repeat.set(3, 2); c.wrapS = c.wrapT = THREE.RepeatWrapping; c.needsUpdate = true; return c; };
+      inside.map = rep(src.map); inside.normalMap = rep(src.normalMap); inside.roughnessMap = rep(src.roughnessMap); inside.color.set(0x6a625a); inside.flatShading = false;
+    }
     const back = new THREE.MeshBasicMaterial({ color: 0x050403 });
     const floorM = new THREE.MeshStandardMaterial({ color: 0x3a3029, roughness: 1 });
     for (let y = 0; y < this.H; y++) for (let x = 0; x < this.W; x++) {
@@ -393,14 +402,23 @@ export class World3D {
       const mat = c => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true, transparent: true, opacity: 1 }); mats.push(m); return m; };
       const shell = [];
       const add = (geo, color, px, py, pz, sx, sy, sz, ry = 0, solid = true) => {
+        if (K) {   // a photographed rock filling the same space: sized to the same box, its middle where the shape's middle was
+          const big = sx > 0.9 || sy > 0.9, ks = big ? 2.4 : 2.15, pool = big ? ["rockA", "rockB", "rockD", "rockE", "rockF", "rockL"] : ["rockG", "rockH", "rockI", "rockK"];
+          const name = pool[Math.floor(hash(sd * 13 + Math.round(px * 10) * 7 + Math.round(pz * 10)) * pool.length)], part = K.get(name), z = part.size;
+          const mm = part.mat.clone(); mm.transparent = true; mm.opacity = 1; if (color === MOSS) mm.color = new THREE.Color("#a8b890"); else if (color === DARK) mm.color = new THREE.Color("#b0aaa2"); mats.push(mm);
+          const m = new THREE.Mesh(part.geo, mm), kx = sx * ks / z.x, ky = sy * ks / z.y, kz = sz * ks / z.z;
+          m.scale.set(kx, ky, kz); m.position.set(px, py - z.y * ky / 2, pz); m.rotation.y = ry;
+          m.castShadow = m.receiveShadow = true; m.userData.fade = 1; g.add(m); if (solid) shell.push(m); return m;
+        }
         const m = new THREE.Mesh(geo, mat(color)); m.position.set(px, py, pz); m.scale.set(sx, sy, sz); m.rotation.y = ry;
         m.castShadow = m.receiveShadow = true; m.userData.fade = 1; g.add(m); if (solid) shell.push(m); return m;
       };
       const ROCK = 0x6f685f, DARK = 0x575149, MOSS = 0x4f5e34;
       // the hollow: a dark rounded tunnel running back into the rock, a floor, and black depth at the end
-      const tube = new THREE.CylinderGeometry(1.95, 1.95, 4.4, 22, 1, true, Math.PI / 2, Math.PI); tube.rotateX(Math.PI / 2);
-      const t = new THREE.Mesh(tube, inside); t.position.set(0, 0, -1.0); t.receiveShadow = true; g.add(t);
-      const fl = new THREE.Mesh(new THREE.CircleGeometry(1.9, 20), floorM); fl.rotation.x = -Math.PI / 2; fl.scale.set(1, 1.25, 1); fl.position.set(0, 0.06, -0.9); fl.receiveShadow = true; g.add(fl);
+      // (with the photographed rock the tunnel starts just inside the mouth, so its rim never shows past the boulders)
+      const tl = K ? 3.3 : 4.4, tube = new THREE.CylinderGeometry(1.95, 1.95, tl, 22, 1, true, Math.PI / 2, Math.PI); tube.rotateX(Math.PI / 2);
+      const t = new THREE.Mesh(tube, inside); t.position.set(0, 0, K ? -1.55 : -1.0); t.receiveShadow = true; g.add(t);
+      if (!K) { const fl = new THREE.Mesh(new THREE.CircleGeometry(1.9, 20), floorM); fl.rotation.x = -Math.PI / 2; fl.scale.set(1, 1.25, 1); fl.position.set(0, 0.06, -0.9); fl.receiveShadow = true; g.add(fl); }
       const end = new THREE.Mesh(new THREE.CircleGeometry(1.95, 20, 0, Math.PI), back); end.position.set(0, 0, -3.15); g.add(end);
       // the rock mass it is cut into: a big hump behind, shoulders either side, a heavy overhang across the top
       add(craggy(sd, 1), ROCK, 0, 1.6, -5.4, 4.2, 3.1, 2.4, hash(sd) * 6);
@@ -444,22 +462,40 @@ export class World3D {
     m.material.opacity = n; m.material.depthWrite = n > 0.95; m.castShadow = n > 0.5;
   }
   _buildRocks() { // scattered boulders on rock and mountain ground (scenery, not objects)
-    if (this.rocks) { this.scene.remove(this.rocks); this.rocks.geometry.dispose(); }
+    if (this.rocks) { this.scene.remove(this.rocks); this.rocks.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); }
     const pts = [];
     for (let y = 0; y < this.H; y++) for (let x = 0; x < this.W; x++) {
       const t = this.map.terrain[y][x]; if (t !== "k" && t !== "M" && t !== "b") continue;
       const n = t === "b" ? (h2(x, y) < 0.15 ? 1 : 0) : Math.floor(h2(x, y) * (t === "M" ? 2.2 : 3));
       for (let i = 0; i < n; i++) pts.push([x + h2(x * 7 + i, y), y + h2(x, y * 5 + i), 0.35 + h2(x + i, y + i * 3) * (t === "M" ? 1.4 : 0.8)]);
     }
-    const m = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0x8a847a, roughness: 1, flatShading: true }), Math.max(1, pts.length));
-    const o = new THREE.Object3D();
-    pts.forEach((p, i) => { const [wx, wz] = this.toWorld(p[0] - .5, p[1] - .5); const gy = Math.min(this.heightAt(wx, wz), this.heightAt(wx + p[2], wz), this.heightAt(wx - p[2], wz), this.heightAt(wx, wz + p[2]), this.heightAt(wx, wz - p[2]));
-      o.position.set(wx, gy - p[2] * .15, wz); o.rotation.set(h2(i, 1) * 6, h2(i, 2) * 6, 0); o.scale.set(p[2] * 1.2, p[2] * .8, p[2]); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
-    m.count = pts.length; m.castShadow = m.receiveShadow = true; this.rocks = m; this.scene.add(m);
+    const kinds = this.kit?.ok ? this.kit.family("rock") : [];
+    const group = new THREE.Group(), o = new THREE.Object3D();
+    const ground = (wx, wz, r) => Math.min(this.heightAt(wx, wz), this.heightAt(wx + r, wz), this.heightAt(wx - r, wz), this.heightAt(wx, wz + r), this.heightAt(wx, wz - r));
+    if (kinds.length) {
+      // photographed boulders: each spot gets one of the scanned rocks, turned and sized to match, its base sunk into the soil
+      const by = kinds.map(() => []);
+      pts.forEach((p, i) => by[Math.floor(h2(i, 4) * kinds.length) % kinds.length].push([p, i]));
+      kinds.forEach((k, j) => {
+        if (!by[j].length) return; const part = this.kit.get(k), foot = Math.max(part.size.x, part.size.z);
+        const m = new THREE.InstancedMesh(part.geo, part.mat, by[j].length);
+        by[j].forEach(([p, i], n) => { const [wx, wz] = this.toWorld(p[0] - .5, p[1] - .5), s = (p[2] * 2.2) / foot;
+          o.position.set(wx, ground(wx, wz, p[2]) - part.size.y * s * 0.18, wz); o.rotation.set(0, h2(i, 2) * 6.28, 0); o.scale.set(s, s * (0.8 + h2(i, 5) * 0.4), s); o.updateMatrix(); m.setMatrixAt(n, o.matrix); });
+        m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); group.add(m);
+      });
+    } else {
+      const m = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0x8a847a, roughness: 1, flatShading: true }), Math.max(1, pts.length));
+      pts.forEach((p, i) => { const [wx, wz] = this.toWorld(p[0] - .5, p[1] - .5);
+        o.position.set(wx, ground(wx, wz, p[2]) - p[2] * .15, wz); o.rotation.set(h2(i, 1) * 6, h2(i, 2) * 6, 0); o.scale.set(p[2] * 1.2, p[2] * .8, p[2]); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+      m.count = pts.length; m.castShadow = m.receiveShadow = true; group.add(m);
+    }
+    this.rocks = group; this.scene.add(group);
   }
   _buildGrass() {
     if (this.grass) { this.scene.remove(this.grass); this.grass.geometry.dispose(); this.grass = null; }
+    if (this.cover) { this.scene.remove(this.cover); this.cover.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); this.cover = null; }
     const per = this.profile.grass; if (!per || !this.map) return;
+    if (this.kit?.ok && this.kit.has("grassA")) return this._buildCover(per);
     // a tuft of three thin blades; normals point up so tufts light like the ground they grow from
     const parts = [];
     for (let k = 0; k < 3; k++) { const b = new THREE.PlaneGeometry(0.07, 0.5, 1, 2).translate(0, 0.25, 0); b.rotateZ((k - 1) * 0.35); b.rotateY(k * 2.1); parts.push(b); }
@@ -486,7 +522,64 @@ export class World3D {
     m.receiveShadow = true; this.grass = m; this.scene.add(m);
     this._tintGrass(this.map.season, this.state?.temperature ?? 10, true);
   }
+  // Ground cover from photographed plants: grass clumps on meadows, ferns and low weeds under the trees. It is laid out
+  // in square patches, and only patches near the camera are drawn; beyond them the ground texture carries the look.
+  _buildCover(per) {
+    const CH = 3, grassK = this.kit.family("grass"), fernK = this.kit.family("fern"), weedK = [...this.kit.family("weed"), ...this.kit.family("shrub")];
+    const sway = m => { const c = m.clone(); c.onBeforeCompile = sh => {
+      sh.uniforms.time = this.grassTime = this.grassTime || { value: 0 }; sh.uniforms.wind = this.grassWind = this.grassWind || { value: 0.3 };
+      sh.vertexShader = "uniform float time; uniform float wind;\n" + sh.vertexShader.replace("#include <begin_vertex>",
+        `#include <begin_vertex>
+         vec4 ip = instanceMatrix[3];
+         float sway = sin(time*1.7 + ip.x*.35 + ip.z*.27) * .5 + sin(time*3.1 + ip.x*.9) * .2;
+         float hh = max(position.y, 0.0) * 2.5;
+         transformed.x += sway * wind * hh * hh * .5;
+         transformed.z += sway * wind * .25 * hh * hh;`); };
+      c.customProgramCacheKey = () => "sway"; return c; };
+    const mats = {}; const matFor = k => mats[k] || (mats[k] = sway(this.kit.get(k).mat));
+    const chunks = new Map(), put = (cx, cy, k, item) => { const key = cx + "," + cy; if (!chunks.has(key)) chunks.set(key, { cx, cy, by: {} }); const c = chunks.get(key); (c.by[k] = c.by[k] || []).push(item); };
+    for (let y = 0; y < this.H; y++) for (let x = 0; x < this.W; x++) {
+      const t = this.map.terrain[y][x]; if (t !== "g" && t !== "f") continue;
+      const cx = Math.floor(x / CH), cy = Math.floor(y / CH);
+      const n = t === "g" ? per * 3 : Math.ceil(per * 1.2);   // meadow: a few clumps per square metre
+      for (let i = 0; i < n; i++) {
+        const r = h2(x * 31 + i, y * 17 + i * 3);
+        let k, sc;
+        if (t === "f") { if (r < 0.45) { k = fernK[Math.floor(r * 97) % fernK.length]; sc = 0.9 + h2(i, x + y) * 0.7; } else if (r < 0.7) { k = weedK[Math.floor(r * 89) % weedK.length]; sc = 1.4 + h2(i, x) * 0.8; } else { k = grassK[Math.floor(r * 83) % grassK.length]; sc = 1.0 + h2(x, i) * 0.6; } }
+        else if (r < 0.04 && weedK.length) { k = weedK[Math.floor(r * 997) % weedK.length]; sc = 1.4 + h2(i, x) * 0.8; }
+        else { k = grassK[Math.floor(r * 83) % grassK.length]; sc = 1.0 + h2(x * 3, y + i) * 0.7; }
+        if (!k) continue;
+        put(cx, cy, k, [x + h2(x * 13 + i, y * 3), y + h2(x * 5, y * 11 + i), sc, h2(i * 7, x * 3 + y)]);
+      }
+    }
+    const root = new THREE.Group(), o = new THREE.Object3D(); this.coverChunks = [];
+    for (const c of chunks.values()) {
+      const g = new THREE.Group(); const [cxw, czw] = this.toWorld((c.cx + .5) * CH - .5, (c.cy + .5) * CH - .5); g.userData.c = new THREE.Vector2(cxw, czw);
+      for (const [k, list] of Object.entries(c.by)) {
+        const part = this.kit.get(k), m = new THREE.InstancedMesh(part.geo, matFor(k), list.length);
+        const wide = k.startsWith("grass") ? 1.8 : 1, tall = k.startsWith("grass") ? 1.2 : 1;   // grass clumps spread into a sward
+        list.forEach((p, i) => { const [wx, wz] = this.toWorld(p[0] - .5, p[1] - .5); o.position.set(wx, this.heightAt(wx, wz) - 0.02, wz); o.rotation.set(0, p[3] * 6.28, 0); o.scale.set(p[2] * wide, p[2] * tall, p[2] * wide); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+        m.userData.kind = k.startsWith("grass") ? "grass" : "leafy"; m.receiveShadow = true; m.castShadow = false; m.computeBoundingSphere(); g.add(m);
+      }
+      root.add(g); this.coverChunks.push(g);
+    }
+    this.cover = root; this.scene.add(root); this._coverTick = 0;
+    this._tintGrass(this.map.season, this.state?.temperature ?? 10, true);
+  }
+  _cullCover() {   // draw only the patches of ground cover near the camera
+    if (!this.coverChunks || (this._coverTick = (this._coverTick || 0) + 1) % 8) return;
+    const c = this.camera.position, r = 16 + 22 * this.profile.view, r2 = r * r;
+    for (const g of this.coverChunks) { const d = (g.userData.c.x - c.x) ** 2 + (g.userData.c.y - c.z) ** 2; g.visible = d < r2 && c.y - this.heightAt(c.x, c.z) < 60; }
+  }
   _tintGrass(season, temp, force) {
+    if (this.cover) {
+      const key = "c" + season + "|" + Math.round(temp); if (!force && key === this._gkey) return; this._gkey = key;
+      const T = { grass: { spring: "#d0f090", summer: "#c0e080", autumn: "#e8d488", winter: "#c0b898" }, leafy: { spring: "#ffffff", summer: "#e8f0d8", autumn: "#e0c080", winter: "#a8a088" } };
+      const t = new THREE.Color();
+      this.cover.traverse(m => { if (!m.isInstancedMesh) return; const c = new THREE.Color(T[m.userData.kind][season] || "#ffffff"); if (temp < 1) c.lerp(FROST, Math.min(0.2, (1 - temp) / 20));
+        for (let i = 0; i < m.count; i++) { t.copy(c).multiplyScalar(0.75 + h2(i, 77) * 0.35); m.setColorAt(i, t); } m.instanceColor.needsUpdate = true; });
+      return;
+    }
     if (!this.grass) return;
     const key = season + "|" + Math.round(temp); if (!force && key === this._gkey) return; this._gkey = key;
     const base = { spring: "#79a548", summer: "#76984a", autumn: "#a89650", winter: "#7c7652" }[season] || "#76984a";
@@ -524,6 +617,7 @@ export class World3D {
   _itemGeo(k) {
     this._ig = this._ig || {};
     if (this._ig[k]) return this._ig[k];
+    const real = this._realItem(k); if (real) return (this._ig[k] = real);
     let g, c;
     switch (k) {
       case "fruit": g = new THREE.SphereGeometry(.22, 8, 6); c = "#c8402c"; break;
@@ -544,6 +638,35 @@ export class World3D {
       default: g = new THREE.DodecahedronGeometry(.25, 0); c = "#8a847a";
     }
     return (this._ig[k] = { g, m: new THREE.MeshStandardMaterial({ color: c, roughness: .85, metalness: k === "gold_cube" ? .9 : 0 }) });
+  }
+  // Items drawn with photographed pieces where the kit has them: a fallen branch, a log, flint, a heap of leaves or dry grass.
+  _realItem(k) {
+    const K = this.kit; if (!K?.ok) return null;
+    const fit = (name, len, axis = "long") => { const p = K.get(name); if (!p) return null; const s = len / Math.max(p.size.x, p.size.z); return p.geo.clone().scale(s, s, s); };
+    const heap = (names, n, spread, size, tint) => {   // several pieces piled together, one geometry
+      const parts = []; for (let i = 0; i < n; i++) { const name = names[i % names.length], p = K.get(name); if (!p) continue;
+        const s = size / Math.max(p.size.x, p.size.y, p.size.z) * (0.8 + hash(i * 7) * 0.4), a = hash(i * 3) * 6.28, r = spread * Math.sqrt(hash(i * 11));
+        parts.push(p.geo.clone().scale(s, s * (0.5 + hash(i) * 0.4), s).rotateY(hash(i * 5) * 6.28).translate(Math.cos(a) * r, 0, Math.sin(a) * r)); }
+      return parts.length ? mergeGeometries(parts.map(g => g.index ? g.toNonIndexed() : g)) : null;
+    };
+    const tinted = (name, color) => { const m = K.get(name).mat.clone(); m.color = new THREE.Color(color); return m; };
+    switch (k) {
+      case "branch": { const g = fit("branchA", 2.2); return g && { g, m: K.get("branchA").mat }; }
+      case "log": { const g = fit("log", 2.6); return g && { g, m: K.get("log").mat }; }
+      case "flint": { const g = fit("stoneE", 0.32); return g && { g, m: tinted("stoneE", "#4a4c55") }; }
+      case "dry_grass": { const g = heap(["grassC", "grassB"], 3, 0.12, 0.6); return g && { g, m: tinted("grassC", "#e0c27a") }; }
+      case "leaves": { const g = heap(["weedA", "weedB"], 5, 0.3, 0.5); return g && { g, m: tinted("weedA", "#b89a52") }; }
+      case "hide": {   // a pelt lying on the ground: an irregular outline, creased, darker along the edges
+        const g = new THREE.CircleGeometry(0.75, 40, 0, Math.PI * 2); const p = g.attributes.position, col = new Float32Array(p.count * 3);
+        for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), r = Math.hypot(x, y), a = Math.atan2(y, x);
+          const edge = 1 + 0.18 * Math.sin(a * 3 + 1) + 0.1 * Math.sin(a * 7) + (r > 0.7 ? (hash(i) - 0.5) * 0.12 : 0);
+          p.setXYZ(i, x * edge * 1.25, y * edge * 0.85, 0.03 * Math.sin(x * 9) * Math.cos(y * 7) + 0.04 * (1 - r));
+          const sh = 0.75 + 0.25 * (1 - r) + (hash(i * 3) - 0.5) * 0.08; col.set([0.42 * sh, 0.29 * sh, 0.19 * sh], i * 3); }
+        g.setAttribute("color", new THREE.BufferAttribute(col, 3)); g.rotateX(-Math.PI / 2).translate(0, 0.03, 0); g.computeVertexNormals();
+        return { g, m: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }) };
+      }
+    }
+    return null;
   }
   _syncObjects(force) {
     const M = this.map; if (!M || !this.hgrid) return;
@@ -587,16 +710,25 @@ export class World3D {
       else groups.sprouts.push(p);
     }
     const geoFor = { trees: G.broadleaf, bare: G.bare, conifers: G.conifer, bushes: G.bush, roots: G.root_plant, reeds: G.reeds, sprouts: G.sprout };
+    const realFor = {};   // photographed stand-ins where the kit has them: tall rushes, a leafy root plant, a seedling
+    if (this.kit?.ok && this.kit.has("grassC") && this.kit.has("weedA") && this.kit.has("shrubB")) {
+      const K = this.kit, tint = (n, c) => { const m = K.get(n).mat.clone(); m.color = new THREE.Color(c); return m; };
+      const clump = (n, parts, spread, sx, sy) => mergeGeometries(Array.from({ length: parts }, (_, i) => { const a = i * 2.4, r = spread * Math.sqrt((i + .5) / parts);
+        return K.get(n).geo.clone().scale(sx * (0.8 + hash(i * 5) * 0.4), sy * (0.75 + hash(i * 9) * 0.5), sx).rotateY(i * 1.7).translate(Math.cos(a) * r, 0, Math.sin(a) * r); }));
+      realFor.reeds = { g: clump("grassC", 7, 0.45, 1.3, 4.2), m: tint("grassC", "#9aa060") };
+      realFor.roots = { g: clump("weedA", 3, 0.2, 2.4, 2.2), m: tint("weedA", "#c8d8a0") };
+      realFor.sprouts = { g: clump("shrubB", 1, 0, 1.6, 1.4), m: tint("shrubB", "#ffffff") };
+    }
     const tintFor = { trees: { autumn: "#c9a050", winter: "#ffffff" }, conifers: { winter: "#c8d0c8" }, bushes: { autumn: "#b09050", winter: "#9a9070" }, roots: { winter: "#a09a70" } };
     const tc = new THREE.Color();
     for (const [k, list] of Object.entries(groups)) {
       if (!list.length) continue;
-      const m = new THREE.InstancedMesh(geoFor[k], mat, list.length);
+      const real = realFor[k], m = new THREE.InstancedMesh(real ? real.g : geoFor[k], real ? real.m : mat, list.length);
       list.forEach((p, i) => {
         const [x, y, z] = this._place(p, k === "trees" || k === "conifers" || k === "bare" ? .28 : .35);
         const s = (k === "sprouts" ? 1 : (0.55 + (p.sz ?? 1) * 0.6)) * (0.85 + hash(p.id) * 0.3);
         o.position.set(x, y - 0.1, z); o.rotation.set(0, hash(p.id * 5) * 6.28, 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
-        tc.set(tintFor[k]?.[season] || "#ffffff").multiplyScalar(0.85 + hash(p.id * 13) * 0.3); if (p.b) tc.set("#3a2a20"); m.setColorAt(i, tc);
+        tc.set(tintFor[k]?.[season] || (real && season === "winter" ? "#b0a888" : real && season === "autumn" ? "#e0c080" : "#ffffff")).multiplyScalar(0.85 + hash(p.id * 13) * 0.3); if (p.b) tc.set("#3a2a20"); m.setColorAt(i, tc);
       });
       m.castShadow = this.profile.shadow > 0; m.receiveShadow = true; this.layers[k] = m; this.scene.add(m);
     }
@@ -629,19 +761,36 @@ export class World3D {
       if (cur && cur.key === key) continue;
       if (cur) this.scene.remove(cur.g);
       const g = new THREE.Group(), [x, y, z] = this._place(s, 0.08); g.position.set(x, y, z); g.rotation.y = hash(s.id) * 6.28;
-      const wood = new THREE.MeshStandardMaterial({ color: 0x5a4430, roughness: 1 });
+      const K = this.kit?.ok && this.kit.has("branchB") ? this.kit : null;
+      const wood = K ? K.get("branchB").mat : new THREE.MeshStandardMaterial({ color: 0x5a4430, roughness: 1 });
+      // a cut pole: one of the photographed branches stood on end and stretched to 2.4 m (centred like the simple pole)
+      const poleGeo = (len, r) => {
+        if (!K) return new THREE.CylinderGeometry(r * .67, r, len, 6);
+        const key = "pole" + len; if (this._ig?.[key]) return this._ig[key]; const p = K.get("branchB"), z = p.size;
+        const g = p.geo.clone().rotateX(-Math.PI / 2); g.computeBoundingBox(); const b = g.boundingBox, c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
+        g.translate(-c.x, -c.y, -c.z).scale(r * 2.4 / sz.x, len / sz.y, r * 2.4 / sz.z); this._ig = this._ig || {}; return (this._ig[key] = g);
+      };
       const n = Math.max(1, s.n || 1);
       // a lean-to: poles leaning on a ridge, as many as it has pieces; a roof once it gives shelter
       const ridgeLen = 2.4 + Math.min(n, 8) * .15;
-      if (n >= 2) { const r = new THREE.Mesh(new THREE.CylinderGeometry(.08, .1, ridgeLen, 6), wood); r.rotation.z = Math.PI / 2; r.position.y = 1.7; g.add(r); }
+      if (n >= 2) { const r = new THREE.Mesh(poleGeo(ridgeLen, .1), wood); r.rotation.z = Math.PI / 2; r.position.y = 1.7; g.add(r); }
       for (let i = 0; i < Math.min(n, 14); i++) {
-        const p = new THREE.Mesh(new THREE.CylinderGeometry(.06, .09, 2.4, 5), wood);
+        const p = new THREE.Mesh(poleGeo(2.4, .09), wood);
         const t = (i / Math.max(1, Math.min(n, 14) - 1) - .5) * ridgeLen * .9;
         if (n < 2) { p.rotation.z = Math.PI / 2; p.position.set(0, .1, 0); } else { p.position.set(t, .95, .55); p.rotation.x = -0.6; }
         p.castShadow = true; g.add(p);
       }
       if (s.sh >= 0.5) {
-        const roof = new THREE.Mesh(new THREE.PlaneGeometry(ridgeLen, 2.4, 6, 4), new THREE.MeshStandardMaterial({ color: 0x6a7a3a, roughness: 1, side: THREE.DoubleSide, flatShading: true }));
+        const roofM = new THREE.MeshStandardMaterial({ color: 0x6a7a3a, roughness: 1, side: THREE.DoubleSide, flatShading: true });
+        const roof = new THREE.Mesh(new THREE.PlaneGeometry(ridgeLen, 2.4, 6, 4), roofM);
+        if (K && K.has("fernA")) {   // thatched with cut fern fronds and leafy boughs laid over the poles
+          roofM.color.set(0x4a4430); const ferns = [];
+          const fp = K.get("fernA"), cols = Math.ceil(ridgeLen / 0.7);
+          for (let r = 0; r < 3; r++) for (let c = 0; c < cols; c++) { const i = r * 10 + c;
+            const f = new THREE.Mesh(fp.geo, fp.mat); f.scale.setScalar(0.85 + hash(i + s.id) * 0.3);
+            f.position.set((c + .5 - cols / 2) * 0.7 + (hash(i * 3 + s.id) - .5) * .2, 0.03 + r * 0.01, (r - 1) * 0.7); f.rotation.y = hash(i * 7 + s.id) * 6.28; ferns.push(f); }
+          const layer = new THREE.Group(); for (const f of ferns) layer.add(f); layer.rotation.set(0.95, 0, 0); layer.position.set(0, 1.0, .6); g.add(layer);   // the same slope as the roof
+        }
         const rp = roof.geometry.attributes.position; for (let i = 0; i < rp.count; i++) rp.setZ(i, (hash(i * 17 + s.id) - .5) * .25); roof.geometry.computeVertexNormals();
         roof.position.set(0, 1.0, .6); roof.rotation.x = -Math.PI / 2 + 0.95; roof.castShadow = true; g.add(roof);
       }
@@ -914,7 +1063,7 @@ export class World3D {
       for (let i = 0; i < ts.length; i++) { ts[i] = (ts[i] + dt) % 6; p.setXYZ(i, Math.sin(i * 7.1 + ts[i]) * .3 * ts[i], 1.5 + ts[i] * 1.6, Math.cos(i * 3.3) * .3 * ts[i]); }
       p.needsUpdate = true;
     }
-    if (this.grassTime) this.grassTime.value = this.time;
+    if (this.grassTime) this.grassTime.value = this.time; this._cullCover();
     this.forest.update(dt, this.camera.position, this.state?.weather?.wind);
     if (this.waterU) this.waterU.time.value = this.time;
     this.renderer.render(this.scene, this.camera);

@@ -316,6 +316,36 @@
    "license": "CC0 1.0",
    "hash": "31cbbc1fc6",
    "bytes": 59888
+  },
+  "env.rocks": {
+   "file": "env/rocks.glb",
+   "type": "model",
+   "source": "Poly Haven \"Rock Moss Set 01\" and \"Rock Moss Set 02\" (photoscanned boulders), decimated to about 1,000-1,400 triangles each, textures reduced to 1024 px WebP.",
+   "url": "https://polyhaven.com/a/rock_moss_set_01",
+   "author": "Kless Gyzen",
+   "license": "CC0 1.0",
+   "hash": "3d16688609",
+   "bytes": 877284
+  },
+  "env.debris": {
+   "file": "env/debris.glb",
+   "type": "model",
+   "source": "Poly Haven \"Dry Branches Medium 01\", \"Dead Tree Trunk\", \"Tree Stump 01\" and \"Namaqualand Stones 01\" (photoscans), decimated, textures 512 px WebP.",
+   "url": "https://polyhaven.com/a/dry_branches_medium_01",
+   "author": "Rico Cilliers (branches); Rob Tuytel (trunk, stump); Greg Zaal, Jenelle van Heerden (stones)",
+   "license": "CC0 1.0",
+   "hash": "68dd42860a",
+   "bytes": 724088
+  },
+  "env.plants": {
+   "file": "env/plants.glb",
+   "type": "model",
+   "source": "Poly Haven \"Fern 02\", \"Shrub 03\", \"Weed Plant 02\" and \"Grass Medium 02\" (scanned plants with alpha-cut leaves), decimated, textures 1024 px WebP.",
+   "url": "https://polyhaven.com/a/grass_medium_02",
+   "author": "Rob Tuytel, Rico Cilliers",
+   "license": "CC0 1.0",
+   "hash": "e92ebe49c1",
+   "bytes": 715408
   }
  }
 }
