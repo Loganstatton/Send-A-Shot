@@ -65,7 +65,7 @@ export class World3D {
     this.sigs = {};
     this._initSky(); this._initLights(); this._initWeather(); this._initEnvironment();
     this.forest = new Forest(this.scene, this.assets, this.renderer);
-    this.being = new Humanoid(); this.scene.add(this.being.root);
+    this.being = new Humanoid(this.assets); this.scene.add(this.being.root);
     this._initIndicator();
     this._initInput();
     this.resize(); addEventListener("resize", () => this.resize());
@@ -188,7 +188,7 @@ export class World3D {
     return { profile: this.profile.label, gpu: this.gpu, webgl: this.renderer.capabilities.isWebGL2 ? 2 : 1,
       fps: f?.fps, frameMs: f?.avg, worst1: f?.worst1, calls: i.render.calls, triangles: i.render.triangles, lines: i.render.lines, points: i.render.points,
       geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs?.length ?? 0,
-      pixelRatio: this.renderer.getPixelRatio(), scale: this.dyn.scale, buffer: [sz.x, sz.y], shadow: this.profile.shadow, assets: this.assets.report() };
+      pixelRatio: this.renderer.getPixelRatio(), scale: this.dyn.scale, buffer: [sz.x, sz.y], shadow: this.profile.shadow, body: this.being?.modelState, assets: this.assets.report() };
   }
   pixelRatio() { const hi = Math.min(this.profile.pixelRatio[1], devicePixelRatio || 1); return Math.max(0.5, hi * this.dyn.scale); }
   setQuality(q) {

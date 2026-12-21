@@ -261,6 +261,16 @@
    "license": "MIT",
    "hash": "d80e4b7a82",
    "bytes": 107692
+  },
+  "model.man": {
+   "file": "models/man.glb",
+   "type": "model",
+   "source": "Built with MPFB 2 (MakeHuman for Blender) from MakeHuman system assets: base mesh, \"game_engine\" skeleton, skin young_caucasian_male, eyes lightblue, eyebrow001, eyelashes01, hair long01. Body proportions, olive skin and reddish-brown hair tints, beard shells and hide clothing generated for GENESIS. Hide texture: Poly Haven \"Fabric Leather 01\" by Rob Tuytel (CC0).",
+   "url": "https://github.com/makehumancommunity/makehuman-assets",
+   "author": "MakeHuman (Data Collection AB, Joel Palmius, Jonas Hauquier); Rob Tuytel (hide texture)",
+   "license": "CC0 1.0",
+   "hash": "d824fd3bd4",
+   "bytes": 1310532
   }
  }
 }
