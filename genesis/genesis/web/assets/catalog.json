@@ -227,6 +227,34 @@
    "source": "Brown, a medium shaggy dog modelled for GENESIS: body shaped from signed-distance primitives and remeshed in Blender, quadruped skeleton with automatic weights, layered fur shells and a procedural strand texture. No third-party content.",
    "author": "GENESIS project",
    "license": "CC0 1.0"
+  },
+  "model.deer": {
+   "file": "models/deer.glb",
+   "type": "model",
+   "source": "A red deer stag modelled for GENESIS: body shaped from signed-distance primitives and remeshed in Blender, skeleton with automatic weights, painted vertex colours. Fur length is stored per vertex and the coat is grown as shells in the browser. No third-party content.",
+   "author": "GENESIS project",
+   "license": "CC0 1.0"
+  },
+  "model.boar": {
+   "file": "models/boar.glb",
+   "type": "model",
+   "source": "A wild boar modelled for GENESIS: body shaped from signed-distance primitives and remeshed in Blender, skeleton with automatic weights, painted vertex colours. Fur length is stored per vertex and the coat is grown as shells in the browser. No third-party content.",
+   "author": "GENESIS project",
+   "license": "CC0 1.0"
+  },
+  "model.rabbit": {
+   "file": "models/rabbit.glb",
+   "type": "model",
+   "source": "A wild rabbit modelled for GENESIS: body shaped from signed-distance primitives and remeshed in Blender, skeleton with automatic weights, painted vertex colours. Fur length is stored per vertex and the coat is grown as shells in the browser. No third-party content.",
+   "author": "GENESIS project",
+   "license": "CC0 1.0"
+  },
+  "model.fish": {
+   "file": "models/fish.glb",
+   "type": "model",
+   "source": "A river trout modelled for GENESIS: body shaped from signed-distance primitives and remeshed in Blender, skeleton with automatic weights, painted vertex colours. No third-party content.",
+   "author": "GENESIS project",
+   "license": "CC0 1.0"
   }
  }
 }

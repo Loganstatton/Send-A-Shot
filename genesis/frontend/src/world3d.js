@@ -7,6 +7,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Humanoid } from "./humanoid.js";
 import { DogBody } from "./dog.js";
+import { WildBody } from "./fauna.js";
 import { PROFILES, profileId, DynamicResolution, FrameStats, gpuName } from "./graphics.js";
 import { Assets } from "./assets.js";
 import { makeTerrainMaterial } from "./terrainmat.js";
@@ -196,6 +197,7 @@ export class World3D {
     this.quality = profileId(q); this.profile = PROFILES[this.quality]; this.dyn.reset(); this.resize();
     this.terrainMat?.setProfile(this.profile);
     for (const a of this.animals.values()) a.g.userData.dog?.rig?.setLayers(this.profile.furLayers);
+    WildBody.setLayers(this.profile.furLayers);
     const sh = this.profile.shadow;
     this.renderer.shadowMap.enabled = !!sh; this.sun.castShadow = !!sh;
     if (sh) { this.sun.shadow.mapSize.set(sh, sh); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
@@ -685,7 +687,34 @@ export class World3D {
     } else {
       const m = body(new THREE.SphereGeometry(.25, 8, 6).scale(2.2, .7, .8), "#b8c4cc", -0.25); m.material.metalness = .6; m.material.roughness = .3;
     }
+    if (k === "rabbit" || k === "deer" || k === "boar" || k === "fish") {   // the realistic model replaces the stand-in once it has loaded
+      const stand = [...g.children];
+      g.userData.wild = new WildBody(this.assets, g, k, () => { for (const c of stand) c.visible = false; WildBody.setLayers(this.profile.furLayers ?? 14); });
+    }
     return g;
+  }
+  // A wild animal with its realistic body: faces where it is going, stands on the slope with its feet on the ground.
+  _wildStep(a, W, dt) {
+    const dx = a.tx - a.x, dz = a.tz - a.z;
+    if (dx * dx + dz * dz > .01) { let da = Math.atan2(-dz, dx) - a.g.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); a.g.rotation.y += da * Math.min(1, dt * 6); }
+    const px = W.px ?? a.x, pz = W.pz ?? a.z, sp = Math.hypot(a.x - px, a.z - pz) / Math.max(dt, 1e-3); W.px = a.x; W.pz = a.z;
+    W.sp = (W.sp ?? 0) + (sp - (W.sp ?? 0)) * Math.min(1, dt * 4);
+    const cam = this.camera.position, near = (a.x - cam.x) ** 2 + (a.z - cam.z) ** 2 < (this.profile.furLayers >= 8 ? 900 : 400);
+    W.setFurVisible(near && !a.dead);
+    if (a.k === "fish") {
+      const wl = this._waterLevelAt(a.x, a.z); a.g.position.y = (wl > -90 ? wl : this.heightAt(a.x, a.z)) - (a.dead ? 0.02 : 0.12);
+      W.update(dt, { speed: W.sp, dead: a.dead, time: this.time }); return;
+    }
+    const half = { deer: 0.32, boar: 0.34, rabbit: 0.1 }[a.k], yaw = a.g.rotation.y, fx = Math.cos(yaw) * half, fz = -Math.sin(yaw) * half;
+    const yF = this.heightAt(a.x + fx, a.z + fz), yB = this.heightAt(a.x - fx, a.z - fz);
+    const pitch = Math.max(-0.25, Math.min(0.25, Math.atan2(yF - yB, 2 * half))), lift = half * 0.8 * Math.sin(pitch);
+    if (a.dead) { a.g.position.y = this.heightAt(a.x, a.z) + { deer: 0.17, boar: 0.2, rabbit: 0.07 }[a.k]; W.update(dt, { dead: true, time: this.time }); return; }
+    a.g.position.y = Math.max(yF - lift, yB + lift);
+    W.update(dt, { speed: W.sp, time: this.time, pitch });
+    // plant the feet: the lowest one rests where it was modelled above the ground under it (a rabbit in mid-bound stays up)
+    a.g.updateMatrixWorld(true); let gap = Infinity;
+    for (const f of W.feetPos()) gap = Math.min(gap, f.p.y - f.y0 - this.heightAt(f.p.x, f.p.z));
+    if (isFinite(gap)) a.g.position.y -= gap - (W.lift ?? 0);
   }
   _syncAnimals(list) {
     const seen = new Set();
@@ -839,6 +868,8 @@ export class World3D {
       a.x = lerp(a.x, a.tx, Math.min(1, dt * 1.2)); a.z = lerp(a.z, a.tz, Math.min(1, dt * 1.2));
       const y = a.k === "fish" ? this._waterLevelAt(a.x, a.z) : this.heightAt(a.x, a.z);
       a.g.position.set(a.x, (y > -90 ? y : this.heightAt(a.x, a.z)) + (a.k === "rabbit" ? Math.abs(Math.sin(this.time * 2 + a.x)) * .05 : 0), a.z);
+      const W = a.g.userData.wild;
+      if (W?.ready) { this._wildStep(a, W, dt); continue; }
       const D = a.g.userData.dog;
       if (D && a.zz && this.being.lie > 0.5) {   // asleep: curled against his back, head the same way as his
         const f = this.being.facing, bp = this.being.root.position, lx = 0.05, lz = -0.5;

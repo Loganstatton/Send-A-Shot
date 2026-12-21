@@ -280,6 +280,42 @@
    "license": "CC0 1.0",
    "hash": "3f0b0d6ff0",
    "bytes": 1443380
+  },
+  "model.deer": {
+   "file": "models/deer.glb",
+   "type": "model",
+   "source": "A red deer stag modelled for GENESIS: body shaped from signed-distance primitives and remeshed in Blender, skeleton with automatic weights, painted vertex colours. Fur length is stored per vertex and the coat is grown as shells in the browser. No third-party content.",
+   "author": "GENESIS project",
+   "license": "CC0 1.0",
+   "hash": "5a5a291665",
+   "bytes": 213440
+  },
+  "model.boar": {
+   "file": "models/boar.glb",
+   "type": "model",
+   "source": "A wild boar modelled for GENESIS: body shaped from signed-distance primitives and remeshed in Blender, skeleton with automatic weights, painted vertex colours. Fur length is stored per vertex and the coat is grown as shells in the browser. No third-party content.",
+   "author": "GENESIS project",
+   "license": "CC0 1.0",
+   "hash": "d1c7e5816b",
+   "bytes": 173312
+  },
+  "model.rabbit": {
+   "file": "models/rabbit.glb",
+   "type": "model",
+   "source": "A wild rabbit modelled for GENESIS: body shaped from signed-distance primitives and remeshed in Blender, skeleton with automatic weights, painted vertex colours. Fur length is stored per vertex and the coat is grown as shells in the browser. No third-party content.",
+   "author": "GENESIS project",
+   "license": "CC0 1.0",
+   "hash": "7902a2ac73",
+   "bytes": 118292
+  },
+  "model.fish": {
+   "file": "models/fish.glb",
+   "type": "model",
+   "source": "A river trout modelled for GENESIS: body shaped from signed-distance primitives and remeshed in Blender, skeleton with automatic weights, painted vertex colours. No third-party content.",
+   "author": "GENESIS project",
+   "license": "CC0 1.0",
+   "hash": "31cbbc1fc6",
+   "bytes": 59888
   }
  }
 }
