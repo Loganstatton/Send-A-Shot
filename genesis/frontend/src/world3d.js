@@ -6,6 +6,7 @@ import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Humanoid } from "./humanoid.js";
+import { DogBody } from "./dog.js";
 import { PROFILES, profileId, DynamicResolution, FrameStats, gpuName } from "./graphics.js";
 import { Assets } from "./assets.js";
 import { makeTerrainMaterial } from "./terrainmat.js";
@@ -194,6 +195,7 @@ export class World3D {
   setQuality(q) {
     this.quality = profileId(q); this.profile = PROFILES[this.quality]; this.dyn.reset(); this.resize();
     this.terrainMat?.setProfile(this.profile);
+    for (const a of this.animals.values()) a.g.userData.dog?.rig?.setLayers(this.profile.furLayers);
     const sh = this.profile.shadow;
     this.renderer.shadowMap.enabled = !!sh; this.sun.castShadow = !!sh;
     if (sh) { this.sun.shadow.mapSize.set(sh, sh); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
@@ -673,6 +675,9 @@ export class World3D {
       for (const [x, z] of [[-.3, -.13], [-.3, .13], [.3, -.13], [.3, .13]]) { const l = body(new THREE.CylinderGeometry(.06, .05, .5, 6), "#6e4a2c", .25); l.position.set(x, .25, z); legs.push(l); }
       const t = body(new THREE.CapsuleGeometry(.05, .34, 3, 5), "#86603c", .82); t.position.x = -.5; t.rotation.z = .9; g.userData.tail = t;
       g.userData.dog = { head, legs, torso: [g.children[0], ch], tail: t, lie: 0 };
+      // the realistic model replaces the stand-in once it has loaded
+      const stand = [...g.children];
+      g.userData.dog.rig = new DogBody(this.assets, g, () => { for (const c of stand) c.visible = false; g.userData.dog.rig.setLayers(this.profile.furLayers ?? 14); });
     } else if (k === "boar") {
       body(new THREE.CapsuleGeometry(.55, 1.1, 4, 8).rotateZ(Math.PI / 2), "#3e342c", .8);
       const h = body(new THREE.ConeGeometry(.4, .8, 8).rotateZ(-Math.PI / 2), "#3a302a", .75); h.position.x = 1.05;
@@ -844,6 +849,23 @@ export class World3D {
       }
       if (D) {
         D.lie += ((a.zz && !a.dead ? 1 : 0) - D.lie) * Math.min(1, dt * 1.5);
+        if (D.rig?.ready) {
+          const px = D.px ?? a.x, pz = D.pz ?? a.z, sp = Math.hypot(a.x - px, a.z - pz) / Math.max(dt, 1e-3); D.px = a.x; D.pz = a.z;
+          D.sp = (D.sp ?? 0) + (sp - (D.sp ?? 0)) * Math.min(1, dt * 4);
+          // stand on the slope: front and hind feet on the ground, body tilted between them
+          const yaw = a.g.rotation.y, fx = Math.cos(yaw) * 0.25, fz = -Math.sin(yaw) * 0.25;
+          const yF = this.heightAt(a.x + fx, a.z + fz), yB = this.heightAt(a.x - fx, a.z - fz);
+          // the body tilts with the slope a little; the legs stay upright and neither end sinks into the ground
+          const pitch = Math.max(-0.25, Math.min(0.25, Math.atan2(yF - yB, 0.5))), lift = 0.2 * Math.sin(pitch);
+          if (!a.dead) a.g.position.y = Math.max(yF - lift, yB + lift); else a.g.position.y += 0.12;   // dead: on his side, his flank on the ground
+          D.rig.update(dt, { speed: D.sp, lie: D.lie, dead: a.dead, time: this.time, pitch });
+          if (!a.dead && D.lie < 0.5) {   // plant the paws: the lowest one rests on the ground under it
+            a.g.updateMatrixWorld(true); let gap = Infinity;
+            for (const p of D.rig.paws()) gap = Math.min(gap, p.y - 0.035 - this.heightAt(p.x, p.z));
+            if (isFinite(gap)) { D.plant = (D.plant ?? gap) + (gap - (D.plant ?? gap)) * Math.min(1, dt * 8); a.g.position.y -= gap; }
+          }
+          continue;
+        }
         const L = D.lie, br = (Math.sin(this.time * 2.1 + a.x) + 1) / 2;
         a.g.position.y -= 0.36 * L;                                       // body down on the ground, legs folded under
         for (const l of D.legs) { l.scale.y = 1 - 0.75 * L; l.position.y = 0.25 + 0.17 * L; }

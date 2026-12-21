@@ -271,6 +271,15 @@
    "license": "CC0 1.0",
    "hash": "d824fd3bd4",
    "bytes": 1310532
+  },
+  "model.dog": {
+   "file": "models/dog.glb",
+   "type": "model",
+   "source": "Brown, a medium shaggy dog modelled for GENESIS: body shaped from signed-distance primitives and remeshed in Blender, quadruped skeleton with automatic weights, layered fur shells and a procedural strand texture. No third-party content.",
+   "author": "GENESIS project",
+   "license": "CC0 1.0",
+   "hash": "3f0b0d6ff0",
+   "bytes": 1443380
   }
  }
 }

@@ -220,6 +220,13 @@
    "url": "https://github.com/makehumancommunity/makehuman-assets",
    "author": "MakeHuman (Data Collection AB, Joel Palmius, Jonas Hauquier); Rob Tuytel (hide texture)",
    "license": "CC0 1.0"
+  },
+  "model.dog": {
+   "file": "models/dog.glb",
+   "type": "model",
+   "source": "Brown, a medium shaggy dog modelled for GENESIS: body shaped from signed-distance primitives and remeshed in Blender, quadruped skeleton with automatic weights, layered fur shells and a procedural strand texture. No third-party content.",
+   "author": "GENESIS project",
+   "license": "CC0 1.0"
   }
  }
 }

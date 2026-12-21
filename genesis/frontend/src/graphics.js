@@ -5,19 +5,19 @@
 export const PROFILES = {
   ultra: {
     label: "Ultra", hint: "Desktop with a strong graphics card. Full resolution, 4K shadows, densest vegetation, longest view.",
-    pixelRatio: [1, 2], shadow: 4096, grass: 32, view: 1.0, aniso: 16, targetFps: 60, dynamic: true, post: true,
+    pixelRatio: [1, 2], shadow: 4096, grass: 32, furLayers: 14, view: 1.0, aniso: 16, targetFps: 60, dynamic: true, post: true,
   },
   high: {
     label: "High", hint: "Most desktops and laptops. Sharp shadows, dense vegetation.",
-    pixelRatio: [0.85, 1.5], shadow: 2048, grass: 18, view: 0.85, aniso: 8, targetFps: 60, dynamic: true, post: true,
+    pixelRatio: [0.85, 1.5], shadow: 2048, grass: 18, furLayers: 12, view: 0.85, aniso: 8, targetFps: 60, dynamic: true, post: true,
   },
   mobileHigh: {
     label: "Mobile High", hint: "Recent phones and tablets. Soft shadows, lighter vegetation, shorter view.",
-    pixelRatio: [0.75, 1.75], shadow: 1024, grass: 8, view: 0.65, aniso: 4, targetFps: 45, dynamic: true, post: false,
+    pixelRatio: [0.75, 1.75], shadow: 1024, grass: 8, furLayers: 8, view: 0.65, aniso: 4, targetFps: 45, dynamic: true, post: false,
   },
   mobilePerf: {
     label: "Mobile Performance", hint: "Older phones or a hot battery. No shadows, sparse grass, lowest resolution.",
-    pixelRatio: [0.6, 1], shadow: 0, grass: 3, view: 0.5, aniso: 2, targetFps: 30, dynamic: true, post: false,
+    pixelRatio: [0.6, 1], shadow: 0, grass: 3, furLayers: 5, view: 0.5, aniso: 2, targetFps: 30, dynamic: true, post: false,
   },
 };
 export const PROFILE_ORDER = ["ultra", "high", "mobileHigh", "mobilePerf"];
