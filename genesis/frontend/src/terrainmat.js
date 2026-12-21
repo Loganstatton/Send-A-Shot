@@ -21,7 +21,9 @@ export function makeTerrainMaterial(assets, profile) {
   const U = {
     gTex: { value: [] }, gNor: { value: [] }, gMean: { value: GROUND_LAYERS.map(() => new THREE.Color(0.4, 0.4, 0.4)) },
     gScale: { value: [1 / 1.6, 1 / 1.6, 1 / 2.2, 1 / 4.5, 1 / 1.8] },  // world units one photograph covers: about 4 m of grass, 11 m of rock
+    gWet: { value: 0 },   // 0 dry .. 1 soaked: rain darkens the ground and gives it a sheen
   };
+  mat.setWet = v => { U.gWet.value = v; };
   mat.userData.ready = false;
   const apply = () => {
     mat.defines = { GROUND: 1, GROUND_NORMALS: profile.shadow > 0 ? 1 : 0, GROUND_ANTITILE: profile.post ? 1 : 0 };
@@ -44,7 +46,7 @@ export function makeTerrainMaterial(assets, profile) {
     const L = GROUND_LAYERS.length;
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
-uniform sampler2D gTex[${L}]; uniform sampler2D gNor[${L}]; uniform vec3 gMean[${L}]; uniform float gScale[${L}];
+uniform sampler2D gTex[${L}]; uniform sampler2D gNor[${L}]; uniform vec3 gMean[${L}]; uniform float gScale[${L}]; uniform float gWet;
 varying vec4 vSplat; varying float vSoil; varying vec3 vWPos; varying vec3 vWNor;
 float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -73,12 +75,13 @@ vec4 gC; vec3 gN; float gW[${L}];`)
   ${GROUND_LAYERS.map((_, i) => `gW[${i}] /= tot; gC += s[${i}] * gW[${i}]; mean += gMean[${i}] * gW[${i}];`).join("\n  ")}
   vec3 detail = pow(clamp(gC.rgb / max(mean, vec3(0.02)), 0.0, 2.4), vec3(0.72));  // photographic detail, softened so it never overrides the season colour
   diffuseColor.rgb *= detail;
+  diffuseColor.rgb *= 1.0 - gWet * 0.38 * (1.0 - steep * 0.5);   // soaked soil and rock are darker
 #if GROUND_NORMALS
   gN = vec3(0.0);
   ${GROUND_LAYERS.map((_, i) => `if (gW[${i}] > 0.01) gN += (gSample(gNor[${i}], vWPos.xz * gScale[${i}], k).xyz * 2.0 - 1.0) * gW[${i}];`).join("\n  ")}
 #endif
 }`)
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = roughness * clamp(gC.a * 1.05, 0.45, 1.0);")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness * clamp(gC.a * 1.05, 0.45, 1.0), 0.32, gWet * 0.8);")
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
 #if GROUND_NORMALS
 {

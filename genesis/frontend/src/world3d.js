@@ -9,6 +9,7 @@ import { Humanoid } from "./humanoid.js";
 import { DogBody } from "./dog.js";
 import { WildBody } from "./fauna.js";
 import { EnvKit } from "./env.js";
+import { CloudDeck, PostFX } from "./atmosphere.js";
 import { PROFILES, profileId, DynamicResolution, FrameStats, gpuName } from "./graphics.js";
 import { Assets } from "./assets.js";
 import { makeTerrainMaterial } from "./terrainmat.js";
@@ -111,13 +112,8 @@ export class World3D {
       const g2 = c.createRadialGradient(px, py, 0, px, py, r); g2.addColorStop(0, "rgba(255,255,255,.55)"); g2.addColorStop(1, "rgba(255,255,255,0)");
       c.fillStyle = g2; c.beginPath(); c.arc(px, py, r, 0, 7); c.fill();
     }
-    const ctex = new THREE.CanvasTexture(cc);
     this.clouds = [];
-    for (let i = 0; i < 26; i++) {
-      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: ctex, transparent: true, depthWrite: false, opacity: 0, color: 0xffffff }));
-      m.position.set((Math.random() - .5) * 900, 150 + Math.random() * 60, (Math.random() - .5) * 900);
-      m.scale.set(220 + Math.random() * 200, 110 + Math.random() * 80, 1); this.scene.add(m); this.clouds.push(m);
-    }
+    this.cloudDeck = new CloudDeck(this.scene);   // a continuous, lit cloud layer whose cover follows the simulation's weather
   }
   _initLights() {
     this.sun = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -186,6 +182,7 @@ export class World3D {
   resize() {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
     this.renderer.setPixelRatio(this.pixelRatio()); this.renderer.setSize(w, h, false);
+    this.post?.setSize(w, h, this.pixelRatio());
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
   // Measured numbers only: what this browser actually rendered in the last frame and the last few seconds.
@@ -198,7 +195,10 @@ export class World3D {
   }
   pixelRatio() { const hi = Math.min(this.profile.pixelRatio[1], devicePixelRatio || 1); return Math.max(0.5, hi * this.dyn.scale); }
   setQuality(q) {
-    this.quality = profileId(q); this.profile = PROFILES[this.quality]; this.dyn.reset(); this.resize();
+    this.quality = profileId(q); this.profile = PROFILES[this.quality]; this.dyn.reset();
+    if (this.profile.post && !this.post) { try { this.post = new PostFX(this.renderer, this.scene, this.camera); } catch (e) { console.warn("post-processing unavailable:", e); this.post = null; } }
+    else if (!this.profile.post && this.post) { this.post.dispose(); this.post = null; }
+    this.resize();
     this.terrainMat?.setProfile(this.profile);
     for (const a of this.animals.values()) a.g.userData.dog?.rig?.setLayers(this.profile.furLayers);
     WildBody.setLayers(this.profile.furLayers);
@@ -323,11 +323,19 @@ export class World3D {
     for (const m of [this.ocean, this.inland]) if (m) { this.scene.remove(m); m.geometry.dispose(); }
     const uniforms = { time: { value: 0 }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(1, 1, 1) },
       skyCol: { value: new THREE.Color(0.5, 0.65, 0.8) }, deep: { value: new THREE.Color("#0f2c3e") }, shallow: { value: new THREE.Color("#2f6f7c") },
-      rain: { value: 0 }, fogColor: { value: new THREE.Color() }, fogNear: { value: 1 }, fogFar: { value: 1000 }, night: { value: 0 } };
+      rain: { value: 0 }, fogColor: { value: new THREE.Color() }, fogNear: { value: 1 }, fogFar: { value: 1000 }, night: { value: 0 },
+      hmap: { value: null }, hgeo: { value: new THREE.Vector4(-this.W * T / 2, -this.H * T / 2, T / R, this.N) } };
+    // the ground's height under the water, so the shader knows how deep it is: clear shallows, foam where it meets the shore
+    { const N = this.N, half = new Uint16Array(N * N); for (let k = 0; k < N * N; k++) half[k] = THREE.DataUtils.toHalfFloat(this.hgrid[k]);
+      const t = new THREE.DataTexture(half, N, N, THREE.RedFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+      this.waterHeight?.dispose(); this.waterHeight = t; uniforms.hmap.value = t; }
     this.waterU = uniforms;
     const vs = `attribute vec2 flow; varying vec3 vW; varying vec2 vFlow; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW=w.xyz; vFlow=flow; gl_Position=projectionMatrix*viewMatrix*w; }`;
     const fs = `uniform float time,rain,fogNear,fogFar,night; uniform vec3 sunDir,sunCol,skyCol,deep,shallow,fogColor; varying vec3 vW; varying vec2 vFlow; uniform float opacity;
+      uniform sampler2D hmap; uniform vec4 hgeo;
       float wv(vec2 p, vec2 d, float f, float s){ return sin(dot(p,d)*f + time*s); }
+      float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(hh(i), hh(i+vec2(1,0)), f.x), mix(hh(i+vec2(0,1)), hh(i+vec2(1,1)), f.x), f.y); }
       void main(){
         vec2 p = vW.xz - vFlow*time*1.6;
         float near = exp(-length(cameraPosition - vW) / 140.0); // fine ripples fade with distance (no shimmer far away)
@@ -335,13 +343,28 @@ export class World3D {
                                  1.0,
                                  (wv(p,vec2(.6,-.8),1.1,1.4)*.06 + wv(p,vec2(-.9,-.3),3.3,2.9)*.035 + wv(p,vec2(1.,.2),6.3,3.7)*.02*(1.+rain*3.))*near));
         vec3 v = normalize(cameraPosition - vW);
-        float fres = pow(1.0 - max(dot(n,v),0.0), 4.0)*0.85 + 0.08;
-        vec3 base = mix(shallow, deep, clamp(length(cameraPosition - vW)/260.0, 0.0, 1.0)*0.7 + 0.3);
-        vec3 col = mix(base, skyCol, fres);
+        // depth of water here: ground height from the terrain grid (outside the land it is open sea)
+        vec2 huv = ((vW.xz - hgeo.xy) / hgeo.z + 0.5) / hgeo.w;
+        float ground = (huv.x > 0.0 && huv.y > 0.0 && huv.x < 1.0 && huv.y < 1.0) ? texture2D(hmap, huv).r : -60.0;
+        float depth = max(vW.y - ground, 0.0);
+        float fres = pow(1.0 - max(dot(n,v),0.0), 5.0)*0.6 + 0.04;
+        // colour from how deep it is: green-brown over the shallows, dark blue-green where it is deep
+        vec3 base = mix(shallow, deep, smoothstep(0.2, 3.5, depth));
+        base = mix(vec3(0.42, 0.44, 0.33), base, smoothstep(0.0, 0.9, depth)) * (0.35 + 0.65 * (1.0 - night));
+        vec3 col = mix(base, skyCol * 0.85, fres);
         float spec = pow(max(dot(reflect(-sunDir,n), v), 0.0), 180.0) * (1.0-night);
         col += sunCol*spec*2.2;
+        float alpha = opacity + fres * 0.25;
+        alpha = mix(0.12, alpha, smoothstep(0.0, 1.6, depth));
+        // foam: broken bands that run along the shore and pulse with the waves; more in rain
+        float fz = 1.0 - smoothstep(0.0, 0.5 + rain * 0.2, depth);
+        float fn = vn(p * 1.6 + vec2(time * 0.25, -time * 0.18)) * 0.6 + vn(p * 4.3 - time * 0.4) * 0.4;
+        float foam = fz * smoothstep(0.45, 0.8, fn + 0.25 * sin(depth * 18.0 - time * 2.2)) * near;
+        col = mix(col, vec3(0.9, 0.93, 0.94) * (0.25 + 0.75 * (1.0 - night)), foam * 0.85);
+        alpha = max(alpha, foam * 0.9);
         float fd = smoothstep(fogNear, fogFar, length(cameraPosition - vW));
-        gl_FragColor = vec4(mix(col, fogColor, fd), opacity + fres*0.25);
+        gl_FragColor = vec4(mix(col, fogColor, fd), alpha);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`;
     const mk = op => { const m = new THREE.ShaderMaterial({ uniforms: { ...uniforms, opacity: { value: op } }, vertexShader: vs, fragmentShader: fs, transparent: true, depthWrite: false });
@@ -1066,7 +1089,7 @@ export class World3D {
     if (this.grassTime) this.grassTime.value = this.time; this._cullCover();
     this.forest.update(dt, this.camera.position, this.state?.weather?.wind);
     if (this.waterU) this.waterU.time.value = this.time;
-    this.renderer.render(this.scene, this.camera);
+    if (this.post) this.post.render(dt); else this.renderer.render(this.scene, this.camera);
   }
   _updateSky(S, M, dt) {
     const m = /(\d\d):(\d\d)\s*$/.exec(S.time || ""), dbg = World3D.debugHour, hour = dbg != null ? dbg : m ? +m[1] + m[2] / 60 : 12;
@@ -1099,7 +1122,10 @@ export class World3D {
     this.renderer.toneMappingExposure = (0.55 + day * 0.35 + night * 0.25) * this.exposure;
     // clouds and precipitation
     const windv = wx.wind ?? 0.2;
-    for (const c of this.clouds) { c.position.x += windv * dt * 6; if (c.position.x > target.x + 500) c.position.x = target.x - 500; c.material.opacity = Math.min(.85, cloud * .9) * (0.35 + day * .65); c.material.color.setScalar(wet ? 0.55 + day * .2 : 0.8 + day * .2); }
+    this.cloudDeck.update(dt, this.camera.position, wx, { sunDir, sunCol: this.sun.color, sky: new THREE.Color(0.45, 0.6, 0.8).lerp(horizon, 0.5), horizon, day });
+    // wet ground: darker and glossier while it rains, drying slowly afterwards
+    this.wet = (this.wet ?? 0) + (((kind === "rain" || kind === "storm") ? 1 : 0) - (this.wet ?? 0)) * Math.min(1, dt * ((kind === "rain" || kind === "storm") ? 0.05 : 0.01));
+    this.terrainMat?.setWet?.(this.wet);
     this.rain.visible = kind === "rain" || kind === "storm"; this.snow.visible = kind === "snow";
     const drop = (obj, speed, drift) => {
       obj.position.set(target.x, target.y - 10, target.z);
@@ -1124,7 +1150,7 @@ export class World3D {
       this.waterU.sunDir.value.copy(sunDir); this.waterU.sunCol.value.copy(this.sun.color); this.waterU.rain.value = this.rain.visible ? 1 : 0;
       this.waterU.skyCol.value.copy(horizon).lerp(new THREE.Color(0.45, 0.62, 0.8), day * (1 - cloud) * .6);
       this.waterU.fogColor.value.copy(horizon); this.waterU.fogNear.value = this.scene.fog.near; this.waterU.fogFar.value = this.scene.fog.far; this.waterU.night.value = night;
-      this.waterU.deep.value.setHSL(0.55, 0.55, 0.06 + day * 0.1); this.waterU.shallow.value.setHSL(0.53, 0.45, 0.1 + day * 0.16);
+      this.waterU.deep.value.setHSL(0.54, 0.6, 0.07 + day * 0.09, THREE.SRGBColorSpace); this.waterU.shallow.value.setHSL(0.5, 0.45, 0.13 + day * 0.15, THREE.SRGBColorSpace);
     }
     this.daylight = day; this.windv = windv; this.kind = kind;
   }
